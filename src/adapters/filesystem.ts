@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { FileSystem } from "../core/ports.ts";
 
@@ -9,5 +9,8 @@ export const nodeFileSystem: FileSystem = {
   writeText(path, text) {
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, text);
+  },
+  remove: (path) => {
+    rmSync(path, { force: true });
   },
 };

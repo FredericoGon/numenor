@@ -1,0 +1,31 @@
+import { readSettings } from "./check.ts";
+import type { CliResult } from "./cli.ts";
+import type { Ports } from "./ports.ts";
+import { describeStale, shrinkBaselines } from "./ratchet.ts";
+
+function fail(message: string): CliResult {
+  return { exitCode: 1, stdout: "", stderr: `numenor baseline: ${message}\n` };
+}
+
+export function baseline(args: readonly string[], cwd: string, ports: Ports): CliResult {
+  if (args.length !== 1 || (args[0] !== "--shrink" && args[0] !== "--report")) {
+    return fail("give exactly one of --report or --shrink");
+  }
+  if (args[0] === "--report") return fail("--report is not yet available");
+  const root = ports.git.topLevel(cwd);
+  if (root === undefined) return fail("not inside a git repository");
+  const settings = readSettings(ports, root);
+  if (typeof settings === "string") return fail(settings);
+
+  const result = shrinkBaselines(ports, root);
+  if (result.error !== undefined) return fail(result.error);
+  if (result.stale.length === 0) {
+    return { exitCode: 0, stdout: "Nothing to remove: no baseline entry is stale.\n", stderr: "" };
+  }
+  const lines = [
+    `Removed ${String(result.stale.length)} stale baseline entries:`,
+    ...result.stale.map((entry) => `  ${describeStale(entry)}`),
+    "",
+  ];
+  return { exitCode: 0, stdout: lines.join("\n"), stderr: "" };
+}

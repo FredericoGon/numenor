@@ -52,6 +52,8 @@ function fakeUv(options: { installed?: boolean; python?: string } = {}): FakeUv 
       calls.push([command, ...args].join(" "));
       if (options.installed === false) return reply(null);
       if (args[0] === "python") return reply(0, `${options.python ?? "3.13.1"}\n`);
+      if (args.includes("ruff")) return reply(0, "[]");
+      if (args.includes("--outputjson")) return reply(0, '{"generalDiagnostics":[]}');
       return reply(0, "uv 0.0.0\n");
     },
   };

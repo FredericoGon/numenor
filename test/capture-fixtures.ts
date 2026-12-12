@@ -3,7 +3,16 @@
  * Python projects in test/fixtures/projects/. Run it with `npm run fixtures` (needs uv and network).
  */
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { nodeProcessRunner } from "../src/adapters/process-runner.ts";
@@ -13,6 +22,7 @@ import { readPackageVersion } from "../src/adapters/package-version.ts";
 
 const here = new URL(".", import.meta.url).pathname;
 const projects = join(here, "fixtures/projects");
+const overlays = join(here, "fixtures/overlays");
 const captured = join(here, "fixtures/captured");
 const TOOL_VERSION_COMMANDS: Record<string, string[]> = {
   ruff: ["ruff", "--version"],
@@ -39,7 +49,34 @@ function toolVersions(dir: string): Record<string, string> {
   return versions;
 }
 
-function capture(name: string, version: string): void {
+interface Step {
+  command: string;
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+}
+
+function recorder(into: Step[], dir: string): ProcessRunner {
+  return {
+    run(command, args, cwd): RunResult {
+      const run = nodeProcessRunner.run(command, args, cwd);
+      into.push({
+        command: [command, ...args].join(" "),
+        exitCode: run.exitCode,
+        stdout: scrub(run.stdout, dir),
+        stderr: scrub(run.stderr, dir),
+      });
+      return run;
+    },
+  };
+}
+
+/**
+ * Adopts a copy of the project, then (for an overlay) copies the overlay's files over it, and
+ * records the commands `init` and `check` ran. The record is named `<project>` or
+ * `<project>.<overlay>`.
+ */
+function capture(name: string, overlay: string | undefined, version: string): void {
   const dir = mkdtempSync(join(tmpdir(), "numenor-fixture-"));
   try {
     cpSync(join(projects, name), dir, { recursive: true });
@@ -48,36 +85,43 @@ function capture(name: string, version: string): void {
     git(dir, "config", "user.name", "fixtures");
     git(dir, "add", "-A");
     git(dir, "commit", "-q", "-m", "start");
+    const initSteps: Step[] = [];
     const init = main(["init", "--python", "--pattern", "hexagonal", "--package", "myapp"], {
       version,
       cwd: dir,
+      ports: { runner: recorder(initSteps, dir) },
     });
     if (init.exitCode !== 0) throw new Error(`init failed on ${name}: ${init.stderr}`);
+    const typeBaselinePath = join(dir, ".basedpyright/baseline.json");
+    const typeBaseline = existsSync(typeBaselinePath)
+      ? readFileSync(typeBaselinePath, "utf8")
+      : undefined;
+    if (overlay !== undefined) cpSync(join(overlays, name, overlay), dir, { recursive: true });
 
-    const steps: { command: string; exitCode: number | null; stdout: string; stderr: string }[] =
-      [];
-    const recording: ProcessRunner = {
-      run(command, args, cwd): RunResult {
-        const run = nodeProcessRunner.run(command, args, cwd);
-        steps.push({
-          command: [command, ...args].join(" "),
-          exitCode: run.exitCode,
-          stdout: scrub(run.stdout, dir),
-          stderr: scrub(run.stderr, dir),
-        });
-        return run;
-      },
-    };
-    main(["check"], { version, cwd: dir, ports: { runner: recording } });
+    const steps: Step[] = [];
+    main(["check"], { version, cwd: dir, ports: { runner: recorder(steps, dir) } });
 
+    const label = overlay === undefined ? name : `${name}.${overlay}`;
     mkdirSync(captured, { recursive: true });
-    const record = { project: name, kitVersion: version, tools: toolVersions(dir), steps };
-    writeFileSync(join(captured, `${name}.json`), `${JSON.stringify(record, null, 2)}\n`);
-    console.log(`captured ${name}: ${String(steps.length)} commands`);
+    const record = {
+      project: label,
+      kitVersion: version,
+      tools: toolVersions(dir),
+      typeBaseline,
+      initSteps,
+      steps,
+    };
+    writeFileSync(join(captured, `${label}.json`), `${JSON.stringify(record, null, 2)}\n`);
+    console.log(`captured ${label}: ${String(steps.length)} check commands`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
 const version = readPackageVersion();
-for (const name of readdirSync(projects)) capture(name, version);
+for (const name of readdirSync(projects)) {
+  capture(name, undefined, version);
+  const variants = join(overlays, name);
+  if (existsSync(variants))
+    for (const overlay of readdirSync(variants)) capture(name, overlay, version);
+}

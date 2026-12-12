@@ -1,5 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -16,13 +24,18 @@ afterEach(() => {
 
 interface Captured {
   readonly kitVersion: string;
+  /** The file `basedpyright --writebaseline` wrote during init, when it wrote one. */
+  readonly typeBaseline?: string;
+  readonly initSteps: readonly Step[];
   readonly tools: Record<string, string>;
-  readonly steps: readonly {
-    command: string;
-    exitCode: number | null;
-    stdout: string;
-    stderr: string;
-  }[];
+  readonly steps: readonly Step[];
+}
+
+interface Step {
+  command: string;
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
 }
 
 function captured(project: string): Captured {
@@ -36,13 +49,26 @@ function sh(cwd: string, command: string, ...args: string[]): void {
   if (run.status !== 0) throw new Error(`${command} ${args.join(" ")}: ${run.stderr}`);
 }
 
-/** Replays the captured output of the real tools; uv itself is faked as installed. */
-function replay(record: Captured): ProcessRunner {
+/**
+ * Replays the captured output of the real tools; uv itself is faked as installed. Captured paths
+ * are stored as `<project>` and are filled in with the real folder.
+ */
+function replay(steps: readonly Step[], typeBaseline?: string): ProcessRunner {
   return {
-    run(command, args) {
+    run(command, args, cwd) {
       const line = [command, ...args].join(" ");
-      const step = record.steps.find((candidate) => candidate.command === line);
-      if (step !== undefined) return step;
+      const found = steps.find((candidate) => candidate.command === line);
+      if (found !== undefined) {
+        if (args.includes("--writebaseline") && typeBaseline !== undefined) {
+          mkdirSync(join(cwd, ".basedpyright"), { recursive: true });
+          writeFileSync(join(cwd, ".basedpyright/baseline.json"), typeBaseline);
+        }
+        return {
+          exitCode: found.exitCode,
+          stdout: found.stdout.replaceAll("<project>", cwd),
+          stderr: found.stderr.replaceAll("<project>", cwd),
+        };
+      }
       if (args[0] === "python") return { exitCode: 0, stdout: "3.13.1\n", stderr: "" };
       return { exitCode: 0, stdout: "", stderr: "" };
     },
@@ -50,7 +76,10 @@ function replay(record: Captured): ProcessRunner {
 }
 
 /** An adopted copy of a fixture project, in a throwaway git repository. */
-function adopted(project: string): { dir: string; runner: ProcessRunner; record: Captured } {
+function adopted(
+  project: string,
+  variant?: string,
+): { dir: string; runner: ProcessRunner; record: Captured } {
   const record = captured(project);
   const dir = mkdtempSync(join(tmpdir(), "numenor-check-"));
   temps.push(dir);
@@ -60,10 +89,16 @@ function adopted(project: string): { dir: string; runner: ProcessRunner; record:
   sh(dir, "git", "config", "user.name", "t");
   sh(dir, "git", "add", "-A");
   sh(dir, "git", "commit", "-q", "-m", "start");
-  const runner = replay(record);
-  const init = main(INIT, { version: record.kitVersion, cwd: dir, ports: { runner } });
+  const init = main(INIT, {
+    version: record.kitVersion,
+    cwd: dir,
+    ports: { runner: replay(record.initSteps, record.typeBaseline) },
+  });
   expect(init.exitCode).toBe(0);
-  return { dir, runner, record };
+  if (variant === undefined) return { dir, runner: replay(record.steps), record };
+  const changed = captured(`${project}.${variant}`);
+  cpSync(join(here, "fixtures/overlays", project, variant), dir, { recursive: true });
+  return { dir, runner: replay(changed.steps), record: changed };
 }
 
 function check(setup: ReturnType<typeof adopted>) {
@@ -81,19 +116,21 @@ describe("numenor check", () => {
     const result = check(setup);
 
     expect(result.exitCode).toBe(0);
-    for (const step of setup.record.steps) expect(result.stdout).toContain(`$ ${step.command}`);
-    expect(setup.record.steps.map((step) => step.command)).toEqual([
+    for (const step of setup.record.steps.slice(0, 5)) {
+      expect(result.stdout).toContain(`$ ${step.command}`);
+    }
+    expect(setup.record.steps.slice(0, 5).map((step) => step.command)).toEqual([
       "uv run --group numenor ruff format --check",
       "uv run --group numenor ruff check",
       "uv run --group numenor basedpyright",
       "uv run --group numenor lint-imports --config .numenor/importlinter.toml",
       "uv run --group numenor python -m pytest -o strict=true --import-mode=importlib -ra --cov --cov-branch",
     ]);
-    expect(result.stdout).toContain("All 6 steps passed.");
+    expect(result.stdout).toContain("All 9 steps passed.");
   });
 
   it("shows a lint error, a type error and a failing test in one summary", () => {
-    const setup = adopted("broken");
+    const setup = adopted("broken", "new-code");
 
     const result = check(setup);
 
@@ -102,7 +139,7 @@ describe("numenor check", () => {
     expect(result.stdout).toMatch(/FAILED {2}basedpyright/);
     expect(result.stdout).toMatch(/FAILED {2}pytest/);
     expect(result.stdout).toMatch(/passed {2}lint-imports/);
-    expect(result.stdout).toContain("3 of 6 steps failed.");
+    expect(result.stdout).toContain("3 of 9 steps failed.");
     expect(result.stdout).toContain("F401");
   });
 
@@ -193,7 +230,7 @@ describe("numenor check", () => {
   });
 
   it("records the tool versions with the captured output", () => {
-    for (const project of ["clean", "broken"]) {
+    for (const project of ["clean", "broken", "legacy"]) {
       const { tools } = captured(project);
       expect(Object.keys(tools).sort()).toEqual([
         "basedpyright",
@@ -203,5 +240,125 @@ describe("numenor check", () => {
       ]);
       for (const version of Object.values(tools)) expect(version).toMatch(/\d+\.\d+/);
     }
+  });
+});
+
+function baselinesOf(dir: string): { pyproject: string; types: string } {
+  return {
+    pyproject: readFileSync(join(dir, "pyproject.toml"), "utf8"),
+    types: readFileSync(join(dir, ".basedpyright/baseline.json"), "utf8"),
+  };
+}
+
+describe("the baselines", () => {
+  it("are written by init and leave check passing on a project with violations", () => {
+    const setup = adopted("legacy");
+
+    const { pyproject, types } = baselinesOf(setup.dir);
+    expect(pyproject).toContain("[tool.ruff.lint.extend-per-file-ignores]");
+    expect(pyproject).toMatch(/"myapp\/legacy\.py" = \[.*"F401".*\]/);
+    expect(pyproject).toContain("[tool.ruff.format]");
+    expect(pyproject).toMatch(/exclude = \[\n {2}"myapp\/legacy\.py",\n\]/);
+    expect(Object.keys((JSON.parse(types) as { files: object }).files)).toContain(
+      "./myapp/legacy.py",
+    );
+
+    const result = check(setup);
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("All 9 steps passed.");
+  });
+
+  it("report their counts at the end of init", () => {
+    const record = captured("legacy");
+    const dir = mkdtempSync(join(tmpdir(), "numenor-check-"));
+    temps.push(dir);
+    cpSync(join(here, "fixtures/projects/legacy"), dir, { recursive: true });
+    sh(dir, "git", "init", "-q", "-b", "main");
+    sh(dir, "git", "config", "user.email", "t@example.com");
+    sh(dir, "git", "config", "user.name", "t");
+    sh(dir, "git", "add", "-A");
+    sh(dir, "git", "commit", "-q", "-m", "start");
+
+    const init = main(INIT, {
+      version: record.kitVersion,
+      cwd: dir,
+      ports: { runner: replay(record.initSteps, record.typeBaseline) },
+    });
+
+    expect(init.stdout).toMatch(/lint: [1-9]\d* \(file, rule\) entries/);
+    expect(init.stdout).toMatch(/format: 1 files in format\.exclude/);
+    expect(init.stdout).toMatch(/types: [1-9]\d* entries/);
+  });
+
+  it("fail the check on a new violation in a new file, while the baselined ones do not", () => {
+    const setup = adopted("legacy", "new-violation");
+
+    const result = check(setup);
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toMatch(/FAILED {2}ruff check/);
+    expect(result.stdout).toContain("myapp/fresh.py");
+    expect(result.stdout).toMatch(/FAILED {2}basedpyright/);
+    expect(result.stdout).not.toContain("myapp/legacy.py:1:8");
+    expect(result.stdout).toMatch(/passed {2}lint baseline has no stale entries/);
+  });
+
+  it("fail the check as stale once a baselined violation is fixed, until baseline --shrink", () => {
+    const setup = adopted("legacy", "fixed");
+
+    const stale = check(setup);
+
+    expect(stale.exitCode).toBe(1);
+    expect(stale.stdout).toMatch(/FAILED {2}lint baseline has no stale entries/);
+    expect(stale.stdout).toMatch(/FAILED {2}format baseline has no stale entries/);
+    expect(stale.stdout).toMatch(/FAILED {2}type baseline has no stale entries/);
+    expect(stale.stdout).toContain("lint baseline: myapp/legacy.py F401");
+    expect(stale.stdout).toContain("format baseline: myapp/legacy.py");
+    expect(stale.stdout).toContain("type baseline: myapp/legacy.py reportReturnType");
+    expect(stale.stdout).toContain("numenor baseline --shrink");
+
+    const shrink = main(["baseline", "--shrink"], {
+      version: setup.record.kitVersion,
+      cwd: setup.dir,
+      ports: { runner: setup.runner },
+    });
+
+    expect(shrink.exitCode).toBe(0);
+    expect(shrink.stdout).toContain("lint baseline: myapp/legacy.py F401");
+    expect(shrink.stdout).toContain("format baseline: myapp/legacy.py");
+    const { pyproject, types } = baselinesOf(setup.dir);
+    expect(pyproject).not.toContain("extend-per-file-ignores");
+    expect(pyproject).not.toContain("exclude");
+    expect(JSON.parse(types)).toMatchObject({ files: {} });
+    expect(check(setup).exitCode).toBe(0);
+  });
+
+  it("are left alone by baseline --shrink when nothing is stale", () => {
+    const setup = adopted("legacy");
+    const before = baselinesOf(setup.dir);
+
+    const shrink = main(["baseline", "--shrink"], {
+      version: setup.record.kitVersion,
+      cwd: setup.dir,
+      ports: { runner: setup.runner },
+    });
+
+    expect(shrink.exitCode).toBe(0);
+    expect(shrink.stdout).toContain("Nothing to remove");
+    expect(baselinesOf(setup.dir)).toEqual(before);
+  });
+
+  it("leave no temporary Ruff config behind", () => {
+    const setup = adopted("legacy");
+    check(setup);
+    expect(existsSync(join(setup.dir, ".numenor-ruff-unbaselined.toml"))).toBe(false);
+  });
+
+  it("make baseline require --shrink or --report", () => {
+    const setup = adopted("clean");
+    const result = main(["baseline"], { version: "0.0.0", cwd: setup.dir });
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("--report or --shrink");
   });
 });

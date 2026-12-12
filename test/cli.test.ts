@@ -21,7 +21,7 @@ describe("numenor CLI", () => {
   it("lists the commands that have not landed as not yet available on --help", () => {
     const { code, out } = numenor("--help");
     expect(code).toBe(0);
-    for (const name of ["upgrade", "baseline", "approve-loosening"]) {
+    for (const name of ["upgrade", "approve-loosening"]) {
       expect(out).toMatch(new RegExp(`${name}.*not yet available`));
     }
   });
