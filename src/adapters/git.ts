@@ -2,7 +2,11 @@ import { spawnSync } from "node:child_process";
 import type { Git } from "../core/ports.ts";
 
 function git(cwd: string, args: readonly string[]) {
-  return spawnSync("git", [...args], { cwd, encoding: "utf8" });
+  return spawnSync("git", [...args], {
+    cwd,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
 }
 
 export const nodeGit: Git = {
@@ -13,5 +17,27 @@ export const nodeGit: Git = {
   hasTrackedChanges(root) {
     const run = git(root, ["status", "--porcelain", "--untracked-files=no"]);
     return run.status !== 0 || run.stdout.trim() !== "";
+  },
+  currentBranch(root) {
+    const run = git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
+    return run.status === 0 ? run.stdout.trim() : undefined;
+  },
+  resolveCommit(root, rev) {
+    const run = git(root, [
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      "--end-of-options",
+      `${rev}^{commit}`,
+    ]);
+    return run.status === 0 ? run.stdout.trim() : undefined;
+  },
+  mergeBase(root, a, b) {
+    const run = git(root, ["merge-base", a, b]);
+    return run.status === 0 ? run.stdout.trim() : undefined;
+  },
+  showFile(root, rev, path) {
+    const run = git(root, ["show", `${rev}:${path}`]);
+    return run.status === 0 ? run.stdout : undefined;
   },
 };

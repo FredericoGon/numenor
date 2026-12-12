@@ -14,6 +14,14 @@ export interface Git {
   /** The root of the repository that holds `cwd`, or undefined outside a repository. */
   topLevel(cwd: string): string | undefined;
   hasTrackedChanges(root: string): boolean;
+  /** The checked-out branch name, or undefined when HEAD is detached or unborn. */
+  currentBranch(root: string): string | undefined;
+  /** The commit SHA for `rev`, or undefined when `rev` does not resolve to a commit. */
+  resolveCommit(root: string, rev: string): string | undefined;
+  /** The merge-base commit SHA of `a` and `b`, or undefined when they share no history. */
+  mergeBase(root: string, a: string, b: string): string | undefined;
+  /** The UTF-8 text of `path` (relative to `root`) at `rev`, or undefined when absent. */
+  showFile(root: string, rev: string, path: string): string | undefined;
 }
 
 export interface RunResult {

@@ -1,3 +1,4 @@
+import { approveLoosening } from "./approve-loosening.ts";
 import { baseline } from "./baseline.ts";
 import { check } from "./check.ts";
 import { init } from "./init.ts";
@@ -22,7 +23,11 @@ const COMMANDS: readonly { name: string; summary: string; available?: true }[] =
     summary: "report (--report, not yet available) or shrink (--shrink) the baselines",
     available: true,
   },
-  { name: "approve-loosening", summary: "record a deliberate loosening (--reason)" },
+  {
+    name: "approve-loosening",
+    summary: "record a deliberate loosening (--reason)",
+    available: true,
+  },
 ];
 
 export function usage(): string {
@@ -50,6 +55,7 @@ export function runCli(
   if (first === "init") return init(args.slice(1), cwd, version, ports);
   if (first === "baseline") return baseline(args.slice(1), cwd, version, ports);
   if (first === "check") return check(cwd, version, ports);
+  if (first === "approve-loosening") return approveLoosening(args.slice(1), cwd, ports);
   if (first !== undefined && COMMANDS.some((command) => command.name === first)) {
     return { exitCode: 1, stdout: "", stderr: `numenor ${first}: not yet available\n` };
   }

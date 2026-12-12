@@ -1,9 +1,11 @@
 import { join } from "node:path";
 import { generateNumenorDir } from "./kit-files.ts";
+import { evaluateLooseningGuard } from "./loosening.ts";
 import { checkModulePlacement, parseImportLinterOutput } from "./module-placement.ts";
 import type { Ports, RunResult } from "./ports.ts";
 import { describeStale, findStale } from "./ratchet.ts";
 import type { Settings } from "./settings.ts";
+import { isRecord } from "./toml-parse.ts";
 
 export interface CheckResult {
   readonly exitCode: 0 | 1;
@@ -55,6 +57,7 @@ const BASELINE_STEPS = [
 
 const INTEGRITY_NAME = ".numenor/ is up to date";
 const MODULE_PLACEMENT_NAME = "module placement";
+const LOOSENING_GUARD_NAME = "loosening guard";
 
 function stepFailureDetail(item: Step, run: RunResult): string {
   if (run.exitCode === null) return "could not be started";
@@ -78,11 +81,17 @@ export function readSettings(ports: Ports, root: string): Settings | string {
     return "numenor.json not found: this project has not adopted the kit (run `numenor init`)";
   }
   try {
-    const parsed = JSON.parse(ports.fs.readText(path)) as Settings;
-    if (typeof parsed.package !== "string" || !Array.isArray(parsed.legacyModules)) {
-      return "numenor.json is missing `package` or `legacyModules`";
+    const parsed: unknown = JSON.parse(ports.fs.readText(path));
+    if (
+      !isRecord(parsed) ||
+      typeof parsed.package !== "string" ||
+      typeof parsed.baseBranch !== "string" ||
+      parsed.baseBranch.trim() === "" ||
+      !Array.isArray(parsed.legacyModules)
+    ) {
+      return "numenor.json is missing `package`, `baseBranch` or `legacyModules`";
     }
-    return parsed;
+    return parsed as unknown as Settings;
   } catch {
     return "numenor.json is not valid JSON";
   }
@@ -196,6 +205,35 @@ export function check(cwd: string, kitVersion: string, ports: Ports): CheckResul
     ok: placement.unlisted.length === 0 && placement.stale.length === 0,
     detail: placementDetail,
   });
+
+  const loosening = evaluateLooseningGuard(ports, root, settings);
+  if (loosening.status === "skipped") {
+    out.push(`${LOOSENING_GUARD_NAME}: skipped (${loosening.note}).`, "");
+    results.push({ name: LOOSENING_GUARD_NAME, ok: true, detail: "skipped" });
+  } else if (loosening.status === "error") {
+    out.push(`${LOOSENING_GUARD_NAME}: FAILED. ${loosening.message}`, "");
+    results.push({ name: LOOSENING_GUARD_NAME, ok: false, detail: loosening.summary });
+  } else if (loosening.status === "failed") {
+    out.push(
+      `${LOOSENING_GUARD_NAME}: FAILED. Standards were loosened compared with base branch "${loosening.baseBranch}":`,
+      ...loosening.loosenings.map((item) => `  ${item}`),
+      'Undo the loosening (only a human approves deliberate loosenings with `numenor approve-loosening --reason "<why>"`).',
+      "",
+    );
+    results.push({
+      name: LOOSENING_GUARD_NAME,
+      ok: false,
+      detail: `${String(loosening.loosenings.length)} unapproved`,
+    });
+  } else {
+    if (loosening.approvedBy !== undefined) {
+      out.push(
+        `${LOOSENING_GUARD_NAME}: ${String(loosening.count)} loosening(s) approved in ${loosening.approvedBy}.`,
+        "",
+      );
+    }
+    results.push({ name: LOOSENING_GUARD_NAME, ok: true, detail: "" });
+  }
 
   const failed = results.filter((result) => !result.ok);
   out.push("Summary:");
