@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { dependencyGroupLine, generateNumenorDir } from "./kit-files.ts";
+import { findLegacyModules } from "./module-placement.ts";
 import type { Ports } from "./ports.ts";
 import { recordBaselines, ToolFailure, type BaselineCounts } from "./ratchet.ts";
 import { serializeSettings, type Settings } from "./settings.ts";
@@ -130,6 +131,7 @@ interface Plan {
   readonly files: Map<string, string>;
   readonly leftAlone: string[];
   readonly notes: string[];
+  readonly legacyModules: number;
 }
 
 function planPyproject(
@@ -242,15 +244,25 @@ function planInit(ports: Ports, root: string, options: InitOptions, kitVersion: 
   if (ports.fs.exists(join(root, "numenor.json"))) {
     throw new Refusal("numenor.json exists: this project has already adopted the kit");
   }
-  const plan: Plan = { files: new Map(), leftAlone: [], notes: [] };
+  const packageRoot = ports.fs.isDirectory(join(root, "src")) ? "src" : ".";
+  const legacyModules = findLegacyModules(ports.fs, root, {
+    package: options.package,
+    packageRoot,
+  });
+  const plan: Plan = {
+    files: new Map(),
+    leftAlone: [],
+    notes: [],
+    legacyModules: legacyModules.length,
+  };
   const settings: Settings = {
     version: 1,
     language: "python",
     pattern: "hexagonal",
     package: options.package,
-    packageRoot: ports.fs.isDirectory(join(root, "src")) ? "src" : ".",
+    packageRoot,
     baseBranch: options.baseBranch,
-    legacyModules: [],
+    legacyModules,
   };
   planToolConfigs(ports, root, options, plan);
   planPackageJson(ports, root, plan);
@@ -275,6 +287,7 @@ function summary(plan: Plan, counts: BaselineCounts): string {
     `  lint: ${String(counts.lint)} (file, rule) entries in lint.extend-per-file-ignores`,
     `  format: ${String(counts.format)} files in format.exclude`,
     `  types: ${String(counts.types)} entries in .basedpyright/baseline.json`,
+    `  architecture: ${String(plan.legacyModules)} legacy modules in numenor.json`,
   );
   if (plan.notes.length > 0) lines.push("", ...plan.notes);
   if (plan.leftAlone.length > 0) {

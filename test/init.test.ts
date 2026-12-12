@@ -166,7 +166,41 @@ describe("numenor init on a clean Python project", () => {
     expect(existsSync(join(dir, "myapp"))).toBe(false);
     expect(JSON.parse(readFileSync(join(dir, "numenor.json"), "utf8"))).toMatchObject({
       packageRoot: "src",
+      legacyModules: ["tool"],
     });
+  });
+
+  it("lists existing modules and packages outside the layers in legacyModules and importlinter.toml", () => {
+    const dir = repo({
+      "run_job.py": "x = 1\n",
+      "helpers/__init__.py": "",
+      "helpers/calc.py": "y = 2\n",
+      "myapp/__init__.py": "",
+      "myapp/__main__.py": "",
+      "myapp/old_util.py": "z = 3\n",
+      "myapp/core/already_layered.py": "ok = True\n",
+      "tests/test_app.py": "",
+      ".venv/lib/site.py": "",
+    });
+    const result = init(dir);
+
+    expect(result.exitCode).toBe(0);
+    const settings = JSON.parse(readFileSync(join(dir, "numenor.json"), "utf8")) as {
+      legacyModules: string[];
+    };
+    expect(settings.legacyModules).toEqual([
+      "helpers",
+      "helpers.calc",
+      "myapp.old_util",
+      "run_job",
+    ]);
+    const config = readFileSync(join(dir, ".numenor/importlinter.toml"), "utf8");
+    expect(config).toContain(
+      'forbidden_modules = ["helpers", "myapp.old_util", "run_job", "subprocess", "socket", "http", "urllib", "requests", "httpx", "aiohttp"]',
+    );
+    expect(config).toContain('source_modules = ["myapp.adapters"]');
+    expect(config).toContain('forbidden_modules = ["myapp.entrypoints"]');
+    expect(result.stdout).toContain("architecture: 4 legacy modules in numenor.json");
   });
 
   it("sets requires-python only when it is missing, and keeps the project's settings", () => {

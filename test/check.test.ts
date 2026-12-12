@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -29,6 +30,7 @@ interface Captured {
   readonly initSteps: readonly Step[];
   readonly tools: Record<string, string>;
   readonly steps: readonly Step[];
+  readonly afterShrinkSteps?: readonly Step[];
 }
 
 interface Step {
@@ -97,7 +99,17 @@ function adopted(
   expect(init.exitCode).toBe(0);
   if (variant === undefined) return { dir, runner: replay(record.steps), record };
   const changed = captured(`${project}.${variant}`);
-  cpSync(join(here, "fixtures/overlays", project, variant), dir, { recursive: true });
+  const overlayDir = join(here, "fixtures/overlays", project, variant);
+  for (const entry of readdirSync(overlayDir)) {
+    if (entry === "_removed.json") continue;
+    cpSync(join(overlayDir, entry), join(dir, entry), { recursive: true });
+  }
+  const removedPath = join(overlayDir, "_removed.json");
+  if (existsSync(removedPath)) {
+    for (const rel of JSON.parse(readFileSync(removedPath, "utf8")) as string[]) {
+      rmSync(join(dir, rel), { recursive: true, force: true });
+    }
+  }
   return { dir, runner: replay(changed.steps), record: changed };
 }
 
@@ -126,7 +138,7 @@ describe("numenor check", () => {
       "uv run --group numenor lint-imports --config .numenor/importlinter.toml",
       "uv run --group numenor python -m pytest -o strict=true --import-mode=importlib -ra --cov --cov-branch",
     ]);
-    expect(result.stdout).toContain("All 9 steps passed.");
+    expect(result.stdout).toContain("All 10 steps passed.");
   });
 
   it("shows a lint error, a type error and a failing test in one summary", () => {
@@ -139,7 +151,7 @@ describe("numenor check", () => {
     expect(result.stdout).toMatch(/FAILED {2}basedpyright/);
     expect(result.stdout).toMatch(/FAILED {2}pytest/);
     expect(result.stdout).toMatch(/passed {2}lint-imports/);
-    expect(result.stdout).toContain("3 of 9 steps failed.");
+    expect(result.stdout).toContain("3 of 10 steps failed.");
     expect(result.stdout).toContain("F401");
   });
 
@@ -230,7 +242,7 @@ describe("numenor check", () => {
   });
 
   it("records the tool versions with the captured output", () => {
-    for (const project of ["clean", "broken", "legacy"]) {
+    for (const project of ["clean", "broken", "legacy", "arch"]) {
       const { tools } = captured(project);
       expect(Object.keys(tools).sort()).toEqual([
         "basedpyright",
@@ -266,7 +278,7 @@ describe("the baselines", () => {
     const result = check(setup);
 
     expect(result.exitCode).toBe(0);
-    expect(result.stdout).toContain("All 9 steps passed.");
+    expect(result.stdout).toContain("All 10 steps passed.");
   });
 
   it("report their counts at the end of init", () => {
@@ -289,6 +301,7 @@ describe("the baselines", () => {
     expect(init.stdout).toMatch(/lint: [1-9]\d* \(file, rule\) entries/);
     expect(init.stdout).toMatch(/format: 1 files in format\.exclude/);
     expect(init.stdout).toMatch(/types: [1-9]\d* entries/);
+    expect(init.stdout).toMatch(/architecture: 1 legacy modules in numenor\.json/);
   });
 
   it("fail the check on a new violation in a new file, while the baselined ones do not", () => {
@@ -360,5 +373,105 @@ describe("the baselines", () => {
     const result = main(["baseline"], { version: "0.0.0", cwd: setup.dir });
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("--report or --shrink");
+  });
+});
+
+describe("the architecture ratchet", () => {
+  it("lists top-level scripts and packages as legacy at init, and check passes with entrypoints importing core", () => {
+    const setup = adopted("arch");
+
+    const settings = JSON.parse(readFileSync(join(setup.dir, "numenor.json"), "utf8")) as {
+      legacyModules: string[];
+    };
+    expect(settings.legacyModules).toEqual([
+      "legacy_pkg",
+      "legacy_pkg.calc",
+      "myapp.old_util",
+      "run_task",
+    ]);
+
+    const result = check(setup);
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toMatch(/passed {2}lint-imports/);
+    expect(result.stdout).toMatch(/passed {2}module placement/);
+    expect(result.stdout).toContain("All 10 steps passed.");
+  });
+
+  it("fails the check when core imports a legacy module or requests, or adapters import entrypoints", () => {
+    const importsLegacy = check(adopted("arch", "core-imports-legacy"));
+    expect(importsLegacy.exitCode).toBe(1);
+    expect(importsLegacy.stdout).toContain(
+      "FAILED  lint-imports (exit code 1: broken — Core imports no legacy module and no I/O library)",
+    );
+    expect(importsLegacy.stdout).toContain("myapp.core is not allowed to import legacy_pkg:");
+    expect(importsLegacy.stdout).toContain("myapp.core is not allowed to import myapp.old_util:");
+    expect(importsLegacy.stdout).toContain("myapp.core is not allowed to import run_task:");
+
+    const importsRequests = check(adopted("arch", "core-imports-requests"));
+    expect(importsRequests.exitCode).toBe(1);
+    expect(importsRequests.stdout).toContain(
+      "FAILED  lint-imports (exit code 1: broken — Core imports no legacy module and no I/O library)",
+    );
+    expect(importsRequests.stdout).toContain("myapp.core is not allowed to import requests:");
+
+    const adapterToEntrypoint = check(adopted("arch", "adapters-imports-entrypoints"));
+    expect(adapterToEntrypoint.exitCode).toBe(1);
+    expect(adapterToEntrypoint.stdout).toContain(
+      "FAILED  lint-imports (exit code 1: broken — Layers: entrypoints, then adapters, then core; Adapters do not import entrypoints)",
+    );
+  });
+
+  it("fails the check when a new top-level module appears outside the layers, naming it", () => {
+    const setup = adopted("arch", "new-top-level");
+
+    const result = check(setup);
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toMatch(/passed {2}lint-imports/);
+    expect(result.stdout).toMatch(/FAILED {2}module placement \(1 outside layers\)/);
+    expect(result.stdout).toContain("  extra_script");
+  });
+
+  it("fails as stale when a legacy module is moved into adapters until baseline --shrink, then passes", () => {
+    const setup = adopted("arch", "moved-to-adapters");
+
+    const stale = check(setup);
+
+    expect(stale.exitCode).toBe(1);
+    expect(stale.stdout).toMatch(/FAILED {2}module placement \(1 stale\)/);
+    expect(stale.stdout).toContain(
+      "architecture baseline: myapp.old_util (module no longer exists)",
+    );
+    expect(stale.stdout).toContain("numenor baseline --shrink");
+    expect(stale.stdout).toContain(
+      "FAILED  lint-imports (exit code 1: Module 'myapp.old_util' does not exist.)",
+    );
+
+    const shrink = main(["baseline", "--shrink"], {
+      version: setup.record.kitVersion,
+      cwd: setup.dir,
+      ports: { runner: setup.runner },
+    });
+
+    expect(shrink.exitCode).toBe(0);
+    expect(shrink.stdout).toContain(
+      "architecture baseline: myapp.old_util (module no longer exists)",
+    );
+    expect(JSON.parse(readFileSync(join(setup.dir, "numenor.json"), "utf8"))).toMatchObject({
+      legacyModules: ["legacy_pkg", "legacy_pkg.calc", "run_task"],
+    });
+    expect(readFileSync(join(setup.dir, ".numenor/importlinter.toml"), "utf8")).not.toContain(
+      "myapp.old_util",
+    );
+
+    const after = main(["check"], {
+      version: setup.record.kitVersion,
+      cwd: setup.dir,
+      ports: { runner: replay(setup.record.afterShrinkSteps ?? []) },
+    });
+
+    expect(after.exitCode).toBe(0);
+    expect(after.stdout).toContain("All 10 steps passed.");
   });
 });

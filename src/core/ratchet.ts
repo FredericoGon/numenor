@@ -1,5 +1,8 @@
 import { isAbsolute, join, relative } from "node:path";
+import { generateNumenorDir } from "./kit-files.ts";
+import { checkModulePlacement } from "./module-placement.ts";
 import type { Ports } from "./ports.ts";
+import { serializeSettings, type Settings } from "./settings.ts";
 import {
   isFileEntry,
   readRuffBaselines,
@@ -29,7 +32,7 @@ export const TYPES_UNBASELINED = [
 ];
 export const TYPES_WRITE_BASELINE = [...UV_RUN, "basedpyright", "--writebaseline"];
 
-export type BaselineKind = "lint" | "format" | "types";
+export type BaselineKind = "lint" | "format" | "types" | "architecture";
 
 export interface StaleEntry {
   readonly kind: BaselineKind;
@@ -234,14 +237,23 @@ export function findStale(ports: Ports, root: string): StaleReport {
   }
 }
 
-/** Removes every stale entry from the three baselines; returns what it removed. */
-export function shrinkBaselines(ports: Ports, root: string): StaleReport {
+/** Removes every stale entry from the baselines; returns what it removed. */
+export function shrinkBaselines(
+  ports: Ports,
+  root: string,
+  kitVersion: string,
+  settings: Settings,
+): StaleReport {
   try {
     const found = measure(ports, root);
     const config = ruffConfigFor(ports, root);
     const ruff = readRuffBaselines(ports, root, config);
     const types = readTypeBaseline(ports, root);
-    const stale = staleFrom(ruff, types, found);
+    const staleArch = checkModulePlacement(ports.fs, root, settings).stale;
+    const stale: StaleEntry[] = [
+      ...staleFrom(ruff, types, found),
+      ...staleArch.map((mod) => ({ kind: "architecture" as const, file: mod })),
+    ];
 
     const lint = new Map<string, string[]>();
     for (const [file, rules] of ruff.lint) {
@@ -249,7 +261,7 @@ export function shrinkBaselines(ports: Ports, root: string): StaleReport {
       if (kept.length > 0) lint.set(file, kept);
     }
     const format = ruff.format.filter((file) => found.format.has(file));
-    if (stale.some((entry) => entry.kind !== "types")) {
+    if (stale.some((entry) => entry.kind === "lint" || entry.kind === "format")) {
       writeRuffBaselines(ports, root, config, { lint, format });
     }
     if (stale.some((entry) => entry.kind === "types")) {
@@ -263,6 +275,20 @@ export function shrinkBaselines(ports: Ports, root: string): StaleReport {
         join(root, TYPE_BASELINE_FILE),
         `${JSON.stringify({ ...types, files }, null, 4)}\n`,
       );
+    }
+    if (staleArch.length > 0) {
+      const removed = new Set(staleArch);
+      const next: Settings = {
+        ...settings,
+        legacyModules: settings.legacyModules.filter((mod) => !removed.has(mod)),
+      };
+      ports.fs.writeText(join(root, "numenor.json"), serializeSettings(next));
+      const importLinter = generateNumenorDir(kitVersion, ports.pythonKit(), next)[
+        ".numenor/importlinter.toml"
+      ];
+      if (importLinter !== undefined) {
+        ports.fs.writeText(join(root, ".numenor/importlinter.toml"), importLinter);
+      }
     }
     return { stale };
   } catch (error) {
@@ -299,6 +325,8 @@ export function describeStale(entry: StaleEntry): string {
   if (entry.kind === "lint")
     return `lint baseline: ${entry.file} ${entry.rule ?? ""} (no violation)`;
   if (entry.kind === "format") return `format baseline: ${entry.file} (already formatted)`;
+  if (entry.kind === "architecture")
+    return `architecture baseline: ${entry.file} (module no longer exists)`;
   return `type baseline: ${entry.file} ${entry.rule ?? ""} (no matching error)`;
 }
 

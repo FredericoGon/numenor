@@ -1,0 +1,98 @@
+{
+  "project": "arch.core-imports-requests",
+  "kitVersion": "0.0.0",
+  "tools": {
+    "ruff": "ruff 0.17.7",
+    "basedpyright": "basedpyright 1.40.2\nbased on pyright 1.1.414",
+    "import-linter": "import-linter 2.17",
+    "pytest": "pytest 9.2.0"
+  },
+  "initSteps": [
+    {
+      "command": "uv --version",
+      "exitCode": 0,
+      "stdout": "uv 0.11.11 (x86_64-unknown-linux-gnu)\n",
+      "stderr": ""
+    },
+    {
+      "command": "uv python find --show-version",
+      "exitCode": 0,
+      "stdout": "3.14.10\n",
+      "stderr": ""
+    },
+    {
+      "command": "uv lock",
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Using CPython 3.14.10 interpreter at: /usr/bin/python3\nResolved 18 packages in 14ms\n"
+    },
+    {
+      "command": "uv run --group numenor ruff check --config .numenor-ruff-unbaselined.toml --output-format json",
+      "exitCode": 0,
+      "stdout": "[]",
+      "stderr": "Using CPython 3.14.10 interpreter at: /usr/bin/python3\nCreating virtual environment at: .venv\nInstalled 16 packages in 375ms\n"
+    },
+    {
+      "command": "uv run --group numenor ruff format --check --config .numenor-ruff-unbaselined.toml --output-format json",
+      "exitCode": 0,
+      "stdout": "[]",
+      "stderr": ""
+    },
+    {
+      "command": "uv run --group numenor basedpyright --writebaseline",
+      "exitCode": 0,
+      "stdout": "updated ./.basedpyright/baseline.json with 0 errors (error count didn't change)\n0 errors, 0 warnings, 0 notes\n",
+      "stderr": ""
+    }
+  ],
+  "steps": [
+    {
+      "command": "uv run --group numenor ruff format --check",
+      "exitCode": 0,
+      "stdout": "12 files already formatted\n",
+      "stderr": ""
+    },
+    {
+      "command": "uv run --group numenor ruff check",
+      "exitCode": 0,
+      "stdout": "All checks passed!\n",
+      "stderr": ""
+    },
+    {
+      "command": "uv run --group numenor basedpyright",
+      "exitCode": 0,
+      "stdout": "0 errors, 0 warnings, 0 notes\n",
+      "stderr": ""
+    },
+    {
+      "command": "uv run --group numenor lint-imports --config .numenor/importlinter.toml",
+      "exitCode": 1,
+      "stdout": "\n╔══╗─────────▶╔╗ ╔╗      ╔╗◀───┐\n╚╣╠╝◀─────┐  ╔╝╚╗║║────▶╔╝╚╗   │\n ║║   ╔══╦══╦╩╗╔╝║║  ╔╦═╩╗╔╝╔═╦══╗\n ║║╔══╣╔╗║╔╗║╔╣║ ║║ ╔╬╣╔╗║║ ║│║╔═╝\n╔╣╠╣║║║╚╝║╚╝║║║╚╗║╚═╝║║║║║╚╗║═╣║\n╚══╩╩╩╣╔═╩══╩╝╚═╝╚═══╩╩╝╚╩═╩╩═╩╝\n  └──▶║║                    ▲ \n      ╚╝────────────────────┘\n\n\n---------\nContracts\n---------\n\nAnalyzed 8 files, 2 dependencies.\n---------------------------------\n\nLayers: entrypoints, then adapters, then core KEPT\nCore imports no legacy module and no I/O library BROKEN\nAdapters do not import entrypoints KEPT\n\nContracts: 2 kept, 1 broken.\n\n\n----------------\nBroken contracts\n----------------\n\nCore imports no legacy module and no I/O library\n------------------------------------------------\n\nmyapp.core is not allowed to import requests:\n\n-   myapp.core.domain -> requests (l.1)\n\n\n",
+      "stderr": "DeprecationWarning: The option 'config' is deprecated. Pass the config file as a positional argument instead.\n"
+    },
+    {
+      "command": "uv run --group numenor python -m pytest -o strict=true --import-mode=importlib -ra --cov --cov-branch",
+      "exitCode": 2,
+      "stdout": "============================= test session starts ==============================\nplatform linux -- Python 3.14.10, pytest-9.2.0, pluggy-1.7.0\nrootdir: <project>\nconfigfile: pyproject.toml\nplugins: cov-7.1.0\ncollected 0 items / 1 error\n\n==================================== ERRORS ====================================\n_____________________ ERROR collecting tests/test_arch.py ______________________\nImportError while importing test module '<project>/tests/test_arch.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\ntests/test_arch.py:1: in <module>\n    from myapp.entrypoints.cli import run\nmyapp/entrypoints/cli.py:1: in <module>\n    from myapp.core.domain import greet\nmyapp/core/domain.py:1: in <module>\n    import requests  # pyright: ignore[reportMissingModuleSource]\n    ^^^^^^^^^^^^^^^\nE   ModuleNotFoundError: No module named 'requests'\n=========================== short test summary info ============================\nERROR tests/test_arch.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n=============================== 1 error in 0.09s ===============================\n",
+      "stderr": ""
+    },
+    {
+      "command": "uv run --group numenor ruff check --config .numenor-ruff-unbaselined.toml --output-format json",
+      "exitCode": 0,
+      "stdout": "[]",
+      "stderr": ""
+    },
+    {
+      "command": "uv run --group numenor ruff format --check --config .numenor-ruff-unbaselined.toml --output-format json",
+      "exitCode": 0,
+      "stdout": "[]",
+      "stderr": ""
+    },
+    {
+      "command": "uv run --group numenor basedpyright --outputjson --baselinefile .basedpyright/none.json",
+      "exitCode": 0,
+      "stdout": "\n{\n    \"version\": \"1.40.2\",\n    \"time\": \"1797093888248\",\n    \"generalDiagnostics\": [],\n    \"summary\": {\n        \"filesAnalyzed\": 11,\n        \"errorCount\": 0,\n        \"warningCount\": 0,\n        \"informationCount\": 0,\n        \"timeInSec\": 0.24\n    }\n}\n",
+      "stderr": ""
+    }
+  ]
+}

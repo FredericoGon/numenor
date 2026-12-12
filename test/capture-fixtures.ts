@@ -71,6 +71,23 @@ function recorder(into: Step[], dir: string): ProcessRunner {
   };
 }
 
+const REMOVED_MANIFEST = "_removed.json";
+
+function applyOverlay(overlayDir: string, targetDir: string): boolean {
+  let hasRemovals = false;
+  for (const entry of readdirSync(overlayDir)) {
+    if (entry === REMOVED_MANIFEST) continue;
+    cpSync(join(overlayDir, entry), join(targetDir, entry), { recursive: true });
+  }
+  const manifestPath = join(overlayDir, REMOVED_MANIFEST);
+  if (existsSync(manifestPath)) {
+    const paths = JSON.parse(readFileSync(manifestPath, "utf8")) as string[];
+    for (const rel of paths) rmSync(join(targetDir, rel), { recursive: true, force: true });
+    hasRemovals = paths.length > 0;
+  }
+  return hasRemovals;
+}
+
 /**
  * Adopts a copy of the project, then (for an overlay) copies the overlay's files over it, and
  * records the commands `init` and `check` ran. The record is named `<project>` or
@@ -96,10 +113,20 @@ function capture(name: string, overlay: string | undefined, version: string): vo
     const typeBaseline = existsSync(typeBaselinePath)
       ? readFileSync(typeBaselinePath, "utf8")
       : undefined;
-    if (overlay !== undefined) cpSync(join(overlays, name, overlay), dir, { recursive: true });
+    const hasRemovals = overlay !== undefined && applyOverlay(join(overlays, name, overlay), dir);
 
     const steps: Step[] = [];
     main(["check"], { version, cwd: dir, ports: { runner: recorder(steps, dir) } });
+
+    let afterShrinkSteps: Step[] | undefined;
+    if (overlay !== undefined && hasRemovals) {
+      const shrink = main(["baseline", "--shrink"], { version, cwd: dir });
+      if (shrink.exitCode !== 0) {
+        throw new Error(`baseline --shrink failed on ${name}.${overlay}: ${shrink.stderr}`);
+      }
+      afterShrinkSteps = [];
+      main(["check"], { version, cwd: dir, ports: { runner: recorder(afterShrinkSteps, dir) } });
+    }
 
     const label = overlay === undefined ? name : `${name}.${overlay}`;
     mkdirSync(captured, { recursive: true });
@@ -110,6 +137,7 @@ function capture(name: string, overlay: string | undefined, version: string): vo
       typeBaseline,
       initSteps,
       steps,
+      ...(afterShrinkSteps === undefined ? {} : { afterShrinkSteps }),
     };
     writeFileSync(join(captured, `${label}.json`), `${JSON.stringify(record, null, 2)}\n`);
     console.log(`captured ${label}: ${String(steps.length)} check commands`);

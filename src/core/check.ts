@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { generateNumenorDir } from "./kit-files.ts";
-import type { Ports } from "./ports.ts";
+import { checkModulePlacement, parseImportLinterOutput } from "./module-placement.ts";
+import type { Ports, RunResult } from "./ports.ts";
 import { describeStale, findStale } from "./ratchet.ts";
 import type { Settings } from "./settings.ts";
 
@@ -53,6 +54,19 @@ const BASELINE_STEPS = [
 ] as const;
 
 const INTEGRITY_NAME = ".numenor/ is up to date";
+const MODULE_PLACEMENT_NAME = "module placement";
+
+function stepFailureDetail(item: Step, run: RunResult): string {
+  if (run.exitCode === null) return "could not be started";
+  const base = `exit code ${String(run.exitCode)}`;
+  if (item.name !== "lint-imports") return base;
+  const parsed = parseImportLinterOutput(run.stdout);
+  if (parsed.brokenContracts.length > 0) {
+    return `${base}: broken — ${parsed.brokenContracts.map((c) => c.name).join("; ")}`;
+  }
+  if (parsed.error !== undefined) return `${base}: ${parsed.error}`;
+  return base;
+}
 
 export function commandLine(item: Step): string {
   return [item.tool, ...item.args].join(" ");
@@ -126,8 +140,7 @@ export function check(cwd: string, kitVersion: string, ports: Ports): CheckResul
     const ok = run.exitCode !== null && (item.passCodes ?? [0]).includes(run.exitCode);
     if (ok && run.exitCode !== 0)
       out.push(`${item.name}: passed (exit code ${String(run.exitCode)})`);
-    const detail =
-      run.exitCode === null ? "could not be started" : `exit code ${String(run.exitCode)}`;
+    const detail = ok ? `exit code ${String(run.exitCode)}` : stepFailureDetail(item, run);
     if (!ok) out.push(`${item.name}: FAILED (${detail})`);
     out.push("");
     results.push({ name: item.name, ok, detail });
@@ -152,6 +165,37 @@ export function check(cwd: string, kitVersion: string, ports: Ports): CheckResul
       detail: unknown ? "could not be measured" : `${String(stale.length)} stale`,
     });
   }
+
+  const placement = checkModulePlacement(ports.fs, root, settings);
+  if (placement.unlisted.length > 0) {
+    out.push(
+      `${MODULE_PLACEMENT_NAME}: FAILED. New modules outside ${settings.package}/{core,adapters,entrypoints}:`,
+      ...placement.unlisted.map((mod) => `  ${mod}`),
+      "Move new code into core, adapters or entrypoints.",
+      "",
+    );
+  }
+  if (placement.stale.length > 0) {
+    out.push(
+      `${MODULE_PLACEMENT_NAME}: FAILED. These legacy modules no longer exist:`,
+      ...placement.stale.map((mod) => `  ${describeStale({ kind: "architecture", file: mod })}`),
+      "Run `numenor baseline --shrink` to remove them.",
+      "",
+    );
+  }
+  const placementDetail = [
+    placement.unlisted.length > 0
+      ? `${String(placement.unlisted.length)} outside layers`
+      : undefined,
+    placement.stale.length > 0 ? `${String(placement.stale.length)} stale` : undefined,
+  ]
+    .filter((part) => part !== undefined)
+    .join(", ");
+  results.push({
+    name: MODULE_PLACEMENT_NAME,
+    ok: placement.unlisted.length === 0 && placement.stale.length === 0,
+    detail: placementDetail,
+  });
 
   const failed = results.filter((result) => !result.ok);
   out.push("Summary:");
