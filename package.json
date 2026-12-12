@@ -1,4 +1,35 @@
 {
+  "name": "@fredericogon/numenor",
+  "version": "0.0.0",
+  "description": "Coding-standards kit for Python projects (TypeScript planned): checks, short written standards, and a ratchet for existing code",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/FredericoGon/numenor.git"
+  },
+  "homepage": "https://github.com/FredericoGon/numenor#readme",
+  "keywords": [
+    "coding-standards",
+    "lint",
+    "ratchet",
+    "python",
+    "ruff",
+    "basedpyright"
+  ],
+  "type": "module",
+  "bin": {
+    "numenor": "dist/entrypoints/cli.js"
+  },
+  "files": [
+    "dist",
+    "kit"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "isengard": "isengard",
     "typecheck": "tsc --noEmit",
@@ -8,7 +39,9 @@
     "test": "vitest run",
     "fixtures": "node test/capture-fixtures.ts",
     "build": "tsc -p tsconfig.build.json",
-    "check": "npm run typecheck && npm run lint && npm run format:check && npm run arch && npm run test"
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm run arch && npm run test",
+    "prepack": "npm run build",
+    "prepublishOnly": "npm run check"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
@@ -21,20 +54,5 @@
     "typescript": "6.0.3",
     "typescript-eslint": "8.75.0",
     "vitest": "5.1.2"
-  },
-  "name": "@fredericogon/numenor",
-  "version": "0.0.0",
-  "license": "MIT",
-  "type": "module",
-  "description": "Coding-standards kit",
-  "bin": {
-    "numenor": "dist/entrypoints/cli.js"
-  },
-  "engines": {
-    "node": ">=22"
-  },
-  "files": [
-    "dist",
-    "kit"
-  ]
+  }
 }
