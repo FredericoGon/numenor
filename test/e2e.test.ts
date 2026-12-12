@@ -73,7 +73,7 @@ describe.skipIf(!enabled)("end to end with real uv and tools (NUMENOR_E2E=1)", (
       writeFileSync(pyprojectPath, pyproject);
       const grown = numenor(dir, "check");
       expect(grown.exitCode).toBe(1);
-      expect(grown.stdout).toMatch(/loosen/i);
+      expect(grown.stdout).toContain("lint baseline: added myapp/legacy.py ERA001");
 
       const approve = numenor(dir, "approve-loosening", "--reason", "legacy code needs ERA001");
       expect(approve.stderr).toBe("");
