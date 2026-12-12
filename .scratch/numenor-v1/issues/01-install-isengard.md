@@ -4,8 +4,14 @@
 
 **Blocked by:** None
 
-**Status:** ready-for-human
+**Status:** done
 
-- [ ] `npm run isengard -- run --dry-run` lists ticket 02 as ready
-- [ ] `node --version` (22 or later) and `uv --version` both work inside the sandbox
-- [ ] Committed on `main`
+- [x] `npm run isengard -- run --dry-run` lists ticket 02 as ready
+- [x] `node --version` (22 or later) and `uv --version` both work inside the sandbox
+- [x] Committed on `main`
+
+## Comments
+
+- Isengard 0.12.0 pinned in `package.json`; `.isengard/config.json` uses the defaults (implementer then reviewer, bwrap) with `npm install` as setup.
+- bwrap leaves folders inside the user's home out of the sandbox, so a uv installed in `~/.local/bin` is invisible there. uv was installed system-wide (`/usr/bin/uv`, 0.13.8) from the distribution's packages; Node is system-wide too.
+- The agent's token is in the gitignored `.sandcastle/.env`.
