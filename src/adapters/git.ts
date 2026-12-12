@@ -40,4 +40,12 @@ export const nodeGit: Git = {
     const run = git(root, ["show", `${rev}:${path}`]);
     return run.status === 0 ? run.stdout : undefined;
   },
+  changedFiles(root, rev) {
+    const tracked = git(root, ["diff", "--name-only", "-z", "--no-renames", rev]);
+    const untracked = git(root, ["ls-files", "--others", "--exclude-standard", "-z"]);
+    const names = [tracked, untracked].flatMap((run) =>
+      run.status === 0 ? run.stdout.split("\0").filter((name) => name !== "") : [],
+    );
+    return [...new Set(names)];
+  },
 };

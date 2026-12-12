@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
+import { kitVersionFromReadme } from "./kit-files.ts";
 import type { Git, Ports } from "./ports.ts";
 import type { Settings } from "./settings.ts";
 import { isRecord, parseToml, type TomlTable } from "./toml-parse.ts";
@@ -258,7 +259,11 @@ function readSnapshot(readFile: ReadFile): ProjectSnapshot | string {
   };
 }
 
-function diffSnapshots(base: ProjectSnapshot, current: ProjectSnapshot): string[] {
+function diffSnapshots(
+  base: ProjectSnapshot,
+  current: ProjectSnapshot,
+  baselineGrowthAllowed: boolean,
+): string[] {
   const loosenings: string[] = [];
 
   if (current.pattern !== base.pattern) {
@@ -272,30 +277,32 @@ function diffSnapshots(base: ProjectSnapshot, current: ProjectSnapshot): string[
     );
   }
 
-  for (const encoded of current.ruff.lintBaseline) {
-    if (!base.ruff.lintBaseline.has(encoded)) {
-      const [file, rule] = splitPair(encoded);
-      loosenings.push(`lint baseline: added ${file} ${rule}`);
-    }
-  }
-  for (const file of current.ruff.formatBaseline) {
-    if (!base.ruff.formatBaseline.has(file)) {
-      loosenings.push(`format baseline: added ${file}`);
-    }
-  }
-  for (const [file, codes] of current.typeBaseline) {
-    const baseCodes = base.typeBaseline.get(file);
-    for (const [code, count] of codes) {
-      const baseCount = baseCodes?.get(code) ?? 0;
-      for (let index = baseCount + 1; index <= count; index++) {
-        const suffix = index === 1 ? "" : ` (#${String(index)})`;
-        loosenings.push(`type baseline: added ${file} ${code}${suffix}`);
+  if (!baselineGrowthAllowed) {
+    for (const encoded of current.ruff.lintBaseline) {
+      if (!base.ruff.lintBaseline.has(encoded)) {
+        const [file, rule] = splitPair(encoded);
+        loosenings.push(`lint baseline: added ${file} ${rule}`);
       }
     }
-  }
-  for (const mod of current.legacyModules) {
-    if (!base.legacyModules.has(mod)) {
-      loosenings.push(`architecture baseline: added ${mod}`);
+    for (const file of current.ruff.formatBaseline) {
+      if (!base.ruff.formatBaseline.has(file)) {
+        loosenings.push(`format baseline: added ${file}`);
+      }
+    }
+    for (const [file, codes] of current.typeBaseline) {
+      const baseCodes = base.typeBaseline.get(file);
+      for (const [code, count] of codes) {
+        const baseCount = baseCodes?.get(code) ?? 0;
+        for (let index = baseCount + 1; index <= count; index++) {
+          const suffix = index === 1 ? "" : ` (#${String(index)})`;
+          loosenings.push(`type baseline: added ${file} ${code}${suffix}`);
+        }
+      }
+    }
+    for (const mod of current.legacyModules) {
+      if (!base.legacyModules.has(mod)) {
+        loosenings.push(`architecture baseline: added ${mod}`);
+      }
     }
   }
 
@@ -374,6 +381,36 @@ function resolveBaseCommit(git: Git, root: string, baseBranch: string): string |
     git.resolveCommit(root, baseBranch) ??
     git.resolveCommit(root, `refs/remotes/origin/${baseBranch}`)
   );
+}
+
+const KIT_README = ".numenor/README.md";
+const UPGRADE_FILES = new Set([
+  "numenor.json",
+  ".basedpyright/baseline.json",
+  "package.json",
+  "package-lock.json",
+  "pyproject.toml",
+  "uv.lock",
+]);
+
+/**
+ * True when the branch only upgrades the kit: the pinned kit version differs from the base
+ * branch, and every changed file is kit-owned, a baseline, or a manifest or lock file.
+ */
+function isUpgradeOnly(ports: Ports, root: string, mergeBase: string): boolean {
+  const baseReadme = ports.git.showFile(root, mergeBase, KIT_README);
+  const readmePath = join(root, KIT_README);
+  if (baseReadme === undefined || !ports.fs.exists(readmePath)) return false;
+  const baseVersion = kitVersionFromReadme(baseReadme);
+  const currentVersion = kitVersionFromReadme(ports.fs.readText(readmePath));
+  if (baseVersion === undefined || currentVersion === undefined || baseVersion === currentVersion) {
+    return false;
+  }
+  // a standalone Ruff config holds the lint and format baselines in place of pyproject.toml
+  const ruffFile = [".ruff.toml", "ruff.toml"].find((file) => ports.fs.exists(join(root, file)));
+  return ports.git
+    .changedFiles(root, mergeBase)
+    .every((file) => file.startsWith(".numenor/") || UPGRADE_FILES.has(file) || file === ruffFile);
 }
 
 const FINGERPRINT_LINE = /^Númenor-loosening:\s*(\S+)\s*$/;
@@ -469,7 +506,11 @@ export function computeBranchLoosenings(
     };
   }
 
-  const loosenings = diffSnapshots(baseSnapshot, currentSnapshot);
+  const loosenings = diffSnapshots(
+    baseSnapshot,
+    currentSnapshot,
+    isUpgradeOnly(ports, root, mergeBase),
+  );
   if (loosenings.length === 0) {
     return { status: "compared", mergeBase, loosenings };
   }

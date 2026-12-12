@@ -2,6 +2,7 @@ import { approveLoosening } from "./approve-loosening.ts";
 import { baseline } from "./baseline.ts";
 import { check } from "./check.ts";
 import { init } from "./init.ts";
+import { upgrade } from "./upgrade.ts";
 import type { Ports } from "./ports.ts";
 
 export interface CliResult {
@@ -17,7 +18,7 @@ const COMMANDS: readonly { name: string; summary: string; available?: true }[] =
     summary: "run the format, lint, type, architecture and test checks",
     available: true,
   },
-  { name: "upgrade", summary: "move a project to the installed kit version" },
+  { name: "upgrade", summary: "move a project to the installed kit version", available: true },
   {
     name: "baseline",
     summary: "report (--report) or shrink (--shrink) the baselines",
@@ -53,6 +54,7 @@ export function runCli(
     return { exitCode: 0, stdout: usage(), stderr: "" };
   }
   if (first === "init") return init(args.slice(1), cwd, version, ports);
+  if (first === "upgrade") return upgrade(args.slice(1), cwd, version, ports);
   if (first === "baseline") return baseline(args.slice(1), cwd, version, ports);
   if (first === "check") return check(cwd, version, ports);
   if (first === "approve-loosening") return approveLoosening(args.slice(1), cwd, ports);

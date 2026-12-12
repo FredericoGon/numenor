@@ -321,6 +321,65 @@ export function recordBaselines(ports: Ports, root: string): BaselineCounts {
   };
 }
 
+/**
+ * Adds the violations the installed kit finds to the baselines and lists what was added, as one
+ * line per entry. Existing entries stay; only `shrinkBaselines` removes them.
+ */
+export function addNewViolations(ports: Ports, root: string): string[] {
+  const added: string[] = [];
+  const config = ruffConfigFor(ports, root);
+  const current = readRuffBaselines(ports, root, config);
+  const { found, unformatted } = withoutRuffBaselines(ports, root, () => ({
+    found: measureLint(ports, root),
+    unformatted: measureFormat(ports, root),
+  }));
+
+  const lint = new Map<string, string[]>();
+  for (const [file, rules] of current.lint) lint.set(file, [...rules]);
+  for (const [file, rules] of [...found].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const recorded = lint.get(file) ?? [];
+    for (const rule of [...rules].sort()) {
+      if (recorded.includes(rule)) continue;
+      recorded.push(rule);
+      added.push(`lint baseline: ${file} ${rule}`);
+    }
+    lint.set(file, recorded);
+  }
+  const format = [...current.format];
+  for (const file of [...unformatted].filter(isFileEntry).sort()) {
+    if (format.includes(file)) continue;
+    format.push(file);
+    added.push(`format baseline: ${file}`);
+  }
+  if (added.length > 0) writeRuffBaselines(ports, root, config, { lint, format });
+
+  const before = typeCounts(readTypeBaseline(ports, root));
+  const write = ports.runner.run("uv", TYPES_WRITE_BASELINE, root);
+  if (write.exitCode === null || write.exitCode > 1) {
+    throw new ToolFailure(
+      `\`uv ${TYPES_WRITE_BASELINE.join(" ")}\` failed:\n${write.stderr.trim()}`,
+    );
+  }
+  for (const [key, count] of typeCounts(readTypeBaseline(ports, root))) {
+    const extra = count - (before.get(key) ?? 0);
+    if (extra > 0)
+      added.push(`type baseline: ${key}${extra > 1 ? ` (${String(extra)} entries)` : ""}`);
+  }
+  return added;
+}
+
+/** Entries per "file code" in a type baseline. */
+function typeCounts(baseline: TypeBaseline): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const [file, entries] of Object.entries(baseline.files)) {
+    for (const entry of entries) {
+      const key = `${typeKey(file)} ${entry.code}`;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
 export function describeStale(entry: StaleEntry): string {
   if (entry.kind === "lint")
     return `lint baseline: ${entry.file} ${entry.rule ?? ""} (no violation)`;
