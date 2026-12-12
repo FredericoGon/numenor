@@ -1,6 +1,8 @@
 export interface FileSystem {
   exists(path: string): boolean;
   isDirectory(path: string): boolean;
+  /** Names of the direct entries in `path`, or empty when it is not a directory. */
+  readDirectory(path: string): readonly string[];
   readText(path: string): string;
   /** Writes the file, creating missing parent folders. */
   writeText(path: string, text: string): void;

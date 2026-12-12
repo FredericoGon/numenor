@@ -24,13 +24,13 @@
       "command": "uv lock",
       "exitCode": 0,
       "stdout": "",
-      "stderr": "Using CPython 3.14.10 interpreter at: /usr/bin/python3\nResolved 18 packages in 14ms\n"
+      "stderr": "Using CPython 3.14.10 interpreter at: /usr/bin/python3\nResolved 18 packages in 18ms\n"
     },
     {
       "command": "uv run --group numenor ruff check --config .numenor-ruff-unbaselined.toml --output-format json",
       "exitCode": 0,
       "stdout": "[]",
-      "stderr": "Using CPython 3.14.10 interpreter at: /usr/bin/python3\nCreating virtual environment at: .venv\nInstalled 16 packages in 393ms\n"
+      "stderr": "Using CPython 3.14.10 interpreter at: /usr/bin/python3\nCreating virtual environment at: .venv\nInstalled 16 packages in 382ms\n"
     },
     {
       "command": "uv run --group numenor ruff format --check --config .numenor-ruff-unbaselined.toml --output-format json",
@@ -91,7 +91,7 @@
     {
       "command": "uv run --group numenor basedpyright --outputjson --baselinefile .basedpyright/none.json",
       "exitCode": 1,
-      "stdout": "\n{\n    \"version\": \"1.40.2\",\n    \"time\": \"1797090341292\",\n    \"generalDiagnostics\": [\n        {\n            \"file\": \"<project>/myapp/greeting.py\",\n            \"severity\": \"error\",\n            \"message\": \"Import \\\"os\\\" is not accessed\",\n            \"range\": {\n                \"start\": {\n                    \"line\": 0,\n                    \"character\": 7\n                },\n                \"end\": {\n                    \"line\": 0,\n                    \"character\": 9\n                }\n            },\n            \"rule\": \"reportUnusedImport\"\n        },\n        {\n            \"file\": \"<project>/myapp/greeting.py\",\n            \"severity\": \"error\",\n            \"message\": \"Type \\\"Literal['three']\\\" is not assignable to return type \\\"int\\\"\\n  \\\"Literal['three']\\\" is not assignable to \\\"int\\\"\",\n            \"range\": {\n                \"start\": {\n                    \"line\": 8,\n                    \"character\": 11\n                },\n                \"end\": {\n                    \"line\": 8,\n                    \"character\": 18\n                }\n            },\n            \"rule\": \"reportReturnType\"\n        }\n    ],\n    \"summary\": {\n        \"filesAnalyzed\": 6,\n        \"errorCount\": 2,\n        \"warningCount\": 0,\n        \"informationCount\": 0,\n        \"timeInSec\": 0.321\n    }\n}\n",
+      "stdout": "\n{\n    \"version\": \"1.40.2\",\n    \"time\": \"1797093928963\",\n    \"generalDiagnostics\": [\n        {\n            \"file\": \"<project>/myapp/greeting.py\",\n            \"severity\": \"error\",\n            \"message\": \"Import \\\"os\\\" is not accessed\",\n            \"range\": {\n                \"start\": {\n                    \"line\": 0,\n                    \"character\": 7\n                },\n                \"end\": {\n                    \"line\": 0,\n                    \"character\": 9\n                }\n            },\n            \"rule\": \"reportUnusedImport\"\n        },\n        {\n            \"file\": \"<project>/myapp/greeting.py\",\n            \"severity\": \"error\",\n            \"message\": \"Type \\\"Literal['three']\\\" is not assignable to return type \\\"int\\\"\\n  \\\"Literal['three']\\\" is not assignable to \\\"int\\\"\",\n            \"range\": {\n                \"start\": {\n                    \"line\": 8,\n                    \"character\": 11\n                },\n                \"end\": {\n                    \"line\": 8,\n                    \"character\": 18\n                }\n            },\n            \"rule\": \"reportReturnType\"\n        }\n    ],\n    \"summary\": {\n        \"filesAnalyzed\": 6,\n        \"errorCount\": 2,\n        \"warningCount\": 0,\n        \"informationCount\": 0,\n        \"timeInSec\": 0.279\n    }\n}\n",
       "stderr": ""
     }
   ]

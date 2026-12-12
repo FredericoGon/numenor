@@ -48,7 +48,7 @@ export function runCli(
     return { exitCode: 0, stdout: usage(), stderr: "" };
   }
   if (first === "init") return init(args.slice(1), cwd, version, ports);
-  if (first === "baseline") return baseline(args.slice(1), cwd, ports);
+  if (first === "baseline") return baseline(args.slice(1), cwd, version, ports);
   if (first === "check") return check(cwd, version, ports);
   if (first !== undefined && COMMANDS.some((command) => command.name === first)) {
     return { exitCode: 1, stdout: "", stderr: `numenor ${first}: not yet available\n` };

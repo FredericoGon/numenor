@@ -7,6 +7,26 @@ function tomlList(items: readonly string[]): string {
   return `[${items.map((item) => JSON.stringify(item)).join(", ")}]`;
 }
 
+/**
+ * Import-linter treats modules outside `root_package` as external packages and rejects dotted
+ * submodules on them; forbidding their top-level name forbids every submodule too. Within
+ * `root_package`, direct children (`<package>.<child>`) cover both legacy modules and regular
+ * legacy subpackages while skipping files in folders without `__init__.py` that Grimp ignores.
+ */
+function forbiddenCoreModules(settings: Settings): string[] {
+  const prefix = `${settings.package}.`;
+  const modules: string[] = [];
+  for (const mod of settings.legacyModules) {
+    if (!mod.startsWith(prefix) && mod !== settings.package) {
+      const top = mod.split(".")[0];
+      if (top !== undefined && top !== "") modules.push(top);
+    } else if (mod.split(".").length === 2) {
+      modules.push(mod);
+    }
+  }
+  return [...new Set([...modules, ...IO_MODULES])];
+}
+
 function importLinterConfig(settings: Settings): string {
   const name = settings.package;
   return [
@@ -23,7 +43,7 @@ function importLinterConfig(settings: Settings): string {
     'name = "Core imports no legacy module and no I/O library"',
     'type = "forbidden"',
     `source_modules = ${tomlList([`${name}.core`])}`,
-    `forbidden_modules = ${tomlList([...settings.legacyModules, ...IO_MODULES])}`,
+    `forbidden_modules = ${tomlList(forbiddenCoreModules(settings))}`,
     "",
     "[[tool.importlinter.contracts]]",
     'name = "Adapters do not import entrypoints"',

@@ -24,13 +24,13 @@
       "command": "uv lock",
       "exitCode": 0,
       "stdout": "",
-      "stderr": "Using CPython 3.14.10 interpreter at: /usr/bin/python3\nResolved 18 packages in 15ms\n"
+      "stderr": "Using CPython 3.14.10 interpreter at: /usr/bin/python3\nResolved 18 packages in 14ms\n"
     },
     {
       "command": "uv run --group numenor ruff check --config .numenor-ruff-unbaselined.toml --output-format json",
       "exitCode": 0,
       "stdout": "[]",
-      "stderr": "Using CPython 3.14.10 interpreter at: /usr/bin/python3\nCreating virtual environment at: .venv\nInstalled 16 packages in 404ms\n"
+      "stderr": "Using CPython 3.14.10 interpreter at: /usr/bin/python3\nCreating virtual environment at: .venv\nInstalled 16 packages in 384ms\n"
     },
     {
       "command": "uv run --group numenor ruff format --check --config .numenor-ruff-unbaselined.toml --output-format json",
@@ -91,7 +91,7 @@
     {
       "command": "uv run --group numenor basedpyright --outputjson --baselinefile .basedpyright/none.json",
       "exitCode": 0,
-      "stdout": "\n{\n    \"version\": \"1.40.2\",\n    \"time\": \"1797090345646\",\n    \"generalDiagnostics\": [],\n    \"summary\": {\n        \"filesAnalyzed\": 6,\n        \"errorCount\": 0,\n        \"warningCount\": 0,\n        \"informationCount\": 0,\n        \"timeInSec\": 0.256\n    }\n}\n",
+      "stdout": "\n{\n    \"version\": \"1.40.2\",\n    \"time\": \"1797093933286\",\n    \"generalDiagnostics\": [],\n    \"summary\": {\n        \"filesAnalyzed\": 6,\n        \"errorCount\": 0,\n        \"warningCount\": 0,\n        \"informationCount\": 0,\n        \"timeInSec\": 0.246\n    }\n}\n",
       "stderr": ""
     }
   ]
