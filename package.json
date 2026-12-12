@@ -1,0 +1,9 @@
+{
+  "private": true,
+  "scripts": {
+    "isengard": "isengard"
+  },
+  "devDependencies": {
+    "@fredericogon/isengard": "0.12.0"
+  }
+}

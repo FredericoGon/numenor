@@ -1,0 +1,6 @@
+{
+  "baseBranch": "main",
+  "setup": [
+    "npm install"
+  ]
+}
