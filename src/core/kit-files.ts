@@ -76,7 +76,11 @@ export function generateNumenorDir(
   kit: PythonKit,
   settings: Settings,
 ): Readonly<Record<string, string>> {
+  const pages = Object.fromEntries(
+    Object.entries(kit.pages).map(([page, text]) => [`.numenor/pages/${page}`, text] as const),
+  );
   return {
+    ...pages,
     ".numenor/README.md": readme(kitVersion),
     ".numenor/ruff.toml": kit.ruffToml,
     ".numenor/basedpyright.toml": kit.basedpyrightToml,

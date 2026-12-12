@@ -85,11 +85,18 @@ describe("numenor init on a clean Python project", () => {
 
     expect(result).toMatchObject({ exitCode: 0, stderr: "" });
     expect(untracked(dir)).toEqual([
+      ".gitignore",
       ".numenor/README.md",
       ".numenor/basedpyright.toml",
       ".numenor/importlinter.toml",
+      ".numenor/pages/architecture/hexagonal.md",
+      ".numenor/pages/principles.md",
+      ".numenor/pages/python.md",
       ".numenor/ruff.toml",
       ".numenor/versions.json",
+      "CLAUDE.md",
+      "docs/adr/0001-adopt-numenor.md",
+      "docs/coding-standards.md",
       "myapp/__init__.py",
       "myapp/adapters/__init__.py",
       "myapp/core/__init__.py",
@@ -302,6 +309,98 @@ describe("numenor init on a clean Python project", () => {
 
     expect(second.exitCode).toBe(1);
     expect(second.stderr).toContain("already adopted");
+  });
+});
+
+describe("numenor init guidance, ADR and gitignore", () => {
+  const read = (dir: string, path: string) => readFileSync(join(dir, path), "utf8");
+
+  it("keeps an existing coding-standards page and AGENTS.md, adding the block and section", () => {
+    const dir = repo({
+      "docs/coding-standards.md": "# Standards\n\nMy own rule.\n",
+      "AGENTS.md": "# Agents\n\nBe nice.\n",
+    });
+    const result = init(dir);
+
+    expect(result.exitCode).toBe(0);
+    const standards = read(dir, "docs/coding-standards.md");
+    expect(standards.startsWith("> Coding standards kit:")).toBe(true);
+    expect(standards).toContain("../.numenor/pages/principles.md");
+    expect(standards.endsWith("# Standards\n\nMy own rule.\n")).toBe(true);
+    const agents = read(dir, "AGENTS.md");
+    expect(agents.startsWith("# Agents\n\nBe nice.\n\n## Coding standards\n")).toBe(true);
+    expect(agents).toContain("npm run check");
+    expect(existsSync(join(dir, "CLAUDE.md"))).toBe(false);
+  });
+
+  it("adds the section to an existing CLAUDE.md", () => {
+    const dir = repo({ "CLAUDE.md": "# Mine\n" });
+    init(dir);
+
+    expect(read(dir, "CLAUDE.md")).toMatch(/^# Mine\n\n## Coding standards\n/);
+  });
+
+  it("creates CLAUDE.md and docs/coding-standards.md when neither exists", () => {
+    const dir = repo({});
+    init(dir);
+
+    expect(read(dir, "CLAUDE.md")).toMatch(/^## Coding standards\n/);
+    expect(read(dir, "docs/coding-standards.md")).toMatch(/^# Coding standards\n\n> /);
+  });
+
+  it("copies the pages into .numenor/pages", () => {
+    const dir = repo({});
+    init(dir);
+
+    for (const page of ["principles.md", "python.md", "architecture/hexagonal.md"]) {
+      expect(read(dir, `.numenor/pages/${page}`)).toBe(read(process.cwd(), `kit/pages/${page}`));
+    }
+  });
+
+  it("writes the adoption ADR with the next free number and the summary's baseline counts", () => {
+    const dir = repo({
+      "docs/adr/0001-first.md": "# First\n",
+      "docs/adr/0007-seventh.md": "# Seventh\n",
+      "old.py": "x = 1\n",
+    });
+    const result = init(dir);
+
+    const adr = read(dir, "docs/adr/0008-adopt-numenor.md");
+    expect(adr).toContain("# Adopt Númenor, with the hexagonal pattern as the target layout");
+    expect(adr).toContain("- Lint: 0 (file, rule) entries");
+    expect(adr).toContain("- Format: 0 files");
+    expect(adr).toContain("- Types: 0 basedpyright");
+    expect(adr).toContain("- Architecture: 1 legacy modules");
+    expect(result.stdout).toContain("docs/adr/0008-adopt-numenor.md");
+    expect(result.stdout).toContain("architecture: 1 legacy modules");
+    expect(result.stdout).toContain("docs/coding-standards.md that repeat the kit");
+  });
+
+  it("gitignores .coverage, creating or extending .gitignore once", () => {
+    const missing = repo({});
+    init(missing);
+    expect(read(missing, ".gitignore")).toBe(".coverage\n");
+
+    const existing = repo({ ".gitignore": "dist" });
+    init(existing);
+    expect(read(existing, ".gitignore")).toBe("dist\n.coverage\n");
+
+    const covered = repo({ ".gitignore": ".coverage\n" });
+    init(covered);
+    expect(read(covered, ".gitignore")).toBe(".coverage\n");
+  });
+
+  it("leaves a project whose check passes: .numenor/ matches what the kit generates", () => {
+    const dir = repo({});
+    init(dir);
+    sh(dir, "git", "add", "-A");
+    sh(dir, "git", "commit", "-q", "-m", "adopt");
+
+    const uv = fakeUv();
+    const result = main(["check"], { version: "0.0.0", cwd: dir, ports: { runner: uv.runner } });
+
+    expect(result.stdout).toContain(".numenor/ is up to date");
+    expect(result.stdout).not.toContain(".numenor/ is up to date: FAILED");
   });
 });
 

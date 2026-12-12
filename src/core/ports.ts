@@ -41,6 +41,12 @@ export interface PythonKit {
   readonly basedpyrightToml: string;
   /** Tool name to exact version. */
   readonly versions: Readonly<Record<string, string>>;
+  /** Page path under `.numenor/pages/` (for example `architecture/hexagonal.md`) to content. */
+  readonly pages: Readonly<Record<string, string>>;
+  /** The "Coding standards" section added to `CLAUDE.md` or `AGENTS.md`. */
+  readonly guidanceSection: string;
+  /** The link block at the top of `docs/coding-standards.md`. */
+  readonly standardsLinkBlock: string;
 }
 
 export interface Ports {

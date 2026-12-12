@@ -123,6 +123,9 @@ function fakePorts(
     ruffToml: "",
     basedpyrightToml: "",
     versions: { ruff: "0.17.7" },
+    pages: {},
+    guidanceSection: "",
+    standardsLinkBlock: "",
   };
 
   return {

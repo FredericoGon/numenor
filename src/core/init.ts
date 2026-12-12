@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { adoptionDocs, type WrittenFile } from "./adoption-docs.ts";
 import { dependencyGroupLine, generateNumenorDir } from "./kit-files.ts";
 import { findLegacyModules } from "./module-placement.ts";
 import type { Ports } from "./ports.ts";
@@ -275,10 +276,10 @@ function planInit(ports: Ports, root: string, options: InitOptions, kitVersion: 
   return plan;
 }
 
-function summary(plan: Plan, counts: BaselineCounts): string {
+function summary(plan: Plan, counts: BaselineCounts, docs: readonly WrittenFile[]): string {
   const lines = [
     "Númenor adopted. Wrote or changed:",
-    ...[...plan.files.keys()].map((f) => `  ${f}`),
+    ...[...plan.files.keys(), ...docs.map((doc) => doc.path)].map((f) => `  ${f}`),
   ];
   lines.push("  uv.lock (uv lock)");
   lines.push(
@@ -294,7 +295,14 @@ function summary(plan: Plan, counts: BaselineCounts): string {
     lines.push("", "Found and left alone (remove or keep them knowingly):");
     lines.push(...plan.leftAlone.map((item) => `  ${item}`));
   }
-  lines.push("", "Next: review the changes, then commit them.", "");
+  lines.push(
+    "",
+    "Next:",
+    "  1. Remove rules from docs/coding-standards.md that repeat the kit (the check enforces them).",
+    "  2. Review the changes.",
+    "  3. Commit them.",
+    "",
+  );
   return lines.join("\n");
 }
 
@@ -326,7 +334,9 @@ export function init(
       }
       throw error;
     }
-    return { exitCode: 0, stdout: summary(plan, counts), stderr: "" };
+    const docs = adoptionDocs(ports, root, options.package, plan.legacyModules, counts);
+    for (const doc of docs) ports.fs.writeText(join(root, doc.path), doc.text);
+    return { exitCode: 0, stdout: summary(plan, counts, docs), stderr: "" };
   } catch (error) {
     if (error instanceof Refusal) {
       return { exitCode: 1, stdout: "", stderr: `numenor init: ${error.message}\n` };

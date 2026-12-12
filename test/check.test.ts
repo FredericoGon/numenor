@@ -683,7 +683,7 @@ describe("the loosening guard and approve-loosening", { timeout: 30_000 }, () =>
       },
     );
     expect(approved.exitCode).toBe(0);
-    const adrRel = "docs/adr/0001-loosen-generated-sdk-client-lacks-annotations.md";
+    const adrRel = "docs/adr/0002-loosen-generated-sdk-client-lacks-annotations.md";
     const adrFile = join(setup.dir, adrRel);
     expect(existsSync(adrFile)).toBe(true);
     const adrText = readFileSync(adrFile, "utf8");
@@ -722,7 +722,7 @@ describe("the loosening guard and approve-loosening", { timeout: 30_000 }, () =>
       cwd: setup.dir,
     });
     expect(secondApprove.exitCode).toBe(0);
-    expect(existsSync(join(setup.dir, "docs/adr/0002-loosen-also-ignore-unused-imports.md"))).toBe(
+    expect(existsSync(join(setup.dir, "docs/adr/0003-loosen-also-ignore-unused-imports.md"))).toBe(
       true,
     );
     expect(check(setup).exitCode).toBe(0);
