@@ -25,3 +25,4 @@
 - Guidance file choice: `CLAUDE.md` if it exists, else `AGENTS.md` if it exists, else a new `CLAUDE.md`. Only one is written, to avoid doubling what agents read.
 - The pages, guidance section and link block now travel in the `PythonKit` port, and the pages are part of `generateNumenorDir`, so the integrity check covers `.numenor/pages/`.
 - Existing check tests that approve a loosening now expect ADR numbers 0002/0003, since `init` writes 0001.
+- Human review: checked end to end with real tools on a throwaway repo holding `AGENTS.md`, an existing `docs/coding-standards.md`, `docs/adr/0003-*.md` and a `.gitignore` without a final newline. `AGENTS.md` and the standards page kept their content and gained the section and block, no `CLAUDE.md` was created, the ADR became `0004-adopt-numenor.md` with the summary's counts, `.coverage` was appended on its own line, and `check` passed all 11 steps.
