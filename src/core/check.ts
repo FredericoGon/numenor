@@ -1,0 +1,142 @@
+import { join } from "node:path";
+import { generateNumenorDir } from "./kit-files.ts";
+import type { Ports } from "./ports.ts";
+import type { Settings } from "./settings.ts";
+
+export interface CheckResult {
+  readonly exitCode: 0 | 1;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+interface Step {
+  readonly name: string;
+  readonly tool: string;
+  readonly args: readonly string[];
+  /** Exit codes that count as passed; only 0 when absent. */
+  readonly passCodes?: readonly number[];
+}
+
+/** pytest's exit code when it finds no tests: a project may not have any yet. */
+const NO_TESTS_COLLECTED = 5;
+
+const UV_PREFIX = ["run", "--group", "numenor"];
+
+function step(name: string, ...args: string[]): Step {
+  return { name, tool: "uv", args: [...UV_PREFIX, name, ...args] };
+}
+
+/** The tool steps of the check, in the order they run. */
+export const PYTHON_STEPS: readonly Step[] = [
+  { ...step("ruff", "format", "--check"), name: "ruff format --check" },
+  { ...step("ruff", "check"), name: "ruff check" },
+  step("basedpyright"),
+  step("lint-imports", "--config", ".numenor/importlinter.toml"),
+  {
+    // `python -m` puts the project root on the import path, which importlib mode does not.
+    name: "pytest",
+    tool: "uv",
+    args: [
+      ...UV_PREFIX,
+      ...["python", "-m", "pytest", "-o", "strict=true", "--import-mode=importlib"],
+      ...["-ra", "--cov", "--cov-branch"],
+    ],
+    passCodes: [0, NO_TESTS_COLLECTED],
+  },
+];
+
+const INTEGRITY_NAME = ".numenor/ is up to date";
+
+export function commandLine(item: Step): string {
+  return [item.tool, ...item.args].join(" ");
+}
+
+function readSettings(ports: Ports, root: string): Settings | string {
+  const path = join(root, "numenor.json");
+  if (!ports.fs.exists(path)) {
+    return "numenor.json not found: this project has not adopted the kit (run `numenor init`)";
+  }
+  try {
+    const parsed = JSON.parse(ports.fs.readText(path)) as Settings;
+    if (typeof parsed.package !== "string" || !Array.isArray(parsed.legacyModules)) {
+      return "numenor.json is missing `package` or `legacyModules`";
+    }
+    return parsed;
+  } catch {
+    return "numenor.json is not valid JSON";
+  }
+}
+
+/** The files of `.numenor/` that differ from what the installed kit generates. */
+function differingFiles(
+  ports: Ports,
+  root: string,
+  kitVersion: string,
+  settings: Settings,
+): string[] {
+  const expected = generateNumenorDir(kitVersion, ports.pythonKit(), settings);
+  return Object.entries(expected)
+    .filter(([path, text]) => {
+      const file = join(root, path);
+      return !ports.fs.exists(file) || ports.fs.readText(file) !== text;
+    })
+    .map(([path]) => path);
+}
+
+export function check(cwd: string, kitVersion: string, ports: Ports): CheckResult {
+  const root = ports.git.topLevel(cwd);
+  if (root === undefined) {
+    return { exitCode: 1, stdout: "", stderr: "numenor check: not inside a git repository\n" };
+  }
+  const settings = readSettings(ports, root);
+  if (typeof settings === "string") {
+    return { exitCode: 1, stdout: "", stderr: `numenor check: ${settings}\n` };
+  }
+
+  const out: string[] = [];
+  const results: { name: string; ok: boolean; detail: string }[] = [];
+
+  const differing = differingFiles(ports, root, kitVersion, settings);
+  if (differing.length > 0) {
+    out.push(
+      `${INTEGRITY_NAME}: FAILED. These files differ from what Númenor ${kitVersion} generates:`,
+      ...differing.map((file) => `  ${file}`),
+      "Do not edit them; run `numenor upgrade` to rewrite them.",
+      "",
+    );
+  }
+  results.push({
+    name: INTEGRITY_NAME,
+    ok: differing.length === 0,
+    detail: differing.join(", "),
+  });
+
+  for (const item of PYTHON_STEPS) {
+    const command = commandLine(item);
+    out.push(`$ ${command}`);
+    const run = ports.runner.run(item.tool, item.args, root);
+    out.push(...[run.stdout, run.stderr].filter((text) => text !== ""));
+    const ok = run.exitCode !== null && (item.passCodes ?? [0]).includes(run.exitCode);
+    if (ok && run.exitCode !== 0)
+      out.push(`${item.name}: passed (exit code ${String(run.exitCode)})`);
+    const detail =
+      run.exitCode === null ? "could not be started" : `exit code ${String(run.exitCode)}`;
+    if (!ok) out.push(`${item.name}: FAILED (${detail})`);
+    out.push("");
+    results.push({ name: item.name, ok, detail });
+  }
+
+  const failed = results.filter((result) => !result.ok);
+  out.push("Summary:");
+  for (const result of results) {
+    const mark = result.ok ? "passed" : "FAILED";
+    out.push(`  ${mark}  ${result.name}${result.ok ? "" : ` (${result.detail})`}`);
+  }
+  out.push(
+    failed.length === 0
+      ? `All ${String(results.length)} steps passed.`
+      : `${String(failed.length)} of ${String(results.length)} steps failed.`,
+    "",
+  );
+  return { exitCode: failed.length === 0 ? 0 : 1, stdout: out.join("\n"), stderr: "" };
+}

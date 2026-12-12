@@ -1,0 +1,42 @@
+{
+  "project": "broken",
+  "kitVersion": "0.0.0",
+  "tools": {
+    "ruff": "ruff 0.17.7",
+    "basedpyright": "basedpyright 1.40.2\nbased on pyright 1.1.414",
+    "import-linter": "import-linter 2.17",
+    "pytest": "pytest 9.2.0"
+  },
+  "steps": [
+    {
+      "command": "uv run --group numenor ruff format --check",
+      "exitCode": 0,
+      "stdout": "7 files already formatted\n",
+      "stderr": "Using CPython 3.14.10 interpreter at: /usr/bin/python3\nCreating virtual environment at: .venv\nInstalled 16 packages in 373ms\n"
+    },
+    {
+      "command": "uv run --group numenor ruff check",
+      "exitCode": 1,
+      "stdout": "F401 [*] `os` imported but unused\n --> myapp/greeting.py:1:8\n  |\n1 | import os\n  |        ^^\nhelp: Remove unused import: `os`\n  |\n  - import os\n1 |\n  |\n\nFound 1 error.\n[*] 1 fixable with `--fix`.\n",
+      "stderr": ""
+    },
+    {
+      "command": "uv run --group numenor basedpyright",
+      "exitCode": 1,
+      "stdout": "<project>/myapp/greeting.py\n  <project>/myapp/greeting.py:1:8 - error: Import \"os\" is not accessed (reportUnusedImport)\n  <project>/myapp/greeting.py:9:12 - error: Type \"Literal['three']\" is not assignable to return type \"int\"\n    \"Literal['three']\" is not assignable to \"int\" (reportReturnType)\n2 errors, 0 warnings, 0 notes\n",
+      "stderr": ""
+    },
+    {
+      "command": "uv run --group numenor lint-imports --config .numenor/importlinter.toml",
+      "exitCode": 0,
+      "stdout": "\n╔══╗─────────▶╔╗ ╔╗      ╔╗◀───┐\n╚╣╠╝◀─────┐  ╔╝╚╗║║────▶╔╝╚╗   │\n ║║   ╔══╦══╦╩╗╔╝║║  ╔╦═╩╗╔╝╔═╦══╗\n ║║╔══╣╔╗║╔╗║╔╣║ ║║ ╔╬╣╔╗║║ ║│║╔═╝\n╔╣╠╣║║║╚╝║╚╝║║║╚╗║╚═╝║║║║║╚╗║═╣║\n╚══╩╩╩╣╔═╩══╩╝╚═╝╚═══╩╩╝╚╩═╩╩═╩╝\n  └──▶║║                    ▲ \n      ╚╝────────────────────┘\n\n\n---------\nContracts\n---------\n\nAnalyzed 6 files, 1 dependencies.\n---------------------------------\n\nLayers: entrypoints, then adapters, then core KEPT\nCore imports no legacy module and no I/O library KEPT\nAdapters do not import entrypoints KEPT\n\nContracts: 3 kept, 0 broken.\n",
+      "stderr": "DeprecationWarning: The option 'config' is deprecated. Pass the config file as a positional argument instead.\n"
+    },
+    {
+      "command": "uv run --group numenor python -m pytest -o strict=true --import-mode=importlib -ra --cov --cov-branch",
+      "exitCode": 1,
+      "stdout": "============================= test session starts ==============================\nplatform linux -- Python 3.14.10, pytest-9.2.0, pluggy-1.7.0\nrootdir: <project>\nconfigfile: pyproject.toml\nplugins: cov-7.1.0\ncollected 1 item\n\ntests/test_greeting.py F                                                 [100%]\n\n=================================== FAILURES ===================================\n__________________________________ test_greet __________________________________\n\n    def test_greet() -> None:\n>       assert greet(\"world\") == \"Goodbye, world!\"\nE       AssertionError: assert 'Hello, world!' == 'Goodbye, world!'\nE         \nE         - Goodbye, world!\nE         + Hello, world!\n\ntests/test_greeting.py:5: AssertionError\n================================ tests coverage ================================\n_______________ coverage: platform linux, python 3.14.10-final-0 _______________\n\nName                     Stmts   Miss Branch BrPart  Cover\n----------------------------------------------------------\nmyapp/__init__.py            0      0      0      0   100%\nmyapp/greeting.py            5      1      0      0    80%\ntests/test_greeting.py       3      0      0      0   100%\n----------------------------------------------------------\nTOTAL                        8      1      0      0    88%\n=========================== short test summary info ============================\nFAILED tests/test_greeting.py::test_greet - AssertionError: assert 'Hello, wo...\n============================== 1 failed in 0.04s ===============================\n",
+      "stderr": ""
+    }
+  ]
+}
