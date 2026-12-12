@@ -4,6 +4,8 @@ export interface FileSystem {
   readText(path: string): string;
   /** Writes the file, creating missing parent folders. */
   writeText(path: string, text: string): void;
+  /** Deletes the file; no error when it does not exist. */
+  remove(path: string): void;
 }
 
 export interface Git {

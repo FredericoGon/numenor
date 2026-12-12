@@ -1,0 +1,305 @@
+import { isAbsolute, join, relative } from "node:path";
+import type { Ports } from "./ports.ts";
+import {
+  isFileEntry,
+  readRuffBaselines,
+  ruffConfigFor,
+  UNBASELINED_CONFIG,
+  unbaselinedRuffConfig,
+  writeRuffBaselines,
+  type RuffBaselines,
+} from "./ruff-config.ts";
+
+const UV_RUN = ["run", "--group", "numenor"];
+const TYPE_BASELINE_FILE = ".basedpyright/baseline.json";
+/** A baseline file that does not exist, which makes basedpyright ignore the real one. */
+const NO_TYPE_BASELINE = ".basedpyright/none.json";
+
+export const LINT_UNBASELINED = [
+  ...UV_RUN,
+  ...["ruff", "check", "--config", UNBASELINED_CONFIG, "--output-format", "json"],
+];
+export const FORMAT_UNEXCLUDED = [
+  ...UV_RUN,
+  ...["ruff", "format", "--check", "--config", UNBASELINED_CONFIG, "--output-format", "json"],
+];
+export const TYPES_UNBASELINED = [
+  ...UV_RUN,
+  ...["basedpyright", "--outputjson", "--baselinefile", NO_TYPE_BASELINE],
+];
+export const TYPES_WRITE_BASELINE = [...UV_RUN, "basedpyright", "--writebaseline"];
+
+export type BaselineKind = "lint" | "format" | "types";
+
+export interface StaleEntry {
+  readonly kind: BaselineKind;
+  readonly file: string;
+  /** A rule code; absent for the format baseline. */
+  readonly rule?: string;
+}
+
+export interface BaselineCounts {
+  readonly lint: number;
+  readonly format: number;
+  readonly types: number;
+}
+
+interface TypeEntry {
+  readonly code: string;
+  readonly range: { startColumn: number; endColumn: number; lineCount: number };
+}
+interface TypeBaseline {
+  files: Record<string, TypeEntry[]>;
+}
+interface Violations {
+  readonly lint: Map<string, Set<string>>;
+  readonly format: Set<string>;
+  readonly types: Map<string, TypeFinding[]>;
+}
+interface TypeFinding {
+  readonly code: string;
+  readonly startColumn: number;
+  readonly endColumn: number;
+  readonly lineCount: number;
+}
+
+class ToolFailure extends Error {}
+
+function relativePath(root: string, path: string): string {
+  const rel = isAbsolute(path) ? relative(root, path) : path;
+  return rel.replaceAll("\\", "/").replace(/^\.\//, "");
+}
+
+function runJson(ports: Ports, root: string, args: readonly string[], okCodes: number[]): unknown {
+  const run = ports.runner.run("uv", args, root);
+  const command = ["uv", ...args].join(" ");
+  if (run.exitCode === null || !okCodes.includes(run.exitCode)) {
+    throw new ToolFailure(`\`${command}\` failed:\n${(run.stderr || run.stdout).trim()}`);
+  }
+  try {
+    return JSON.parse(run.stdout);
+  } catch {
+    throw new ToolFailure(`\`${command}\` did not print JSON:\n${run.stdout.slice(0, 500)}`);
+  }
+}
+
+interface RuffMessage {
+  readonly code: string | null;
+  readonly filename: string;
+}
+
+function ruffMessages(ports: Ports, root: string, args: readonly string[]): RuffMessage[] {
+  const parsed = runJson(ports, root, args, [0, 1]);
+  return Array.isArray(parsed) ? (parsed as RuffMessage[]) : [];
+}
+
+function measureLint(ports: Ports, root: string): Violations["lint"] {
+  const lint = new Map<string, Set<string>>();
+  for (const message of ruffMessages(ports, root, LINT_UNBASELINED)) {
+    if (message.code === null) continue;
+    const file = relativePath(root, message.filename);
+    lint.set(file, (lint.get(file) ?? new Set()).add(message.code));
+  }
+  return lint;
+}
+
+function measureFormat(ports: Ports, root: string): Violations["format"] {
+  const format = new Set<string>();
+  for (const message of ruffMessages(ports, root, FORMAT_UNEXCLUDED)) {
+    if (message.code === "unformatted") format.add(relativePath(root, message.filename));
+  }
+  return format;
+}
+
+function measureTypes(ports: Ports, root: string): Violations["types"] {
+  const types = new Map<string, TypeFinding[]>();
+  const json = runJson(ports, root, TYPES_UNBASELINED, [0, 1]) as {
+    generalDiagnostics?: {
+      file: string;
+      rule?: string;
+      severity: string;
+      range: {
+        start: { line: number; character: number };
+        end: { line: number; character: number };
+      };
+    }[];
+  };
+  for (const item of json.generalDiagnostics ?? []) {
+    if (item.rule === undefined || (item.severity !== "error" && item.severity !== "warning")) {
+      continue;
+    }
+    const file = relativePath(root, item.file);
+    const list = types.get(file) ?? [];
+    list.push({
+      code: item.rule,
+      startColumn: item.range.start.character,
+      endColumn: item.range.end.character,
+      lineCount: item.range.end.line - item.range.start.line + 1,
+    });
+    types.set(file, list);
+  }
+  return types;
+}
+
+/** Runs `measure` with the project's Ruff baselines switched off through a temporary config. */
+function withoutRuffBaselines<T>(ports: Ports, root: string, measure: () => T): T {
+  const file = join(root, UNBASELINED_CONFIG);
+  ports.fs.writeText(file, unbaselinedRuffConfig(ports, root, ruffConfigFor(ports, root)));
+  try {
+    return measure();
+  } finally {
+    ports.fs.remove(file);
+  }
+}
+
+function measure(ports: Ports, root: string): Violations {
+  return withoutRuffBaselines(ports, root, () => ({
+    lint: measureLint(ports, root),
+    format: measureFormat(ports, root),
+    types: measureTypes(ports, root),
+  }));
+}
+
+function readTypeBaseline(ports: Ports, root: string): TypeBaseline {
+  const path = join(root, TYPE_BASELINE_FILE);
+  if (!ports.fs.exists(path)) return { files: {} };
+  const parsed = JSON.parse(ports.fs.readText(path)) as Partial<TypeBaseline>;
+  return { ...parsed, files: parsed.files ?? {} };
+}
+
+function typeKey(file: string): string {
+  return relativePath("", file);
+}
+
+/** The entries of a file's type baseline that match no current finding, grouped by code. */
+function staleTypeEntries(
+  entries: readonly TypeEntry[],
+  findings: readonly TypeFinding[],
+): TypeEntry[] {
+  const stale: TypeEntry[] = [];
+  const codes = new Set(entries.map((entry) => entry.code));
+  for (const code of codes) {
+    const wanted = entries.filter((entry) => entry.code === code);
+    const present = findings.filter((finding) => finding.code === code);
+    const unmatched = [...wanted];
+    for (const finding of present) {
+      const at = unmatched.findIndex(
+        (entry) =>
+          entry.range.startColumn === finding.startColumn &&
+          entry.range.endColumn === finding.endColumn &&
+          entry.range.lineCount === finding.lineCount,
+      );
+      if (at >= 0) unmatched.splice(at, 1);
+    }
+    const surplus = Math.max(0, wanted.length - present.length);
+    stale.push(...unmatched.slice(unmatched.length - surplus));
+  }
+  return stale;
+}
+
+function staleFrom(baselines: RuffBaselines, types: TypeBaseline, found: Violations): StaleEntry[] {
+  const stale: StaleEntry[] = [];
+  for (const [file, rules] of baselines.lint) {
+    for (const rule of rules) {
+      if (found.lint.get(file)?.has(rule) !== true) stale.push({ kind: "lint", file, rule });
+    }
+  }
+  for (const file of baselines.format) {
+    if (!found.format.has(file)) stale.push({ kind: "format", file });
+  }
+  for (const [key, entries] of Object.entries(types.files)) {
+    const file = typeKey(key);
+    for (const entry of staleTypeEntries(entries, found.types.get(file) ?? [])) {
+      stale.push({ kind: "types", file, rule: entry.code });
+    }
+  }
+  return stale;
+}
+
+export interface StaleReport {
+  readonly stale: readonly StaleEntry[];
+  /** Set when a tool could not be run; the stale entries are then unknown. */
+  readonly error?: string;
+}
+
+/** Entries in the three baselines that no longer match a violation. */
+export function findStale(ports: Ports, root: string): StaleReport {
+  try {
+    const found = measure(ports, root);
+    const ruff = readRuffBaselines(ports, root, ruffConfigFor(ports, root));
+    return { stale: staleFrom(ruff, readTypeBaseline(ports, root), found) };
+  } catch (error) {
+    if (error instanceof ToolFailure) return { stale: [], error: error.message };
+    throw error;
+  }
+}
+
+/** Removes every stale entry from the three baselines; returns what it removed. */
+export function shrinkBaselines(ports: Ports, root: string): StaleReport {
+  try {
+    const found = measure(ports, root);
+    const config = ruffConfigFor(ports, root);
+    const ruff = readRuffBaselines(ports, root, config);
+    const types = readTypeBaseline(ports, root);
+    const stale = staleFrom(ruff, types, found);
+
+    const lint = new Map<string, string[]>();
+    for (const [file, rules] of ruff.lint) {
+      const kept = rules.filter((rule) => found.lint.get(file)?.has(rule) === true);
+      if (kept.length > 0) lint.set(file, kept);
+    }
+    const format = ruff.format.filter((file) => found.format.has(file));
+    if (stale.some((entry) => entry.kind !== "types")) {
+      writeRuffBaselines(ports, root, config, { lint, format });
+    }
+    if (stale.some((entry) => entry.kind === "types")) {
+      const files: Record<string, TypeEntry[]> = {};
+      for (const [key, entries] of Object.entries(types.files)) {
+        const drop = staleTypeEntries(entries, found.types.get(typeKey(key)) ?? []);
+        const kept = entries.filter((entry) => !drop.includes(entry));
+        if (kept.length > 0) files[key] = kept;
+      }
+      ports.fs.writeText(
+        join(root, TYPE_BASELINE_FILE),
+        `${JSON.stringify({ ...types, files }, null, 4)}\n`,
+      );
+    }
+    return { stale };
+  } catch (error) {
+    if (error instanceof ToolFailure) return { stale: [], error: error.message };
+    throw error;
+  }
+}
+
+/** Records today's violations in the three baselines (used by `init`). */
+export function recordBaselines(ports: Ports, root: string): BaselineCounts {
+  const lint = new Map<string, string[]>();
+  const { found, unformatted } = withoutRuffBaselines(ports, root, () => ({
+    found: measureLint(ports, root),
+    unformatted: measureFormat(ports, root),
+  }));
+  for (const [file, rules] of found) lint.set(file, [...rules].sort());
+  const format = [...unformatted].filter(isFileEntry);
+  writeRuffBaselines(ports, root, ruffConfigFor(ports, root), { lint, format });
+  const write = ports.runner.run("uv", TYPES_WRITE_BASELINE, root);
+  if (write.exitCode === null || write.exitCode > 1) {
+    throw new ToolFailure(
+      `\`uv ${TYPES_WRITE_BASELINE.join(" ")}\` failed:\n${write.stderr.trim()}`,
+    );
+  }
+  const types = readTypeBaseline(ports, root);
+  return {
+    lint: [...lint.values()].reduce((sum, rules) => sum + rules.length, 0),
+    format: format.length,
+    types: Object.values(types.files).reduce((sum, entries) => sum + entries.length, 0),
+  };
+}
+
+export function describeStale(entry: StaleEntry): string {
+  if (entry.kind === "lint")
+    return `lint baseline: ${entry.file} ${entry.rule ?? ""} (no violation)`;
+  if (entry.kind === "format") return `format baseline: ${entry.file} (already formatted)`;
+  return `type baseline: ${entry.file} ${entry.rule ?? ""} (no matching error)`;
+}
+
+export { ToolFailure };

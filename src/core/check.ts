@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { generateNumenorDir } from "./kit-files.ts";
 import type { Ports } from "./ports.ts";
+import { describeStale, findStale } from "./ratchet.ts";
 import type { Settings } from "./settings.ts";
 
 export interface CheckResult {
@@ -45,13 +46,19 @@ export const PYTHON_STEPS: readonly Step[] = [
   },
 ];
 
+const BASELINE_STEPS = [
+  { kind: "lint", name: "lint baseline has no stale entries" },
+  { kind: "format", name: "format baseline has no stale entries" },
+  { kind: "types", name: "type baseline has no stale entries" },
+] as const;
+
 const INTEGRITY_NAME = ".numenor/ is up to date";
 
 export function commandLine(item: Step): string {
   return [item.tool, ...item.args].join(" ");
 }
 
-function readSettings(ports: Ports, root: string): Settings | string {
+export function readSettings(ports: Ports, root: string): Settings | string {
   const path = join(root, "numenor.json");
   if (!ports.fs.exists(path)) {
     return "numenor.json not found: this project has not adopted the kit (run `numenor init`)";
@@ -124,6 +131,26 @@ export function check(cwd: string, kitVersion: string, ports: Ports): CheckResul
     if (!ok) out.push(`${item.name}: FAILED (${detail})`);
     out.push("");
     results.push({ name: item.name, ok, detail });
+  }
+
+  const baselines = findStale(ports, root);
+  const unknown = baselines.error !== undefined;
+  if (unknown) out.push(`baselines could not be measured: ${baselines.error ?? ""}`, "");
+  for (const kind of BASELINE_STEPS) {
+    const stale = baselines.stale.filter((entry) => entry.kind === kind.kind);
+    if (stale.length > 0) {
+      out.push(
+        `${kind.name}: FAILED. These entries no longer match a violation:`,
+        ...stale.map((entry) => `  ${describeStale(entry)}`),
+        "Run `numenor baseline --shrink` to remove them.",
+        "",
+      );
+    }
+    results.push({
+      name: kind.name,
+      ok: !unknown && stale.length === 0,
+      detail: unknown ? "could not be measured" : `${String(stale.length)} stale`,
+    });
   }
 
   const failed = results.filter((result) => !result.ok);

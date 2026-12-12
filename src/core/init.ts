@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { dependencyGroupLine, generateNumenorDir } from "./kit-files.ts";
 import type { Ports } from "./ports.ts";
+import { recordBaselines, ToolFailure, type BaselineCounts } from "./ratchet.ts";
 import { serializeSettings, type Settings } from "./settings.ts";
 import { appendTable, getKey, hasTable, hasTableOrChild, insertLine } from "./toml-text.ts";
 
@@ -262,12 +263,19 @@ function planInit(ports: Ports, root: string, options: InitOptions, kitVersion: 
   return plan;
 }
 
-function summary(plan: Plan): string {
+function summary(plan: Plan, counts: BaselineCounts): string {
   const lines = [
     "Númenor adopted. Wrote or changed:",
     ...[...plan.files.keys()].map((f) => `  ${f}`),
   ];
   lines.push("  uv.lock (uv lock)");
+  lines.push(
+    "",
+    "Baselines recorded (existing violations, which may only shrink):",
+    `  lint: ${String(counts.lint)} (file, rule) entries in lint.extend-per-file-ignores`,
+    `  format: ${String(counts.format)} files in format.exclude`,
+    `  types: ${String(counts.types)} entries in .basedpyright/baseline.json`,
+  );
   if (plan.notes.length > 0) lines.push("", ...plan.notes);
   if (plan.leftAlone.length > 0) {
     lines.push("", "Found and left alone (remove or keep them knowingly):");
@@ -294,7 +302,18 @@ export function init(
     if (lock.exitCode !== 0) {
       throw new Refusal(`the files were written, but \`uv lock\` failed:\n${lock.stderr.trim()}`);
     }
-    return { exitCode: 0, stdout: summary(plan), stderr: "" };
+    let counts: BaselineCounts;
+    try {
+      counts = recordBaselines(ports, root);
+    } catch (error) {
+      if (error instanceof ToolFailure) {
+        throw new Refusal(
+          `the files were written, but the baselines could not be recorded: ${error.message}`,
+        );
+      }
+      throw error;
+    }
+    return { exitCode: 0, stdout: summary(plan, counts), stderr: "" };
   } catch (error) {
     if (error instanceof Refusal) {
       return { exitCode: 1, stdout: "", stderr: `numenor init: ${error.message}\n` };

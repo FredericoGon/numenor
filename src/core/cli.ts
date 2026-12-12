@@ -1,3 +1,4 @@
+import { baseline } from "./baseline.ts";
 import { check } from "./check.ts";
 import { init } from "./init.ts";
 import type { Ports } from "./ports.ts";
@@ -16,7 +17,11 @@ const COMMANDS: readonly { name: string; summary: string; available?: true }[] =
     available: true,
   },
   { name: "upgrade", summary: "move a project to the installed kit version" },
-  { name: "baseline", summary: "report (--report) or shrink (--shrink) the baselines" },
+  {
+    name: "baseline",
+    summary: "report (--report, not yet available) or shrink (--shrink) the baselines",
+    available: true,
+  },
   { name: "approve-loosening", summary: "record a deliberate loosening (--reason)" },
 ];
 
@@ -43,6 +48,7 @@ export function runCli(
     return { exitCode: 0, stdout: usage(), stderr: "" };
   }
   if (first === "init") return init(args.slice(1), cwd, version, ports);
+  if (first === "baseline") return baseline(args.slice(1), cwd, ports);
   if (first === "check") return check(cwd, version, ports);
   if (first !== undefined && COMMANDS.some((command) => command.name === first)) {
     return { exitCode: 1, stdout: "", stderr: `numenor ${first}: not yet available\n` };
