@@ -1,5 +1,9 @@
 {
   "baseBranch": "main",
+  "providers": [
+    { "name": "claude-code" },
+    { "name": "antigravity" }
+  ],
   "setup": [
     "npm install"
   ]
