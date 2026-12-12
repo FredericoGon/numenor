@@ -47,11 +47,11 @@ export interface BaselineCounts {
   readonly types: number;
 }
 
-interface TypeEntry {
+export interface TypeEntry {
   readonly code: string;
   readonly range: { startColumn: number; endColumn: number; lineCount: number };
 }
-interface TypeBaseline {
+export interface TypeBaseline {
   files: Record<string, TypeEntry[]>;
 }
 interface Violations {
@@ -163,14 +163,14 @@ function measure(ports: Ports, root: string): Violations {
   }));
 }
 
-function readTypeBaseline(ports: Ports, root: string): TypeBaseline {
+export function readTypeBaseline(ports: Ports, root: string): TypeBaseline {
   const path = join(root, TYPE_BASELINE_FILE);
   if (!ports.fs.exists(path)) return { files: {} };
   const parsed = JSON.parse(ports.fs.readText(path)) as Partial<TypeBaseline>;
   return { ...parsed, files: parsed.files ?? {} };
 }
 
-function typeKey(file: string): string {
+export function typeKey(file: string): string {
   return relativePath("", file);
 }
 

@@ -374,6 +374,79 @@ describe("the baselines", () => {
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("--report or --shrink");
   });
+
+  it("reports every remaining entry once per file, with totals that add up", () => {
+    const setup = adopted("legacy");
+    const before = baselinesOf(setup.dir);
+    const { pyproject, types } = before;
+    const lintCount = [...pyproject.matchAll(/"[A-Z]+\d+"/g)].length;
+    const typeCount = (JSON.parse(types) as { files: Record<string, unknown[]> }).files;
+    const typeTotal = Object.values(typeCount).reduce((sum, list) => sum + list.length, 0);
+
+    const report = main(["baseline", "--report"], {
+      version: setup.record.kitVersion,
+      cwd: setup.dir,
+      ports: { runner: setup.runner },
+    });
+
+    expect(report.exitCode).toBe(0);
+    expect(report.stdout).toMatch(/^myapp\/legacy\.py \(\d+\)\n/);
+    expect(report.stdout).toMatch(/ {2}format: not yet formatted/);
+    expect(report.stdout).toMatch(/ {2}lint: .*F401/);
+    expect(report.stdout).toMatch(/ {2}types: .*reportReturnType/);
+    expect(report.stdout).toMatch(/ {2}architecture: legacy module/);
+    expect(report.stdout.match(/^myapp\/legacy\.py/gm)).toHaveLength(1);
+    const total = (kind: string): number =>
+      Number(new RegExp(`^ {2}${kind}: (\\d+)$`, "m").exec(report.stdout)?.[1]);
+    expect(total("lint")).toBe(lintCount);
+    expect(total("types")).toBe(typeTotal);
+    expect(total("format")).toBe(1);
+    expect(total("architecture")).toBe(1);
+    expect(total("overall")).toBe(
+      total("lint") + total("types") + total("format") + total("architecture"),
+    );
+    expect(baselinesOf(setup.dir)).toEqual(before);
+  });
+
+  it("sorts the files by total entries, most first", () => {
+    const setup = adopted("legacy");
+    const typesFile = join(setup.dir, ".basedpyright/baseline.json");
+    const types = JSON.parse(readFileSync(typesFile, "utf8")) as {
+      files: Record<string, { code: string; range: unknown }[]>;
+    };
+    const entry = {
+      code: "reportUnusedImport",
+      range: { startColumn: 0, endColumn: 1, lineCount: 1 },
+    };
+    types.files["myapp/zzz.py"] = Array.from({ length: 20 }, () => entry);
+    types.files["myapp/aaa.py"] = [entry];
+    writeFileSync(typesFile, JSON.stringify(types));
+
+    const report = main(["baseline", "--report"], {
+      version: setup.record.kitVersion,
+      cwd: setup.dir,
+    });
+
+    const order = [...report.stdout.matchAll(/^(myapp\/\S+) \(/gm)].map((match) => match[1]);
+    expect(order).toEqual(["myapp/zzz.py", "myapp/legacy.py", "myapp/aaa.py"]);
+    expect(report.stdout).toContain("reportUnusedImport (20)");
+  });
+
+  it("says there is no debt on an adopted project with empty baselines", () => {
+    const setup = adopted("clean");
+    const settingsFile = join(setup.dir, "numenor.json");
+    const settings = JSON.parse(readFileSync(settingsFile, "utf8")) as object;
+    writeFileSync(settingsFile, JSON.stringify({ ...settings, legacyModules: [] }));
+
+    const report = main(["baseline", "--report"], {
+      version: setup.record.kitVersion,
+      cwd: setup.dir,
+      ports: { runner: setup.runner },
+    });
+
+    expect(report.exitCode).toBe(0);
+    expect(report.stdout).toContain("No remaining debt");
+  });
 });
 
 describe("the architecture ratchet", () => {
