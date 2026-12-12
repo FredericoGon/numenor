@@ -1,0 +1,17 @@
+import { spawnSync } from "node:child_process";
+import type { Git } from "../core/ports.ts";
+
+function git(cwd: string, args: readonly string[]) {
+  return spawnSync("git", [...args], { cwd, encoding: "utf8" });
+}
+
+export const nodeGit: Git = {
+  topLevel(cwd) {
+    const run = git(cwd, ["rev-parse", "--show-toplevel"]);
+    return run.status === 0 ? run.stdout.trim() : undefined;
+  },
+  hasTrackedChanges(root) {
+    const run = git(root, ["status", "--porcelain", "--untracked-files=no"]);
+    return run.status !== 0 || run.stdout.trim() !== "";
+  },
+};

@@ -18,10 +18,10 @@ describe("numenor CLI", () => {
     expect(numenor("--version")).toMatchObject({ code: 0, out: `${pkg.version}\n` });
   });
 
-  it("lists the commands as not yet available on --help", () => {
+  it("lists the commands that have not landed as not yet available on --help", () => {
     const { code, out } = numenor("--help");
     expect(code).toBe(0);
-    for (const name of ["init", "check", "upgrade", "baseline", "approve-loosening"]) {
+    for (const name of ["check", "upgrade", "baseline", "approve-loosening"]) {
       expect(out).toMatch(new RegExp(`${name}.*not yet available`));
     }
   });
