@@ -119,7 +119,10 @@ function capture(name: string, overlay: string | undefined, version: string): vo
 }
 
 const version = readPackageVersion();
-for (const name of readdirSync(projects)) {
+// `npm run fixtures -- <project> ...` regenerates only those projects (and their variants).
+const only = process.argv.slice(2);
+for (const name of readdirSync(projects).filter((n) => only.length === 0 || only.includes(n))) {
+  console.log(`capturing ${name}...`);
   capture(name, undefined, version);
   const variants = join(overlays, name);
   if (existsSync(variants))

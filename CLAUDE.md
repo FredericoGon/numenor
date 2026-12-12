@@ -25,3 +25,10 @@ This repo is public. Nothing in it names the projects that adopt Númenor, peopl
 ## Before finishing
 
 Run `npm run check` before finishing.
+
+## Regenerating fixtures
+
+`npm run fixtures` runs the real tools through uv on every project in `test/fixtures/projects/`. In an agent sandbox, uv's first downloads can be slow, and a command that prints nothing for 10 minutes ends the agent's run. So:
+
+- regenerate only what you changed: `npm run fixtures -- <project> [<project> ...]`;
+- always run it under a time limit, for example `timeout 300 npm run fixtures -- legacy`, and retry once if it times out.
