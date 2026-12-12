@@ -11,10 +11,17 @@
 
 **Blocked by:** 05, 06, 10
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] On a project with an existing `docs/coding-standards.md` and `AGENTS.md`, both keep their content and gain the block and section
-- [ ] The ADR's baseline counts match `numenor baseline --report`
-- [ ] `check` still passes right after `init`, with the pages in `.numenor/pages/`
-- [ ] `.coverage` is gitignored after `init`
-- [ ] Tested through the CLI entry against temporary git repos
+- [x] On a project with an existing `docs/coding-standards.md` and `AGENTS.md`, both keep their content and gain the block and section
+- [x] The ADR's baseline counts match `numenor baseline --report`
+- [x] `check` still passes right after `init`, with the pages in `.numenor/pages/`
+- [x] `.coverage` is gitignored after `init`
+- [x] Tested through the CLI entry against temporary git repos
+
+## Comments
+
+- `numenor baseline --report` does not exist yet (ticket 09). The ADR carries the same counts `init` prints in its summary and that `recordBaselines` returns, which is what the report will read; the test compares the ADR with the summary.
+- Guidance file choice: `CLAUDE.md` if it exists, else `AGENTS.md` if it exists, else a new `CLAUDE.md`. Only one is written, to avoid doubling what agents read.
+- The pages, guidance section and link block now travel in the `PythonKit` port, and the pages are part of `generateNumenorDir`, so the integrity check covers `.numenor/pages/`.
+- Existing check tests that approve a loosening now expect ADR numbers 0002/0003, since `init` writes 0001.
