@@ -46,12 +46,10 @@ class Parser {
         continue;
       }
 
-      const start = this.pos;
       const path = this.readKeyPath();
       this.skipInlineSpace();
       if (path.length === 0 || this.peek() !== "=") {
-        if (this.pos === start) this.skipToNewline();
-        else this.skipToNewline();
+        this.skipToNewline();
         continue;
       }
       this.pos += 1;

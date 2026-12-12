@@ -423,4 +423,68 @@ describe("loosening detection in core", () => {
       count: 1,
     });
   });
+
+  it("detects loosenings in standalone ruff.toml and pyrightconfig.json, and accepts NFD ADR lines", () => {
+    const baseFiles = {
+      "numenor.json": serializeSettings(BASE_SETTINGS),
+      "pyproject.toml": '[project]\nname = "myapp"\nrequires-python = ">=3.12"\n',
+      "ruff.toml": [
+        'extend = ".numenor/ruff.toml"',
+        "",
+        "[lint.extend-per-file-ignores]",
+        '"myapp/legacy.py" = ["F401"]',
+        "",
+      ].join("\n"),
+      "pyrightconfig.json": `${JSON.stringify({ extends: ".numenor/basedpyright.toml" }, null, 2)}\n`,
+      ".basedpyright/baseline.json": REAL_TYPE_BASELINE,
+    };
+    const currentFiles = {
+      ...baseFiles,
+      "ruff.toml": [
+        'extend = ".numenor/ruff.toml"',
+        "",
+        "[lint]",
+        'ignore = ["E501"]',
+        "",
+        "[lint.extend-per-file-ignores]",
+        '"myapp/legacy.py" = ["F401"]',
+        "",
+      ].join("\n"),
+      "pyrightconfig.json": `${JSON.stringify(
+        { extends: ".numenor/basedpyright.toml", reportReturnType: "warning" },
+        null,
+        2,
+      )}\n`,
+    };
+    const expected = [
+      'basedpyright config: lowered reportReturnType from "error" to "warning"',
+      'ruff config: added ignore "E501"',
+    ];
+    const { ports, fs } = fakePorts(currentFiles, { commits: { "c-base": baseFiles } });
+
+    expect(evaluateLooseningGuard(ports, "/repo", BASE_SETTINGS)).toEqual({
+      status: "failed",
+      baseBranch: "main",
+      loosenings: expected,
+    });
+
+    const nfdHeader = "Nu\u0301menor-loosening";
+    fs.writeText(
+      "/repo/docs/adr/0001-loosen-standalone.md",
+      `# Loosen\n\n${nfdHeader}: ${looseningFingerprint(expected)}\n`,
+    );
+    expect(evaluateLooseningGuard(ports, "/repo", BASE_SETTINGS)).toEqual({
+      status: "passed",
+      approvedBy: "docs/adr/0001-loosen-standalone.md",
+      count: 2,
+    });
+
+    fs.writeText(
+      "/repo/numenor.json",
+      JSON.stringify({ package: "myapp", legacyModules: [] }, null, 2),
+    );
+    const badSettings = runCli(["approve-loosening", "--reason", "test"], "0.0.0", "/repo", ports);
+    expect(badSettings.exitCode).toBe(1);
+    expect(badSettings.stderr).toContain("baseBranch");
+  });
 });

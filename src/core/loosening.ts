@@ -388,10 +388,12 @@ function findApprovingAdr(
   for (const entry of entries) {
     if (!entry.endsWith(".md")) continue;
     const relPath = `docs/adr/${entry}`;
+    const absPath = join(root, relPath);
+    if (ports.fs.isDirectory(absPath)) continue;
     if (ports.git.showFile(root, mergeBase, relPath) !== undefined) continue;
-    const text = ports.fs.readText(join(root, relPath)).replaceAll("\r\n", "\n");
+    const text = ports.fs.readText(absPath).replaceAll("\r\n", "\n");
     for (const line of text.split("\n")) {
-      const match = FINGERPRINT_LINE.exec(line);
+      const match = FINGERPRINT_LINE.exec(line.normalize("NFC"));
       if (match?.[1] === fingerprint) return relPath;
     }
   }

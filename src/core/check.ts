@@ -5,6 +5,7 @@ import { checkModulePlacement, parseImportLinterOutput } from "./module-placemen
 import type { Ports, RunResult } from "./ports.ts";
 import { describeStale, findStale } from "./ratchet.ts";
 import type { Settings } from "./settings.ts";
+import { isRecord } from "./toml-parse.ts";
 
 export interface CheckResult {
   readonly exitCode: 0 | 1;
@@ -80,11 +81,17 @@ export function readSettings(ports: Ports, root: string): Settings | string {
     return "numenor.json not found: this project has not adopted the kit (run `numenor init`)";
   }
   try {
-    const parsed = JSON.parse(ports.fs.readText(path)) as Settings;
-    if (typeof parsed.package !== "string" || !Array.isArray(parsed.legacyModules)) {
-      return "numenor.json is missing `package` or `legacyModules`";
+    const parsed: unknown = JSON.parse(ports.fs.readText(path));
+    if (
+      !isRecord(parsed) ||
+      typeof parsed.package !== "string" ||
+      typeof parsed.baseBranch !== "string" ||
+      parsed.baseBranch.trim() === "" ||
+      !Array.isArray(parsed.legacyModules)
+    ) {
+      return "numenor.json is missing `package`, `baseBranch` or `legacyModules`";
     }
-    return parsed;
+    return parsed as unknown as Settings;
   } catch {
     return "numenor.json is not valid JSON";
   }
