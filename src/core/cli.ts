@@ -1,3 +1,4 @@
+import { check } from "./check.ts";
 import { init } from "./init.ts";
 import type { Ports } from "./ports.ts";
 
@@ -9,7 +10,11 @@ export interface CliResult {
 
 const COMMANDS: readonly { name: string; summary: string; available?: true }[] = [
   { name: "init", summary: "adopt the kit in a project", available: true },
-  { name: "check", summary: "run the format, lint, type, architecture and test checks" },
+  {
+    name: "check",
+    summary: "run the format, lint, type, architecture and test checks",
+    available: true,
+  },
   { name: "upgrade", summary: "move a project to the installed kit version" },
   { name: "baseline", summary: "report (--report) or shrink (--shrink) the baselines" },
   { name: "approve-loosening", summary: "record a deliberate loosening (--reason)" },
@@ -38,6 +43,7 @@ export function runCli(
     return { exitCode: 0, stdout: usage(), stderr: "" };
   }
   if (first === "init") return init(args.slice(1), cwd, version, ports);
+  if (first === "check") return check(cwd, version, ports);
   if (first !== undefined && COMMANDS.some((command) => command.name === first)) {
     return { exitCode: 1, stdout: "", stderr: `numenor ${first}: not yet available\n` };
   }

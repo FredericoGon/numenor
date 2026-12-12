@@ -6,6 +6,7 @@
     "format:check": "prettier --check .",
     "arch": "depcruise src --config .dependency-cruiser.cjs",
     "test": "vitest run",
+    "fixtures": "node test/capture-fixtures.ts",
     "build": "tsc -p tsconfig.build.json",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm run arch && npm run test"
   },
