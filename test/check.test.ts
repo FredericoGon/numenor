@@ -138,7 +138,7 @@ describe("numenor check", () => {
       "uv run --group numenor lint-imports --config .numenor/importlinter.toml",
       "uv run --group numenor python -m pytest -o strict=true --import-mode=importlib -ra --cov --cov-branch",
     ]);
-    expect(result.stdout).toContain("All 10 steps passed.");
+    expect(result.stdout).toContain("All 11 steps passed.");
   });
 
   it("shows a lint error, a type error and a failing test in one summary", () => {
@@ -151,7 +151,7 @@ describe("numenor check", () => {
     expect(result.stdout).toMatch(/FAILED {2}basedpyright/);
     expect(result.stdout).toMatch(/FAILED {2}pytest/);
     expect(result.stdout).toMatch(/passed {2}lint-imports/);
-    expect(result.stdout).toContain("3 of 10 steps failed.");
+    expect(result.stdout).toContain("3 of 11 steps failed.");
     expect(result.stdout).toContain("F401");
   });
 
@@ -278,7 +278,7 @@ describe("the baselines", () => {
     const result = check(setup);
 
     expect(result.exitCode).toBe(0);
-    expect(result.stdout).toContain("All 10 steps passed.");
+    expect(result.stdout).toContain("All 11 steps passed.");
   });
 
   it("report their counts at the end of init", () => {
@@ -395,7 +395,7 @@ describe("the architecture ratchet", () => {
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toMatch(/passed {2}lint-imports/);
     expect(result.stdout).toMatch(/passed {2}module placement/);
-    expect(result.stdout).toContain("All 10 steps passed.");
+    expect(result.stdout).toContain("All 11 steps passed.");
   });
 
   it("fails the check when core imports a legacy module or requests, or adapters import entrypoints", () => {
@@ -472,6 +472,259 @@ describe("the architecture ratchet", () => {
     });
 
     expect(after.exitCode).toBe(0);
-    expect(after.stdout).toContain("All 10 steps passed.");
+    expect(after.stdout).toContain("All 11 steps passed.");
+  });
+});
+
+/** An adopted project committed on `main`, with a checked-out `feature` branch. */
+function featureRepo(project: string): { dir: string; runner: ProcessRunner; record: Captured } {
+  const setup = adopted(project);
+  sh(setup.dir, "git", "add", "-A");
+  sh(setup.dir, "git", "commit", "-q", "-m", "adopt numenor");
+  sh(setup.dir, "git", "checkout", "-q", "-b", "feature");
+  return setup;
+}
+
+describe("the loosening guard and approve-loosening", () => {
+  it("prints the skip note on the base branch and on an adoption branch", () => {
+    const onBase = adopted("clean");
+    sh(onBase.dir, "git", "add", "-A");
+    sh(onBase.dir, "git", "commit", "-q", "-m", "adopt");
+
+    const baseCheck = check(onBase);
+    expect(baseCheck.exitCode).toBe(0);
+    expect(baseCheck.stdout).toContain('loosening guard: skipped (on base branch "main").');
+
+    const record = captured("clean");
+    const adoptDir = mkdtempSync(join(tmpdir(), "numenor-adopt-branch-"));
+    temps.push(adoptDir);
+    cpSync(join(here, "fixtures/projects/clean"), adoptDir, { recursive: true });
+    sh(adoptDir, "git", "init", "-q", "-b", "main");
+    sh(adoptDir, "git", "config", "user.email", "t@example.com");
+    sh(adoptDir, "git", "config", "user.name", "t");
+    sh(adoptDir, "git", "add", "-A");
+    sh(adoptDir, "git", "commit", "-q", "-m", "before adoption");
+    sh(adoptDir, "git", "checkout", "-q", "-b", "adopt-numenor");
+
+    const init = main(INIT, {
+      version: record.kitVersion,
+      cwd: adoptDir,
+      ports: { runner: replay(record.initSteps, record.typeBaseline) },
+    });
+    expect(init.exitCode).toBe(0);
+    sh(adoptDir, "git", "add", "-A");
+    sh(adoptDir, "git", "commit", "-q", "-m", "adopt on branch");
+
+    const adoptCheck = main(["check"], {
+      version: record.kitVersion,
+      cwd: adoptDir,
+      ports: { runner: replay(record.steps) },
+    });
+    expect(adoptCheck.exitCode).toBe(0);
+    expect(adoptCheck.stdout).toContain(
+      'loosening guard: skipped (base branch "main" has not adopted Númenor yet).',
+    );
+  });
+
+  it("fails with a message naming the base branch when the base branch ref cannot be found", () => {
+    const setup = adopted("clean");
+    const settingsPath = join(setup.dir, "numenor.json");
+    const settings = JSON.parse(readFileSync(settingsPath, "utf8")) as Record<string, unknown>;
+    writeFileSync(
+      settingsPath,
+      `${JSON.stringify({ ...settings, baseBranch: "missing-trunk" }, null, 2)}\n`,
+    );
+
+    const result = check(setup);
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toContain('Base branch "missing-trunk" could not be found');
+    expect(result.stdout).toMatch(
+      /FAILED {2}loosening guard \(base branch "missing-trunk" not found\)/,
+    );
+
+    const approve = main(["approve-loosening", "--reason", "test"], {
+      version: setup.record.kitVersion,
+      cwd: setup.dir,
+    });
+    expect(approve.exitCode).toBe(1);
+    expect(approve.stderr).toContain("missing-trunk");
+  });
+
+  it("fails the check when growing each kind of baseline on a feature branch, listing every loosening", () => {
+    const setup = featureRepo("legacy");
+
+    // Advance main independently after branching so merge-base is exercised.
+    sh(setup.dir, "git", "checkout", "-q", "main");
+    writeFileSync(join(setup.dir, "NOTES.md"), "main moved ahead\n");
+    sh(setup.dir, "git", "add", "NOTES.md");
+    sh(setup.dir, "git", "commit", "-q", "-m", "advance main");
+    sh(setup.dir, "git", "checkout", "-q", "feature");
+
+    // 1. Lint baseline + 2. Format baseline in pyproject.toml
+    const pyprojectPath = join(setup.dir, "pyproject.toml");
+    let pyproject = readFileSync(pyprojectPath, "utf8");
+    pyproject = pyproject.replace(
+      '"myapp/legacy.py" = [',
+      '"myapp/extra_lint.py" = ["E501"]\n"myapp/legacy.py" = [',
+    );
+    pyproject = pyproject.replace(
+      '  "myapp/legacy.py",',
+      '  "myapp/legacy.py",\n  "myapp/extra_format.py",',
+    );
+    writeFileSync(pyprojectPath, pyproject);
+
+    // 3. Type baseline in .basedpyright/baseline.json
+    const typesPath = join(setup.dir, ".basedpyright/baseline.json");
+    const types = JSON.parse(readFileSync(typesPath, "utf8")) as {
+      files: Record<
+        string,
+        { code: string; range: { startColumn: number; endColumn: number; lineCount: number } }[]
+      >;
+    };
+    types.files["./myapp/extra_types.py"] = [
+      {
+        code: "reportGeneralTypeIssues",
+        range: { startColumn: 0, endColumn: 3, lineCount: 1 },
+      },
+    ];
+    writeFileSync(typesPath, `${JSON.stringify(types, null, 4)}\n`);
+
+    // 4. Architecture baseline in numenor.json (with matching file + importlinter config)
+    writeFileSync(join(setup.dir, "extra_legacy.py"), "VALUE = 1\n");
+    const settingsPath = join(setup.dir, "numenor.json");
+    const settings = JSON.parse(readFileSync(settingsPath, "utf8")) as {
+      legacyModules: string[];
+    };
+    writeFileSync(
+      settingsPath,
+      `${JSON.stringify(
+        { ...settings, legacyModules: ["extra_legacy", ...settings.legacyModules] },
+        null,
+        2,
+      )}\n`,
+    );
+
+    sh(setup.dir, "git", "add", "-A");
+    sh(setup.dir, "git", "commit", "-q", "-m", "grow all four baselines");
+
+    const result = check(setup);
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toMatch(/FAILED {2}loosening guard \(4 unapproved\)/);
+    expect(result.stdout).toContain("  lint baseline: added myapp/extra_lint.py E501");
+    expect(result.stdout).toContain("  format baseline: added myapp/extra_format.py");
+    expect(result.stdout).toContain(
+      "  type baseline: added myapp/extra_types.py reportGeneralTypeIssues",
+    );
+    expect(result.stdout).toContain("  architecture baseline: added extra_legacy");
+  });
+
+  it("fails the check when adding a Ruff ignore or lowering a basedpyright rule on a feature branch", () => {
+    const setup = featureRepo("clean");
+    const pyprojectPath = join(setup.dir, "pyproject.toml");
+    const original = readFileSync(pyprojectPath, "utf8");
+
+    writeFileSync(pyprojectPath, `${original}\n[tool.ruff.lint]\nignore = ["F401"]\n`);
+    const ruffResult = check(setup);
+    expect(ruffResult.exitCode).toBe(1);
+    expect(ruffResult.stdout).toContain('  ruff config: added ignore "F401"');
+    expect(ruffResult.stdout).toContain("1 of 11 steps failed.");
+
+    writeFileSync(
+      pyprojectPath,
+      original.replace(
+        'extends = ".numenor/basedpyright.toml"',
+        'extends = ".numenor/basedpyright.toml"\nreportReturnType = "warning"',
+      ),
+    );
+    const pyrightResult = check(setup);
+    expect(pyrightResult.exitCode).toBe(1);
+    expect(pyrightResult.stdout).toContain(
+      '  basedpyright config: lowered reportReturnType from "error" to "warning"',
+    );
+    expect(pyrightResult.stdout).toContain("1 of 11 steps failed.");
+  });
+
+  it("passes after approve-loosening, fails again on one more loosening, and refuses with no loosenings", () => {
+    const setup = featureRepo("clean");
+
+    const refused = main(["approve-loosening", "--reason", "nothing changed"], {
+      version: setup.record.kitVersion,
+      cwd: setup.dir,
+    });
+    expect(refused.exitCode).toBe(1);
+    expect(refused.stderr).toContain("no loosenings");
+
+    const missingReason = main(["approve-loosening"], {
+      version: setup.record.kitVersion,
+      cwd: setup.dir,
+    });
+    expect(missingReason.exitCode).toBe(1);
+    expect(missingReason.stderr).toContain("--reason");
+
+    const pyprojectPath = join(setup.dir, "pyproject.toml");
+    const basePyproject = readFileSync(pyprojectPath, "utf8");
+    writeFileSync(
+      pyprojectPath,
+      `${basePyproject.replace(
+        'extends = ".numenor/basedpyright.toml"',
+        'extends = ".numenor/basedpyright.toml"\nreportUnknownMemberType = "none"',
+      )}\n[tool.ruff.lint]\nignore = ["ANN001"]\n`,
+    );
+
+    expect(check(setup).exitCode).toBe(1);
+
+    const approved = main(
+      ["approve-loosening", "--reason", "Generated SDK client lacks annotations"],
+      {
+        version: setup.record.kitVersion,
+        cwd: setup.dir,
+      },
+    );
+    expect(approved.exitCode).toBe(0);
+    const adrRel = "docs/adr/0001-loosen-generated-sdk-client-lacks-annotations.md";
+    const adrFile = join(setup.dir, adrRel);
+    expect(existsSync(adrFile)).toBe(true);
+    const adrText = readFileSync(adrFile, "utf8");
+    expect(adrText).toContain("Generated SDK client lacks annotations");
+    expect(adrText).toContain('ruff config: added ignore "ANN001"');
+    expect(adrText).toContain(
+      'basedpyright config: lowered reportUnknownMemberType from "error" to "none"',
+    );
+    expect(adrText).toMatch(/^Númenor-loosening: [0-9a-f]{64}$/m);
+
+    // Passes immediately and after committing on the feature branch.
+    const checkAfterApprove = check(setup);
+    expect(checkAfterApprove.exitCode).toBe(0);
+    expect(checkAfterApprove.stdout).toContain("All 11 steps passed.");
+
+    sh(setup.dir, "git", "add", "-A");
+    sh(setup.dir, "git", "commit", "-q", "-m", "loosen with ADR");
+    expect(check(setup).exitCode).toBe(0);
+
+    // Adding one more loosening invalidates the fingerprint and fails again.
+    writeFileSync(
+      pyprojectPath,
+      readFileSync(pyprojectPath, "utf8").replace(
+        'ignore = ["ANN001"]',
+        'ignore = ["ANN001", "F401"]',
+      ),
+    );
+    const extraLoosening = check(setup);
+    expect(extraLoosening.exitCode).toBe(1);
+    expect(extraLoosening.stdout).toMatch(/FAILED {2}loosening guard \(3 unapproved\)/);
+    expect(extraLoosening.stdout).toContain('  ruff config: added ignore "F401"');
+
+    // A second approval picks the next free ADR number (0002) and passes again.
+    const secondApprove = main(["approve-loosening", "--reason", "Also ignore unused imports"], {
+      version: setup.record.kitVersion,
+      cwd: setup.dir,
+    });
+    expect(secondApprove.exitCode).toBe(0);
+    expect(existsSync(join(setup.dir, "docs/adr/0002-loosen-also-ignore-unused-imports.md"))).toBe(
+      true,
+    );
+    expect(check(setup).exitCode).toBe(0);
   });
 });
