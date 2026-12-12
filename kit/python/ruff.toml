@@ -1,0 +1,28 @@
+line-length = 100
+
+[lint]
+extend-select = ["ANN", "TID", "C90", "PLR0912", "PLR0913", "PLR0915", "FBT001", "ERA001"]
+# Rules that conflict with `ruff format`.
+ignore = [
+  "W191", "E111", "E114", "E117",
+  "D203", "D206", "D300",
+  "Q000", "Q001", "Q002", "Q003", "Q004",
+  "COM812", "COM819", "ISC001", "ISC002",
+]
+
+[lint.per-file-ignores]
+"tests/**" = ["S101"]
+
+[lint.pydocstyle]
+convention = "google"
+
+[lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[lint.mccabe]
+max-complexity = 12
+
+[lint.pylint]
+max-args = 6
+max-branches = 15
+max-statements = 60

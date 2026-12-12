@@ -14,10 +14,21 @@ Generating `.numenor/` is a pure function in `core` of the kit version and `nume
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] On a throwaway git repo with only a `.py` script, `init` writes every file in the spec's table that this ticket covers, and `git status` shows only those
-- [ ] Each refusal gives its reason and leaves the tree unchanged
-- [ ] An existing `ruff.toml` is extended rather than replaced, and other project settings in it survive
-- [ ] Running `init` twice refuses the second time, because the tree is no longer clean
-- [ ] Tested through the CLI entry against temporary git repos, with the process-runner port faked
+- [x] On a throwaway git repo with only a `.py` script, `init` writes every file in the spec's table that this ticket covers, and `git status` shows only those
+- [x] Each refusal gives its reason and leaves the tree unchanged
+- [x] An existing `ruff.toml` is extended rather than replaced, and other project settings in it survive
+- [x] Running `init` twice refuses the second time, because the tree is no longer clean
+- [x] Tested through the CLI entry against temporary git repos, with the process-runner port faked
+
+## Comments
+
+- `uv.lock` also appears after `init` (from `uv lock`), as the ticket requires.
+- `init` also writes `.numenor/versions.json` (a copy of the kit's pins), so the `.numenor/` regeneration in ticket 04 has everything in one place.
+- Python version is read with `uv python find --show-version`, which writes nothing. It reflects the interpreter uv picks for the project; an existing `requires-python` below 3.12 is left as it is.
+- `legacyModules` is written as `[]`: recording legacy modules and baselines belongs to later tickets. Entries are meant to be full dotted names (for example `myapp.old`), and the generated import-linter config uses them as given.
+- Real output checked: ran the CLI with real uv on a throwaway repo, then real `lint-imports`, ruff and basedpyright against the written presets. That caught import-linter's TOML needing `[tool.importlinter]` and `[[tool.importlinter.contracts]]`.
+- The top-level `<package>/__init__.py` is created too, when missing, so the layers sit in a regular package (added in review).
+- Refuses when `numenor.json` already exists, `extend`/`extends` points elsewhere, or a pyright config is not plain JSON. `pyrightconfig.json` is edited when present, else `[tool.basedpyright]`; `[tool.pyright]` is reported, not touched.
+- If `package.json` is missing, a minimal private one is created.

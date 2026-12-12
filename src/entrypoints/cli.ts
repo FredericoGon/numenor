@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { readPackageVersion } from "../adapters/package-version.ts";
-import { runCli } from "../core/cli.ts";
+import { main } from "./main.ts";
 
-const result = runCli(process.argv.slice(2), readPackageVersion());
+const result = main(process.argv.slice(2), { version: readPackageVersion(), cwd: process.cwd() });
 process.stdout.write(result.stdout);
 process.stderr.write(result.stderr);
 process.exitCode = result.exitCode;
