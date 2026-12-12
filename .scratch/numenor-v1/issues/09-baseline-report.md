@@ -16,3 +16,4 @@
 - A legacy module (a dotted name in `numenor.json`) is shown under its file (`myapp/legacy.py`) when the file exists, so its architecture entry sits with that file's other debt.
 - Type entries are counted one per baseline entry; repeats of a rule in a file print as `rule (n)`.
 - The fixture's captured output is replayed for `init`; the report itself needs none.
+- Human review: on a real adopted throwaway project, `baseline --report` listed the legacy script with all four kinds of debt and totals matching the adoption ADR's starting counts (lint 4, format 1, types 5, architecture 1), and changed no file.
