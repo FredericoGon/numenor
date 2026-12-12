@@ -89,10 +89,20 @@ export function generateNumenorDir(
   };
 }
 
+/** The exact pins of the kit-owned `numenor` dependency group. */
+export function dependencyPins(kit: PythonKit): string[] {
+  return Object.entries(kit.versions).map(([tool, version]) => `${tool}==${version}`);
+}
+
 /** The lines of the kit-owned `numenor` dependency group. */
 export function dependencyGroupLine(kit: PythonKit): string {
-  const pins = Object.entries(kit.versions).map(
-    ([tool, version]) => `  ${JSON.stringify(`${tool}==${version}`)},`,
-  );
+  const pins = dependencyPins(kit).map((pin) => `  ${JSON.stringify(pin)},`);
   return ["numenor = [", ...pins, "]"].join("\n");
+}
+
+const README_VERSION = /^This folder is managed by Númenor (\S+)\. /m;
+
+/** The kit version that wrote a `.numenor/README.md`, or undefined when it names none. */
+export function kitVersionFromReadme(text: string): string | undefined {
+  return README_VERSION.exec(text)?.[1];
 }
