@@ -1,4 +1,5 @@
 import { readSettings } from "./check.ts";
+import { debtReport } from "./debt-report.ts";
 import type { CliResult } from "./cli.ts";
 import type { Ports } from "./ports.ts";
 import { describeStale, shrinkBaselines } from "./ratchet.ts";
@@ -16,11 +17,13 @@ export function baseline(
   if (args.length !== 1 || (args[0] !== "--shrink" && args[0] !== "--report")) {
     return fail("give exactly one of --report or --shrink");
   }
-  if (args[0] === "--report") return fail("--report is not yet available");
   const root = ports.git.topLevel(cwd);
   if (root === undefined) return fail("not inside a git repository");
   const settings = readSettings(ports, root);
   if (typeof settings === "string") return fail(settings);
+  if (args[0] === "--report") {
+    return { exitCode: 0, stdout: debtReport(ports, root, settings), stderr: "" };
+  }
 
   const result = shrinkBaselines(ports, root, kitVersion, settings);
   if (result.error !== undefined) return fail(result.error);

@@ -20,7 +20,7 @@ const COMMANDS: readonly { name: string; summary: string; available?: true }[] =
   { name: "upgrade", summary: "move a project to the installed kit version" },
   {
     name: "baseline",
-    summary: "report (--report, not yet available) or shrink (--shrink) the baselines",
+    summary: "report (--report) or shrink (--shrink) the baselines",
     available: true,
   },
   {

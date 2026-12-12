@@ -4,8 +4,16 @@
 
 **Blocked by:** 05, 06
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] On a fixture project with all four kinds of debt, the report lists every entry once and the totals add up
-- [ ] An adopted project with no debt prints that it has none
-- [ ] Tested through the CLI entry
+- [x] On a fixture project with all four kinds of debt, the report lists every entry once and the totals add up
+- [x] An adopted project with no debt prints that it has none
+- [x] Tested through the CLI entry
+
+## Comments
+
+- The report reads the baselines as they are and runs no tool, so it is fast and changes nothing. Entries that are stale still show until `--shrink`.
+- A legacy module (a dotted name in `numenor.json`) is shown under its file (`myapp/legacy.py`) when the file exists, so its architecture entry sits with that file's other debt.
+- Type entries are counted one per baseline entry; repeats of a rule in a file print as `rule (n)`.
+- The fixture's captured output is replayed for `init`; the report itself needs none.
+- Human review: on a real adopted throwaway project, `baseline --report` listed the legacy script with all four kinds of debt and totals matching the adoption ADR's starting counts (lint 4, format 1, types 5, architecture 1), and changed no file.
