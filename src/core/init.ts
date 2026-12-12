@@ -233,7 +233,8 @@ function planPackageJson(ports: Ports, root: string, plan: Plan): void {
 
 function layerFiles(settings: Settings): [string, string][] {
   const base = settings.packageRoot === "src" ? `src/${settings.package}` : settings.package;
-  return ["core", "adapters", "entrypoints"].map((layer) => [`${base}/${layer}/__init__.py`, ""]);
+  const layers = ["core", "adapters", "entrypoints"].map((layer) => `${base}/${layer}/__init__.py`);
+  return [`${base}/__init__.py`, ...layers].map((path) => [path, ""]);
 }
 
 function planInit(ports: Ports, root: string, options: InitOptions, kitVersion: string): Plan {

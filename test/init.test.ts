@@ -88,6 +88,7 @@ describe("numenor init on a clean Python project", () => {
       ".numenor/importlinter.toml",
       ".numenor/ruff.toml",
       ".numenor/versions.json",
+      "myapp/__init__.py",
       "myapp/adapters/__init__.py",
       "myapp/core/__init__.py",
       "myapp/entrypoints/__init__.py",
@@ -159,6 +160,7 @@ describe("numenor init on a clean Python project", () => {
     init(dir);
 
     expect(existsSync(join(dir, "src/myapp/core/__init__.py"))).toBe(true);
+    expect(existsSync(join(dir, "src/myapp/__init__.py"))).toBe(true);
     expect(existsSync(join(dir, "myapp"))).toBe(false);
     expect(JSON.parse(readFileSync(join(dir, "numenor.json"), "utf8"))).toMatchObject({
       packageRoot: "src",
