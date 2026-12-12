@@ -21,3 +21,7 @@ This repo is public. Nothing in it names the projects that adopt Númenor, peopl
 ## Research
 
 `docs/research/` holds the primary-source research the kit's choices rest on (TypeScript, Python, and the architecture principles). Cite it when a choice needs a reason; don't repeat it in the kit's pages.
+
+## Before finishing
+
+Run `npm run check` before finishing.
