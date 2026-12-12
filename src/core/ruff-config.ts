@@ -17,7 +17,8 @@ export interface RuffBaselines {
   readonly format: readonly string[];
 }
 
-const PYTHON_FILE = /\.pyi?$/;
+/** Files `ruff format` checks: Python sources, stubs, notebooks, and the Python code blocks in Markdown. */
+const FORMATTED_FILE = /\.(pyi?|ipynb|md)$/;
 
 export function ruffConfigFor(ports: Ports, root: string): RuffConfig {
   const standalone = [".ruff.toml", "ruff.toml"].find((file) => ports.fs.exists(join(root, file)));
@@ -35,9 +36,9 @@ export function ruffConfigFor(ports: Ports, root: string): RuffConfig {
   };
 }
 
-/** True for an entry that names one Python file, not a folder or a pattern. */
+/** True for an entry that names one file Ruff checks, not a folder or a pattern. */
 export function isFileEntry(entry: string): boolean {
-  return PYTHON_FILE.test(entry) && !/[*?[\]]/.test(entry);
+  return FORMATTED_FILE.test(entry) && !/[*?[\]]/.test(entry);
 }
 
 export function readRuffBaselines(ports: Ports, root: string, config: RuffConfig): RuffBaselines {
