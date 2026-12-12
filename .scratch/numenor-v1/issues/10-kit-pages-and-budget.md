@@ -12,8 +12,14 @@ A test computes, for every (language, pattern) pair the kit ships, the pages tha
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The five files exist and cite `docs/research/` where a choice needs a reason
-- [ ] The budget test passes, and fails when a page is padded past the budget (tested, then reverted)
-- [ ] No page names a real project; examples use `myapp`
+- [x] The five files exist and cite `docs/research/` where a choice needs a reason
+- [x] The budget test passes, and fails when a page is padded past the budget (tested, then reverted)
+- [x] No page names a real project; examples use `myapp`
+
+## Comments
+
+- The budget measure lives in `src/core/budget.ts` (pure); `test/budget.test.ts` reads the shipped kit files and checks it. The pages plus guidance section come to about 1,900 tokens against the 3,000 budget. The "padded past the budget" case is a permanent test that pads in memory, instead of editing a page and reverting.
+- `kit/standards-link-block.md` is not counted, as the spec counts only pages plus the guidance section. Its links assume `docs/coding-standards.md` and `.numenor/pages/`, so they are relative (`../.numenor/pages/...`).
+- The pages' wording is for a human to check by eye.

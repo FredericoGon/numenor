@@ -1,0 +1,54 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import {
+  CONTEXT_BUDGET_TOKENS,
+  GUIDANCE_SECTION,
+  KIT_PAIRS,
+  contextCost,
+  pagesFor,
+} from "../src/core/budget.ts";
+
+const kit = new URL("../kit/", import.meta.url).pathname;
+
+function read(path: string): string {
+  return readFileSync(`${kit}${path}`, "utf8");
+}
+
+function receivedBy(pair: (typeof KIT_PAIRS)[number], padding = ""): string[] {
+  return [...pagesFor(pair), GUIDANCE_SECTION].map(read).concat(padding);
+}
+
+describe("context budget", () => {
+  it.each(KIT_PAIRS)("keeps $language/$pattern within the budget", (pair) => {
+    expect(contextCost(receivedBy(pair))).toBeLessThanOrEqual(CONTEXT_BUDGET_TOKENS);
+  });
+
+  it.each(KIT_PAIRS)("fails when a $language/$pattern page is padded past the budget", (pair) => {
+    const padding = "x".repeat(CONTEXT_BUDGET_TOKENS * 4);
+    expect(contextCost(receivedBy(pair, padding))).toBeGreaterThan(CONTEXT_BUDGET_TOKENS);
+  });
+});
+
+describe("kit pages", () => {
+  const files = [
+    "pages/principles.md",
+    "pages/python.md",
+    "pages/architecture/hexagonal.md",
+    "guidance-section.md",
+    "standards-link-block.md",
+  ];
+
+  it.each(files)("%s names no real project", (file) => {
+    expect(read(file)).not.toMatch(/isengard|palant[ií]r|fred/i);
+  });
+
+  it("cites docs/research where a choice needs a reason", () => {
+    for (const file of files.slice(0, 3)) expect(read(file)).toContain("docs/research/");
+  });
+
+  it("links the principles page to the skills it relies on", () => {
+    const text = read("pages/principles.md");
+    expect(text).toContain("codebase-design");
+    expect(text).toContain("domain-modeling");
+  });
+});
