@@ -27,3 +27,4 @@ In `check`, a stale entry fails the step with the entry named and `numenor basel
 - `numenor baseline --report` stays "not yet available" (ticket 09).
 - Fixtures: `npm run fixtures` now also records `init`'s commands (`initSteps`), the `.basedpyright/baseline.json` init wrote, and variants from `test/fixtures/overlays/<project>/<variant>/` (files copied over the adopted project before `check`): `legacy` (lint, format and type violations), `legacy.new-violation`, `legacy.fixed`, `broken.new-code`. The old `broken` project's lint and type errors moved into an overlay, because `init` now baselines them. All output is real (ruff 0.17.7, basedpyright 1.40.2).
 
+- The run's reviewer failed on a provider quota before reviewing; the branch was reviewed by hand instead (real end-to-end: adopt, fix a file, stale entries reported, `baseline --shrink`, check passes) and its pull request opened by hand.
