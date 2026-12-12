@@ -18,12 +18,12 @@ describe("numenor CLI", () => {
     expect(numenor("--version")).toMatchObject({ code: 0, out: `${pkg.version}\n` });
   });
 
-  it("lists the commands that have not landed as not yet available on --help", () => {
+  it("lists every command on --help", () => {
     const { code, out } = numenor("--help");
     expect(code).toBe(0);
-    expect(out).toMatch(/upgrade.*not yet available/);
+    expect(out).toContain("upgrade");
     expect(out).toContain("approve-loosening");
-    expect(out).not.toMatch(/approve-loosening.*not yet available/);
+    expect(out).not.toContain("not yet available");
   });
 
   it("exits 1 with usage on an unknown command", () => {
@@ -39,7 +39,7 @@ describe("numenor CLI", () => {
     expect(err).toContain("Usage: numenor");
   });
 
-  it("exits 1 for a listed command that has not landed", () => {
+  it("exits 1 for upgrade in a project that has not adopted the kit", () => {
     expect(numenor("upgrade")).toMatchObject({ code: 1 });
   });
 });

@@ -91,6 +91,7 @@ interface FakeGitOptions {
   readonly refs?: Record<string, string>;
   readonly mergeBases?: Record<string, string>;
   readonly commits?: Record<string, Record<string, string>>;
+  readonly changedFiles?: readonly string[];
 }
 
 function fakePorts(
@@ -117,6 +118,7 @@ function fakePorts(
     resolveCommit: (_root, rev) => refs[rev],
     mergeBase: (_root, a, b) => mergeBases[`${a}:${b}`] ?? mergeBases[`${b}:${a}`],
     showFile: (_root, rev, path) => commits[rev]?.[path],
+    changedFiles: () => gitOptions.changedFiles ?? [],
   };
 
   const dummyKit: PythonKit = {
@@ -489,5 +491,53 @@ describe("loosening detection in core", () => {
     const badSettings = runCli(["approve-loosening", "--reason", "test"], "0.0.0", "/repo", ports);
     expect(badSettings.exitCode).toBe(1);
     expect(badSettings.stderr).toContain("baseBranch");
+  });
+});
+
+describe("upgrade-only branches", () => {
+  const readme = (version: string) =>
+    `# Númenor\n\nThis folder is managed by Númenor ${version}. Do not edit it.\n`;
+  const grown: Settings = { ...BASE_SETTINGS, legacyModules: ["myapp.legacy", "myapp.extra_old"] };
+  const baseCommit = {
+    "numenor.json": serializeSettings(BASE_SETTINGS),
+    "pyproject.toml": BASE_PYPROJECT,
+    ".basedpyright/baseline.json": REAL_TYPE_BASELINE,
+    ".numenor/README.md": readme("0.1.0"),
+  };
+
+  function evaluate(version: string, changedFiles: readonly string[]) {
+    const { ports } = fakePorts(
+      baseWorkingFiles({
+        "numenor.json": serializeSettings(grown),
+        ".numenor/README.md": readme(version),
+      }),
+      { commits: { "c-base": baseCommit }, changedFiles },
+    );
+    return evaluateLooseningGuard(ports, "/repo", grown);
+  }
+
+  it("does not count baseline growth when the kit version changed and only allowed files changed", () => {
+    expect(
+      evaluate("0.2.0", [
+        ".numenor/README.md",
+        ".numenor/ruff.toml",
+        "numenor.json",
+        "pyproject.toml",
+        "uv.lock",
+        "package.json",
+        "package-lock.json",
+        ".basedpyright/baseline.json",
+      ]),
+    ).toEqual({ status: "passed", count: 0 });
+  });
+
+  it("counts baseline growth when a source file changed too", () => {
+    expect(evaluate("0.2.0", [".numenor/README.md", "numenor.json", "myapp/new.py"])).toMatchObject(
+      { status: "failed" },
+    );
+  });
+
+  it("counts baseline growth when the kit version did not change", () => {
+    expect(evaluate("0.1.0", ["numenor.json"])).toMatchObject({ status: "failed" });
   });
 });

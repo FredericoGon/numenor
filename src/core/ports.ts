@@ -22,6 +22,8 @@ export interface Git {
   mergeBase(root: string, a: string, b: string): string | undefined;
   /** The UTF-8 text of `path` (relative to `root`) at `rev`, or undefined when absent. */
   showFile(root: string, rev: string, path: string): string | undefined;
+  /** Paths (relative to `root`) that differ from `rev` in the working tree, untracked files included. */
+  changedFiles(root: string, rev: string): readonly string[];
 }
 
 export interface RunResult {
