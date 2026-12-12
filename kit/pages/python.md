@@ -1,6 +1,6 @@
 # Python
 
-Only what the presets (Ruff, basedpyright, import-linter) do not check. Reasons: `docs/research/python-standards.md`.
+Only what the presets (Ruff, basedpyright, import-linter) do not check. Reasons: [docs/research/python-standards.md](https://github.com/FredericoGon/numenor/blob/main/docs/research/python-standards.md).
 
 ## Types and data
 

@@ -10,7 +10,7 @@ The core never depends on the outside world (files, network, processes, framewor
 
 ## Stances
 
-Where the sources disagree, the kit chooses (`docs/research/clean-code-architecture-principles.md` §5).
+Where the sources disagree, the kit chooses ([docs/research/clean-code-architecture-principles.md](https://github.com/FredericoGon/numenor/blob/main/docs/research/clean-code-architecture-principles.md) §5).
 
 1. **Deep modules over tiny functions.** A module hides much behind a small interface. Do not split a function only to shorten it. The size and complexity limits are a backstop, and tripping one means "explain or split", not "extract three helpers".
 2. **Comments say why, never what.** Write a comment for a constraint, a trade-off or a surprise. If a comment restates the code, rename or delete. Public interfaces state invariants and error modes.

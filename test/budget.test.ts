@@ -39,7 +39,8 @@ describe("kit pages", () => {
   ];
 
   it.each(files)("%s names no real project", (file) => {
-    expect(read(file)).not.toMatch(/isengard|palant[ií]r|fred/i);
+    const withoutKitLinks = read(file).replaceAll("https://github.com/FredericoGon/numenor/", "");
+    expect(withoutKitLinks).not.toMatch(/isengard|palant[ií]r|fred/i);
   });
 
   it("cites docs/research where a choice needs a reason", () => {

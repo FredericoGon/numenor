@@ -21,5 +21,6 @@ A test computes, for every (language, pattern) pair the kit ships, the pages tha
 ## Comments
 
 - The budget measure lives in `src/core/budget.ts` (pure); `test/budget.test.ts` reads the shipped kit files and checks it. The pages plus guidance section come to about 1,900 tokens against the 3,000 budget. The "padded past the budget" case is a permanent test that pads in memory, instead of editing a page and reverting.
+- The pages cite the research by its URL in the public repo, since `docs/research/` does not exist in adopting projects (fixed in review).
 - `kit/standards-link-block.md` is not counted, as the spec counts only pages plus the guidance section. Its links assume `docs/coding-standards.md` and `.numenor/pages/`, so they are relative (`../.numenor/pages/...`).
 - The pages' wording is for a human to check by eye.

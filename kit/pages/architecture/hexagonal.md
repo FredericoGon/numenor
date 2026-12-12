@@ -1,6 +1,6 @@
 # Hexagonal pattern
 
-Three layers inside the top-level package (`myapp`), recorded in the project's adoption ADR. Import-linter enforces the direction `entrypoints` → `adapters` → `core`. This page says what belongs where. Reasons: `docs/research/clean-code-architecture-principles.md` §4.3.
+Three layers inside the top-level package (`myapp`), recorded in the project's adoption ADR. Import-linter enforces the direction `entrypoints` → `adapters` → `core`. This page says what belongs where. Reasons: [docs/research/clean-code-architecture-principles.md](https://github.com/FredericoGon/numenor/blob/main/docs/research/clean-code-architecture-principles.md) §4.3.
 
 ## Layers
 
