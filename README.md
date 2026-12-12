@@ -10,6 +10,13 @@ A project adopts Númenor once. Everything the kit brings is committed into the 
 
 Status: being designed. See `CONTEXT.md`, `docs/adr/` and `.scratch/`.
 
+## Developing Númenor
+
+Númenor is TypeScript 6.0 on Node 22 or later, laid out in the hexagonal pattern: `src/core/` (no I/O), `src/adapters/` (filesystem, git, processes) and `src/entrypoints/cli.ts` (argument parsing and wiring). dependency-cruiser enforces the layers.
+
+- `npm install`, then `npm run check` before finishing. It runs `tsc --noEmit`, ESLint with typescript-eslint (type-checked configs), a Prettier check, dependency-cruiser and Vitest.
+- `npm run build` compiles to `dist/`, which the `numenor` binary runs.
+
 ## License
 
 MIT
