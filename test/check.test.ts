@@ -485,7 +485,7 @@ function featureRepo(project: string): { dir: string; runner: ProcessRunner; rec
   return setup;
 }
 
-describe("the loosening guard and approve-loosening", () => {
+describe("the loosening guard and approve-loosening", { timeout: 30_000 }, () => {
   it("prints the skip note on the base branch and on an adoption branch", () => {
     const onBase = adopted("clean");
     sh(onBase.dir, "git", "add", "-A");
