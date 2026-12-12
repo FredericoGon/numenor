@@ -20,3 +20,4 @@ This ticket also sets up the real-output fixtures: small Python projects under `
 - The integrity check counts as a sixth step in the summary (`.numenor/ is up to date`); the tools still run after it fails. It compares the files the kit generates; it does not detect extra files added to `.numenor/`.
 - `lint-imports --config` is deprecated in import-linter 2.17 (prints a DeprecationWarning, exit 0). The spec fixes this form, so it is kept; worth revisiting in a later preset ticket.
 - Only the check's own `ruff`/`basedpyright`/etc. are replayed; baselines, loosening and module-placement steps belong to tickets 05–07.
+- Review: pytest runs as `python -m pytest`, because importlib mode does not put the project root on the import path; the fixtures no longer set `pythonpath` by hand. Exit code 5 (no tests collected) counts as passed, with a note.

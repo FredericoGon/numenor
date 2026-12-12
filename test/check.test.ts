@@ -87,7 +87,7 @@ describe("numenor check", () => {
       "uv run --group numenor ruff check",
       "uv run --group numenor basedpyright",
       "uv run --group numenor lint-imports --config .numenor/importlinter.toml",
-      "uv run --group numenor pytest -o strict=true --import-mode=importlib -ra --cov --cov-branch",
+      "uv run --group numenor python -m pytest -o strict=true --import-mode=importlib -ra --cov --cov-branch",
     ]);
     expect(result.stdout).toContain("All 6 steps passed.");
   });
@@ -117,7 +117,7 @@ describe("numenor check", () => {
     expect(result.stdout).toContain("  .numenor/ruff.toml");
     expect(result.stdout).not.toContain("  .numenor/basedpyright.toml");
     expect(result.stdout).toMatch(/FAILED {2}\.numenor\/ is up to date/);
-    expect(result.stdout).toContain("$ uv run --group numenor pytest");
+    expect(result.stdout).toContain("$ uv run --group numenor python -m pytest");
   });
 
   it("fails when a file in .numenor/ is missing", () => {
@@ -160,6 +160,25 @@ describe("numenor check", () => {
 
     expect(result.exitCode).toBe(1);
     expect(result.stdout).toContain("basedpyright (could not be started)");
+  });
+
+  it("passes when pytest collects no tests", () => {
+    const setup = adopted("clean");
+    const runner: ProcessRunner = {
+      run: (command, args, cwd) =>
+        args.includes("pytest")
+          ? { exitCode: 5, stdout: "no tests ran\n", stderr: "" }
+          : setup.runner.run(command, args, cwd),
+    };
+
+    const result = main(["check"], {
+      version: setup.record.kitVersion,
+      cwd: setup.dir,
+      ports: { runner },
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("pytest: passed (exit code 5)");
   });
 
   it("refuses in a project that has not adopted the kit", () => {

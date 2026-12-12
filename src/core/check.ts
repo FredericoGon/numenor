@@ -13,7 +13,12 @@ interface Step {
   readonly name: string;
   readonly tool: string;
   readonly args: readonly string[];
+  /** Exit codes that count as passed; only 0 when absent. */
+  readonly passCodes?: readonly number[];
 }
+
+/** pytest's exit code when it finds no tests: a project may not have any yet. */
+const NO_TESTS_COLLECTED = 5;
 
 const UV_PREFIX = ["run", "--group", "numenor"];
 
@@ -27,7 +32,17 @@ export const PYTHON_STEPS: readonly Step[] = [
   { ...step("ruff", "check"), name: "ruff check" },
   step("basedpyright"),
   step("lint-imports", "--config", ".numenor/importlinter.toml"),
-  step("pytest", "-o", "strict=true", "--import-mode=importlib", "-ra", "--cov", "--cov-branch"),
+  {
+    // `python -m` puts the project root on the import path, which importlib mode does not.
+    name: "pytest",
+    tool: "uv",
+    args: [
+      ...UV_PREFIX,
+      ...["python", "-m", "pytest", "-o", "strict=true", "--import-mode=importlib"],
+      ...["-ra", "--cov", "--cov-branch"],
+    ],
+    passCodes: [0, NO_TESTS_COLLECTED],
+  },
 ];
 
 const INTEGRITY_NAME = ".numenor/ is up to date";
@@ -101,7 +116,9 @@ export function check(cwd: string, kitVersion: string, ports: Ports): CheckResul
     out.push(`$ ${command}`);
     const run = ports.runner.run(item.tool, item.args, root);
     out.push(...[run.stdout, run.stderr].filter((text) => text !== ""));
-    const ok = run.exitCode === 0;
+    const ok = run.exitCode !== null && (item.passCodes ?? [0]).includes(run.exitCode);
+    if (ok && run.exitCode !== 0)
+      out.push(`${item.name}: passed (exit code ${String(run.exitCode)})`);
     const detail =
       run.exitCode === null ? "could not be started" : `exit code ${String(run.exitCode)}`;
     if (!ok) out.push(`${item.name}: FAILED (${detail})`);
