@@ -1,6 +1,6 @@
 # Númenor v1: adopt a coding standard in a Python project, and hold it
 
-**Status:** ready-for-planner
+**Status:** planned
 
 ## Problem Statement
 
