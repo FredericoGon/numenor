@@ -1,4 +1,5 @@
 import { dirname, join } from "node:path";
+import { typescriptAdoptionDocs, type WrittenFile } from "./adoption-docs.ts";
 import { indentOf, jsonObject, Refusal, type InitResult } from "./init-support.ts";
 import { initFolder, type ProjectLocation } from "./project-folder.ts";
 import type { FileSystem, Ports } from "./ports.ts";
@@ -343,15 +344,14 @@ function planInit(
   return plan;
 }
 
-function summary(plan: Plan): string {
+function summary(plan: Plan, docs: readonly WrittenFile[]): string {
   const lines = [
     "Númenor adopted (TypeScript). Wrote or changed:",
-    ...[...plan.files.keys()].map((file) => `  ${file}`),
+    ...[...plan.files.keys(), ...docs.map((doc) => doc.path)].map((file) => `  ${file}`),
     "  package-lock.json (npm install)",
     "",
     `Architecture: ${String(plan.legacyModules.length)} legacy modules in numenor.json.`,
-    "Not available yet for TypeScript: the lint, format and type baselines, `numenor check`,",
-    "the guidance and the standards page.",
+    "Not available yet for TypeScript: the lint, format and type baselines and `numenor check`.",
   ];
   if (plan.notes.length > 0) lines.push("", ...plan.notes);
   if (plan.leftAlone.length > 0) {
@@ -376,13 +376,15 @@ export function initTypescript(
     const manifest = checkEnvironment(ports, location);
     const plan = planInit(ports, root, options, kitVersion, manifest);
     for (const [path, text] of plan.files) ports.fs.writeText(join(root, path), text);
+    const docs = typescriptAdoptionDocs(ports, location, plan.legacyModules.length);
+    for (const doc of docs) ports.fs.writeText(join(root, doc.path), doc.text);
     const install = ports.runner.run("npm", ["install"], root);
     if (install.exitCode !== 0) {
       throw new Refusal(
         `the files were written, but \`npm install\` failed:\n${install.stderr.trim()}`,
       );
     }
-    return { exitCode: 0, stdout: summary(plan), stderr: "" };
+    return { exitCode: 0, stdout: summary(plan, docs), stderr: "" };
   } catch (error) {
     if (error instanceof Refusal) {
       return { exitCode: 1, stdout: "", stderr: `numenor init: ${error.message}\n` };

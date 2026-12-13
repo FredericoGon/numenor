@@ -4,7 +4,14 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A TypeScript adoption gets the principles, TypeScript and hexagonal pages and no Python page
-- [ ] The budget test passes for both languages
+- [x] A TypeScript adoption gets the principles, TypeScript and hexagonal pages and no Python page
+- [x] The budget test passes for both languages
+
+## Comments
+
+- `kit/pages/typescript.md` cites `docs/research/typescript-expo-nextjs-standards.md`. `kit/typescript/standards-link-block.md` links the TypeScript page. The guidance section is shared with Python.
+- `kit/pages/architecture/hexagonal.md` was made language-neutral (port = `Protocol` or `interface`; layers named without the Python package prefix).
+- `init --typescript` now writes the three pages, `CLAUDE.md`/`AGENTS.md` guidance (in the repository root), `docs/coding-standards.md` and the adoption ADR. The ADR's starting baseline lists only legacy modules, as the other baselines are later tickets. No `.coverage` gitignore entry for TypeScript.
+- The budget test covers `typescript/hexagonal` through `KIT_PAIRS`.

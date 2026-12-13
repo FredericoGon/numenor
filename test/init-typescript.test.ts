@@ -117,9 +117,15 @@ describe("numenor init --typescript on a clean project", () => {
       ".numenor/README.md",
       ".numenor/dependency-cruiser.cjs",
       ".numenor/eslint.config.js",
+      ".numenor/pages/architecture/hexagonal.md",
+      ".numenor/pages/principles.md",
+      ".numenor/pages/typescript.md",
       ".numenor/prettier.config.js",
       ".numenor/tsconfig.json",
       ".numenor/versions.json",
+      "CLAUDE.md",
+      "docs/adr/0001-adopt-numenor.md",
+      "docs/coding-standards.md",
       "eslint.config.js",
       "numenor.json",
       "package.json",
@@ -245,7 +251,10 @@ describe("numenor init --typescript on a clean project", () => {
     const result = init(join(dir, "tool"), FLAGS, npm);
 
     expect(result.exitCode).toBe(0);
-    expect(changed(dir).every((path) => path.startsWith("tool/"))).toBe(true);
+    expect(changed(dir).every((path) => path.startsWith("tool/") || path === "CLAUDE.md")).toBe(
+      true,
+    );
+    expect(read(dir, "CLAUDE.md")).toContain("`tool/docs/coding-standards.md`");
     expect(changed(dir)).toContain("tool/numenor.json");
     expect(npm.calls[0]).toMatch(/npm install \(in .*\/tool\)$/);
   });
@@ -498,5 +507,38 @@ describe("config editing", () => {
     expect(() => extendDependencyCruiserConfig("export default {};\n", "d")).toThrow(
       /cannot be extended/,
     );
+  });
+});
+
+describe("numenor init --typescript guidance, pages and ADR", () => {
+  it("copies the principles, TypeScript and hexagonal pages and no Python page", () => {
+    const dir = project();
+    init(dir);
+
+    for (const page of ["principles.md", "typescript.md", "architecture/hexagonal.md"]) {
+      expect(read(dir, `.numenor/pages/${page}`)).toBe(read(process.cwd(), `kit/pages/${page}`));
+    }
+    expect(() => read(dir, ".numenor/pages/python.md")).toThrow();
+  });
+
+  it("links the pages from the standards page and adds the guidance section", () => {
+    const dir = project();
+    init(dir);
+
+    const standards = read(dir, "docs/coding-standards.md");
+    expect(standards).toContain("../.numenor/pages/typescript.md");
+    expect(standards).not.toContain("python.md");
+    expect(read(dir, "CLAUDE.md")).toContain("`docs/coding-standards.md`");
+  });
+
+  it("writes an adoption ADR that names the TypeScript tools", () => {
+    const dir = project();
+    init(dir);
+
+    const adr = read(dir, "docs/adr/0001-adopt-numenor.md");
+    for (const tool of ["ESLint", "Prettier", "tsc", "dependency-cruiser"]) {
+      expect(adr).toContain(tool);
+    }
+    expect(adr).not.toMatch(/Ruff|basedpyright|pytest/);
   });
 });

@@ -33,9 +33,11 @@ describe("kit pages", () => {
   const files = [
     "pages/principles.md",
     "pages/python.md",
+    "pages/typescript.md",
     "pages/architecture/hexagonal.md",
     "guidance-section.md",
     "standards-link-block.md",
+    "typescript/standards-link-block.md",
   ];
 
   it.each(files)("%s names no real project", (file) => {
@@ -44,7 +46,7 @@ describe("kit pages", () => {
   });
 
   it("cites docs/research where a choice needs a reason", () => {
-    for (const file of files.slice(0, 3)) expect(read(file)).toContain("docs/research/");
+    for (const file of files.slice(0, 4)) expect(read(file)).toContain("docs/research/");
   });
 
   it("links the principles page to the skills it relies on", () => {

@@ -1,24 +1,24 @@
 # Hexagonal pattern
 
-Three layers inside the top-level package (`myapp`), recorded in the project's adoption ADR. Import-linter enforces the direction `entrypoints` → `adapters` → `core`. This page says what belongs where. Reasons: [docs/research/clean-code-architecture-principles.md](https://github.com/FredericoGon/numenor/blob/main/docs/research/clean-code-architecture-principles.md) §4.3.
+Three layers (the top-level package `myapp` in Python, `src/` in TypeScript), recorded in the project's adoption ADR. The layer rules (import-linter, dependency-cruiser) enforce the direction `entrypoints` → `adapters` → `core`. This page says what belongs where. Reasons: [docs/research/clean-code-architecture-principles.md](https://github.com/FredericoGon/numenor/blob/main/docs/research/clean-code-architecture-principles.md) §4.3.
 
 ## Layers
 
-**`myapp/core`**: the domain and its use cases, plus the ports.
+**`core`**: the domain and its use cases, plus the ports.
 
 - Plain data types, business rules, use cases written as functions or small classes.
-- A **port** is a `Protocol` the core defines for something it needs from outside: storage, a clock, a payment service, the filesystem.
+- A **port** is a `Protocol` (Python) or an `interface` (TypeScript) the core defines for something it needs from outside: storage, a clock, a payment service, the filesystem.
 - No I/O, no framework, no environment variables. Time, randomness and files arrive through a port.
 - Imports only the standard library and other core modules.
 
-**`myapp/adapters`**: one module per external system (`filesystem.py`, `payments_api.py`).
+**`adapters`**: one module per external system (`filesystem`, `payments_api`).
 
 - Each implements one or more core ports with the real library.
 - It translates both ways: external formats into core types, library errors into core errors. Nothing library-shaped leaves the module.
 - Holds no business rule. If you write an `if` about the domain here, it belongs in core.
 - Never imports `entrypoints`.
 
-**`myapp/entrypoints`**: the CLI, web handlers or jobs.
+**`entrypoints`**: the CLI, web handlers or jobs.
 
 - Parse arguments, build the adapters, pass them to a use case, turn the result into output and an exit code.
 - Holds no logic worth testing alone. Test the use case instead.
