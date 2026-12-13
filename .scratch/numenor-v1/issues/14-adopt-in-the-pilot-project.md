@@ -7,5 +7,12 @@
 **Status:** ready-for-human
 
 - [ ] `npm run check` passes on the branch and after the merge
-- [ ] The adoption ADR and the guidance section are in the pilot's repo
-- [ ] Findings are filed here as idea issues, if any
+- [x] The adoption ADR and the guidance section are in the pilot's repo
+- [x] Findings are filed here as idea issues, if any
+
+## Comments
+
+- Adopted 0.1.1, not 0.1.0, on a branch `numenor-0.1.1`: a trial of 0.1.0 found that the format baseline dropped a README whose Python code block Ruff 0.17 would reformat, so `check` failed right after `init`. Fixed in PR #12 and released as 0.1.1.
+- The pilot had no `pyproject.toml`; its adoption PR adds one declaring its HTTP library and pytest's `pythonpath`, so its tests run under uv (pytest also finds two older test folders the project's own test command never ran).
+- `check` passes all 11 steps on the branch. The PR waits for the maintainer's review and merge; the first box is ticked after the merge.
+- Findings filed as idea issues #13 (a second Coding standards section in `CLAUDE.md`) and #14 (`init` does not warn when the check fails right after adoption).

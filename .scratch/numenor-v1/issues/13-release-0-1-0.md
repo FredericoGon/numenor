@@ -4,7 +4,12 @@
 
 **Blocked by:** 08, 09, 12
 
-**Status:** ready-for-human
+**Status:** done
 
-- [ ] `npm view @fredericogon/numenor version` prints 0.1.0
-- [ ] A tag `v0.1.0` is pushed
+- [x] `npm view @fredericogon/numenor version` prints 0.1.0
+- [x] A tag `v0.1.0` is pushed
+
+## Comments
+
+- 0.1.0 published on 2026-12-12, after adding `prepack`/`prepublishOnly`, `publishConfig.access`, the README's usage section and `docs/releasing.md`. Installed from npm into a scratch Python project: `init` then `check` passed all 11 steps.
+- 0.1.1 published on 2026-12-13 with the fix from the first pilot adoption: the format baseline records Markdown and notebook files too (PR #12).
