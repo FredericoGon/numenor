@@ -1,5 +1,12 @@
 import { join } from "node:path";
-import { readSettings } from "./check.ts";
+import { readProjectSettings } from "./check.ts";
+import { indentOf } from "./init-support.ts";
+import type { TypescriptSettings } from "./settings.ts";
+import {
+  addNewTypescriptViolations,
+  ToolFailure as TypescriptToolFailure,
+} from "./typescript-baselines.ts";
+import { generateTypescriptNumenorDir } from "./typescript-kit-files.ts";
 import type { CliResult } from "./cli.ts";
 import { dependencyPins, generateNumenorDir } from "./kit-files.ts";
 import type { FileSystem, Ports } from "./ports.ts";
@@ -57,6 +64,89 @@ function rewriteDependencyGroup(ports: Ports, root: string): boolean {
   return true;
 }
 
+/** Sets the kit-owned `devDependencies` of package.json to the kit's pins; true when it changed. */
+function rewriteDevDependencies(ports: Ports, root: string): boolean {
+  const path = join(root, "package.json");
+  const text = ports.fs.readText(path);
+  let manifest: Record<string, unknown>;
+  try {
+    manifest = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    throw new Error("package.json is not valid JSON");
+  }
+  const dev =
+    typeof manifest.devDependencies === "object" && manifest.devDependencies !== null
+      ? (manifest.devDependencies as Record<string, unknown>)
+      : {};
+  const devDependencies = Object.fromEntries(
+    Object.entries({ ...dev, ...ports.typescriptKit().versions }).sort(([a], [b]) =>
+      a.localeCompare(b, "en"),
+    ),
+  );
+  const next = `${JSON.stringify({ ...manifest, devDependencies }, null, indentOf(text))}${text.endsWith("\n") ? "\n" : ""}`;
+  if (next === text) return false;
+  ports.fs.writeText(path, next);
+  return true;
+}
+
+function report(
+  kitVersion: string,
+  changed: readonly string[],
+  lock: string,
+  added: readonly string[],
+): CliResult {
+  const lines = [
+    `Númenor upgraded to ${kitVersion}. Rewrote kit-owned files:`,
+    ...(changed.length > 0 ? changed.map((file) => `  ${file}`) : ["  (none: already up to date)"]),
+    `  ${lock}`,
+    "",
+    added.length > 0
+      ? `Added ${String(added.length)} violations the new version finds to the baselines:`
+      : "The new version finds no new violations: no baseline grew.",
+    ...added.map((entry) => `  ${entry}`),
+    "",
+    "Next: review the changes and commit them on an upgrade-only branch.",
+    "",
+  ];
+  return { exitCode: 0, stdout: lines.join("\n"), stderr: "" };
+}
+
+function upgradeTypescript(
+  root: string,
+  kitVersion: string,
+  settings: TypescriptSettings,
+  ports: Ports,
+): CliResult {
+  if (!ports.fs.exists(join(root, "package.json"))) return fail("package.json not found");
+  const changed = rewriteKitFolder(
+    ports,
+    root,
+    generateTypescriptNumenorDir(kitVersion, ports.typescriptKit(), settings),
+  );
+  try {
+    if (rewriteDevDependencies(ports, root)) changed.push("package.json (kit devDependencies)");
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : String(error));
+  }
+  const install = ports.runner.run("npm", ["install"], root);
+  if (install.exitCode !== 0) {
+    return fail(
+      `the kit-owned files were rewritten, but \`npm install\` failed:\n${install.stderr.trim()}`,
+    );
+  }
+  try {
+    const added = addNewTypescriptViolations(ports, root);
+    return report(kitVersion, changed, "package-lock.json (npm install)", added);
+  } catch (error) {
+    if (error instanceof TypescriptToolFailure) {
+      return fail(
+        `the kit-owned files were rewritten, but the baselines could not be updated: ${error.message}`,
+      );
+    }
+    throw error;
+  }
+}
+
 export function upgrade(
   args: readonly string[],
   cwd: string,
@@ -66,12 +156,15 @@ export function upgrade(
   if (args.length > 0) return fail(`unknown argument: ${args[0] ?? ""}`);
   const root = findProject(ports, cwd)?.folder;
   if (root === undefined) return fail("not inside a git repository");
-  const settings = readSettings(ports, root);
+  const settings = readProjectSettings(ports, root);
   if (typeof settings === "string") return fail(settings);
   if (ports.git.hasTrackedChanges(root)) {
     return fail(
       "the working tree has uncommitted changes to tracked files; commit or stash them first",
     );
+  }
+  if (settings.language === "typescript") {
+    return upgradeTypescript(root, kitVersion, settings, ports);
   }
   if (!ports.fs.exists(join(root, "pyproject.toml"))) return fail("pyproject.toml not found");
 
@@ -101,18 +194,5 @@ export function upgrade(
     throw error;
   }
 
-  const lines = [
-    `Númenor upgraded to ${kitVersion}. Rewrote kit-owned files:`,
-    ...(changed.length > 0 ? changed.map((file) => `  ${file}`) : ["  (none: already up to date)"]),
-    "  uv.lock (uv lock)",
-    "",
-    added.length > 0
-      ? `Added ${String(added.length)} violations the new version finds to the baselines:`
-      : "The new version finds no new violations: no baseline grew.",
-    ...added.map((entry) => `  ${entry}`),
-    "",
-    "Next: review the changes and commit them on an upgrade-only branch.",
-    "",
-  ];
-  return { exitCode: 0, stdout: lines.join("\n"), stderr: "" };
+  return report(kitVersion, changed, "uv.lock (uv lock)", added);
 }

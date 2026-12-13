@@ -391,3 +391,48 @@ export function recordTypescriptBaselines(ports: Ports, root: string): Typescrip
     types: total(types),
   };
 }
+
+function grew(
+  before: Record<string, Record<string, number>>,
+  after: Record<string, Record<string, number>>,
+  label: string,
+): string[] {
+  const added: string[] = [];
+  for (const [file, codes] of Object.entries(after)) {
+    for (const [code, count] of Object.entries(codes)) {
+      const extra = count - (before[file]?.[code] ?? 0);
+      if (extra > 0)
+        added.push(`${label}: ${file} ${code}${extra > 1 ? ` (${String(extra)} more)` : ""}`);
+    }
+  }
+  return added;
+}
+
+/**
+ * Adds what the installed tools find now to the three baselines and lists what was added, as one
+ * line per entry. Existing entries stay; only `shrinkTypescriptBaselines` removes them.
+ */
+export function addNewTypescriptViolations(ports: Ports, root: string): string[] {
+  const lintBefore = readTypescriptLintBaseline(ports, root);
+  runOrFail(ports, root, "npx", ESLINT_SUPPRESS_ALL);
+  normalizeSuppressions(ports, join(root, SUPPRESSIONS_FILE));
+  const added = grew(lintBefore, readTypescriptLintBaseline(ports, root), "lint baseline");
+
+  const recorded = readTypescriptFormatBaseline(ports, root);
+  const newFiles = measureFormat(ports, root).filter((file) => !recorded.includes(file));
+  if (newFiles.length > 0) writeFormatBaseline(ports, root, [...recorded, ...newFiles]);
+  added.push(...[...newFiles].sort(compare).map((file) => `format baseline: ${file}`));
+
+  const typesBefore = readTypescriptTypeBaseline(ports, root);
+  const now = measureTypes(ports, root);
+  const merged: TypeCounts = { ...typesBefore };
+  for (const [file, codes] of Object.entries(now)) {
+    merged[file] = { ...merged[file] };
+    for (const [code, count] of Object.entries(codes)) {
+      merged[file][code] = Math.max(count, typesBefore[file]?.[code] ?? 0);
+    }
+  }
+  const typeAdded = grew(typesBefore, merged, "type baseline");
+  if (typeAdded.length > 0) writeTypeBaseline(ports, root, merged);
+  return [...added, ...typeAdded];
+}
