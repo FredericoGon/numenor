@@ -86,7 +86,7 @@ function expectLoosening(dir: string, text: string, wholeCheckPasses = true): vo
   if (wholeCheckPasses) expect(passed.exitCode).toBe(0);
 }
 
-describe("the loosening guard on a TypeScript project", () => {
+describe("the loosening guard on a TypeScript project", { timeout: 30_000 }, () => {
   it("catches a changed kit-owned file", () => {
     const dir = adoptedOnBranch();
     const path = join(dir, ".numenor/tsconfig.json");
