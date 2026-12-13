@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import type { PythonKit } from "../core/ports.ts";
+import type { PythonKit, TypescriptKit } from "../core/ports.ts";
 
 const PAGES = ["principles.md", "python.md", "architecture/hexagonal.md"];
 
@@ -16,5 +16,15 @@ export function readPythonKit(): PythonKit {
     pages: Object.fromEntries(PAGES.map((page) => [page, kitText(`pages/${page}`)] as const)),
     guidanceSection: kitText("guidance-section.md"),
     standardsLinkBlock: kitText("standards-link-block.md"),
+  };
+}
+
+export function readTypescriptKit(): TypescriptKit {
+  const versions = JSON.parse(kitText("typescript/versions.json")) as Record<string, string>;
+  return {
+    eslintConfig: kitText("typescript/eslint.config.js"),
+    tsconfig: kitText("typescript/tsconfig.json"),
+    prettierConfig: kitText("typescript/prettier.config.js"),
+    versions,
   };
 }

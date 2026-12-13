@@ -138,6 +138,9 @@ function fakePorts(
       git,
       runner: { run: () => ({ exitCode: 0, stdout: "", stderr: "" }) },
       pythonKit: () => dummyKit,
+      typescriptKit: () => {
+        throw new Error("not a TypeScript project");
+      },
     },
   };
 }

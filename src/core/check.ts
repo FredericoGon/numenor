@@ -83,6 +83,9 @@ export function readSettings(ports: Ports, root: string): Settings | string {
   }
   try {
     const parsed: unknown = JSON.parse(ports.fs.readText(path));
+    if (isRecord(parsed) && parsed.language === "typescript") {
+      return "this is a TypeScript project, and the check for TypeScript is not available yet";
+    }
     if (
       !isRecord(parsed) ||
       typeof parsed.package !== "string" ||

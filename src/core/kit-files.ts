@@ -54,14 +54,14 @@ function importLinterConfig(settings: Settings): string {
   ].join("\n");
 }
 
-function readme(kitVersion: string): string {
+export function readme(kitVersion: string, tools: string): string {
   return [
     "# Númenor",
     "",
     `This folder is managed by Númenor ${kitVersion}. Do not edit it: \`numenor check\` fails when it differs`,
     "from what the pinned kit version generates, and `numenor upgrade` rewrites it.",
     "",
-    "Put project-specific settings in the project's own Ruff and basedpyright configs, which extend",
+    `Put project-specific settings in the project's own ${tools} configs, which extend`,
     "the presets here.",
     "",
   ].join("\n");
@@ -81,7 +81,7 @@ export function generateNumenorDir(
   );
   return {
     ...pages,
-    ".numenor/README.md": readme(kitVersion),
+    ".numenor/README.md": readme(kitVersion, "Ruff and basedpyright"),
     ".numenor/ruff.toml": kit.ruffToml,
     ".numenor/basedpyright.toml": kit.basedpyrightToml,
     ".numenor/versions.json": `${JSON.stringify(kit.versions, null, 2)}\n`,
