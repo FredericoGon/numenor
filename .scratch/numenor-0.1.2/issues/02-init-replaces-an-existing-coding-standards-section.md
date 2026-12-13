@@ -4,9 +4,15 @@
 
 **Blocked by:** None
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A guidance file with an existing section ends with exactly one "Coding standards" section, the kit's, and the text around it is unchanged
-- [ ] The summary names the replaced section
-- [ ] A guidance file without the section gets the kit's section as before
-- [ ] Tested through the core with fakes and end to end through the CLI
+- [x] A guidance file with an existing section ends with exactly one "Coding standards" section, the kit's, and the text around it is unchanged
+- [x] The summary names the replaced section
+- [x] A guidance file without the section gets the kit's section as before
+- [x] Tested through the core with fakes and end to end through the CLI
+
+## Comments
+
+- Tests drive `main` (the CLI's entry function) against throwaway git repos with a fake `uv` runner, as the other init tests do; there is no separate in-memory-fake init test.
+- Headings inside fenced code blocks are ignored. A level-2 heading with trailing `#`s still matches. A section ends at the next heading of level 1 or 2.
+- Human review: the reviewer step failed to start (a sandbox mount error), so the review was done by hand. Merged main (tickets 01, 03, 04) in cleanly; on a real adopted throwaway project with an existing section between other headings, `init` left one "Coding standards" section, kept the surrounding text, named the replacement in the summary, and reported that the check passed.
