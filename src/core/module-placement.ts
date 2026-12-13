@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import type { FileSystem } from "./ports.ts";
 import type { Settings } from "./settings.ts";
 
@@ -54,6 +54,15 @@ export function findLegacyModules(fs: FileSystem, root: string, layout: PackageL
   const pkgRelDir = layout.packageRoot === "src" ? `src/${layout.package}` : layout.package;
   const found = new Set<string>();
 
+  const realRoot = fs.realPath(root);
+  /** A symlink to a file in the repository: its target is listed under its own path. */
+  function isLinkToFileInRepository(rel: string): boolean {
+    const real = fs.realPath(join(root, rel));
+    if (real === join(realRoot, rel)) return false;
+    const inside = relative(realRoot, real);
+    return inside !== "" && !inside.startsWith("..");
+  }
+
   function walk(relDir: string): void {
     const absDir = relDir === "" ? root : join(root, relDir);
     for (const entry of fs.readDirectory(absDir)) {
@@ -68,6 +77,7 @@ export function findLegacyModules(fs: FileSystem, root: string, layout: PackageL
         continue;
       }
       if (!entry.endsWith(".py")) continue;
+      if (isLinkToFileInRepository(childRel)) continue;
       if (childRel === `${pkgRelDir}/__init__.py` || childRel === `${pkgRelDir}/__main__.py`) {
         continue;
       }
