@@ -1,7 +1,7 @@
 line-length = 100
 
 [lint]
-extend-select = ["ANN", "TID", "C90", "PLR0912", "PLR0913", "PLR0915", "FBT001", "ERA001"]
+extend-select = ["ANN", "PGH004", "RUF100", "TID", "C90", "PLR0912", "PLR0913", "PLR0915", "FBT001", "ERA001"]
 # Rules that conflict with `ruff format`.
 ignore = [
   "W191", "E111", "E114", "E117",

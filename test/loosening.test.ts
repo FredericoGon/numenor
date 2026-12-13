@@ -541,3 +541,66 @@ describe("upgrade-only branches", () => {
     expect(evaluate("0.1.0", ["numenor.json"])).toMatchObject({ status: "failed" });
   });
 });
+
+describe("suppression comments", () => {
+  const BASE_PY = "x = 1  # noqa: E501\ny = 2\n";
+
+  function evaluate(current: string, base: string | null = BASE_PY, file = "myapp/a.py") {
+    const { ports } = fakePorts(baseWorkingFiles({ [file]: current }), {
+      changedFiles: [file],
+      commits: {
+        "c-base": {
+          "numenor.json": serializeSettings(BASE_SETTINGS),
+          "pyproject.toml": BASE_PYPROJECT,
+          ".basedpyright/baseline.json": REAL_TYPE_BASELINE,
+          ...(base === null ? {} : { [file]: base }),
+        },
+      },
+    });
+    return evaluateLooseningGuard(ports, "/repo", BASE_SETTINGS);
+  }
+
+  it("fails on each recognised form added", () => {
+    const forms = [
+      "# noqa",
+      "# noqa: E501, F401",
+      "# ruff: noqa: E501",
+      "# ruff: ignore[E501]",
+      "# type: ignore",
+      "# type: ignore[assignment]",
+      "# pyright: ignore",
+      "# pyright: ignore[reportAny]",
+    ];
+    for (const form of forms) {
+      const result = evaluate(`${BASE_PY}z = 3  ${form}\n`);
+      expect(result).toMatchObject({
+        status: "failed",
+        loosenings: [`suppression: added myapp/a.py ${JSON.stringify(form)}`],
+      });
+    }
+  });
+
+  it("ignores a moved suppression and a removed one, and numbers duplicates", () => {
+    expect(evaluate("y = 2\nx = 1  # noqa: E501\n")).toMatchObject({ status: "passed", count: 0 });
+    expect(evaluate("y = 2\n")).toMatchObject({ status: "passed", count: 0 });
+    expect(evaluate(`${BASE_PY}x = 1  # noqa: E501\n`)).toMatchObject({
+      status: "failed",
+      loosenings: ['suppression: added myapp/a.py "# noqa: E501" (#2)'],
+    });
+  });
+
+  it("counts a new file, ignores non-Python files, and passes once approved", () => {
+    expect(evaluate("a = 1  # type: ignore\n", null)).toMatchObject({ status: "failed" });
+    expect(evaluate("# noqa\n", null, "README.md")).toMatchObject({ status: "passed" });
+    const loosenings = ['suppression: added myapp/a.py "# noqa"'];
+    const adr = `Númenor-loosening: ${looseningFingerprint(loosenings)}\n`;
+    const { ports } = fakePorts(
+      baseWorkingFiles({ "myapp/a.py": "x = 1  # noqa\n", "docs/adr/0001-loosen-x.md": adr }),
+      { changedFiles: ["myapp/a.py"] },
+    );
+    expect(evaluateLooseningGuard(ports, "/repo", BASE_SETTINGS)).toMatchObject({
+      status: "passed",
+      approvedBy: "docs/adr/0001-loosen-x.md",
+    });
+  });
+});

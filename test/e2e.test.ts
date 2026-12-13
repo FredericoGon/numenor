@@ -87,4 +87,20 @@ describe.skipIf(!enabled)("end to end with real uv and tools (NUMENOR_E2E=1)", (
     },
     TEN_MINUTES,
   );
+
+  it(
+    "rejects a blanket noqa and a bare type: ignore in new code",
+    () => {
+      const dir = throwawayProject();
+      numenor(dir, ...["init", "--python", "--pattern", "hexagonal", "--package", "myapp"]);
+      git(dir, "add", "-A");
+      git(dir, "commit", "-q", "-m", "adopt");
+      write(dir, "myapp/core/fresh.py", "import os  # noqa\n\nvalue: int = 'a'  # type: ignore\n");
+      const result = numenor(dir, "check");
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout).toMatch(/PGH004/);
+      expect(result.stdout).toMatch(/reportIgnoreCommentWithoutRule|enableTypeIgnoreComments/);
+    },
+    TEN_MINUTES,
+  );
 });

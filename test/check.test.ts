@@ -719,6 +719,31 @@ describe("the loosening guard and approve-loosening", { timeout: 30_000 }, () =>
     expect(pyrightResult.stdout).toContain("1 of 11 steps failed.");
   });
 
+  it("fails on an added suppression comment, passes after approve-loosening, and ignores a removal", () => {
+    const setup = featureRepo("clean");
+    const file = join(setup.dir, "myapp/greeting.py");
+    const original = readFileSync(file, "utf8");
+    writeFileSync(file, `${original}\nVALUE = 1  # noqa: E501\n`);
+
+    const failed = check(setup);
+    expect(failed.exitCode).toBe(1);
+    expect(failed.stdout).toContain('suppression: added myapp/greeting.py "# noqa: E501"');
+
+    const approve = main(["approve-loosening", "--reason", "long line is a URL"], {
+      version: setup.record.kitVersion,
+      cwd: setup.dir,
+    });
+    expect(approve.exitCode).toBe(0);
+    sh(setup.dir, "git", "add", "-A");
+    sh(setup.dir, "git", "commit", "-q", "-m", "approve");
+    const approved = check(setup);
+    expect(approved.exitCode).toBe(0);
+    expect(approved.stdout).toContain("approved in");
+
+    writeFileSync(file, original);
+    expect(check(setup).exitCode).toBe(0);
+  });
+
   it("passes after approve-loosening, fails again on one more loosening, and refuses with no loosenings", () => {
     const setup = featureRepo("clean");
 
