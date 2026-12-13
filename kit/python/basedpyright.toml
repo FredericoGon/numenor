@@ -1,2 +1,5 @@
 [tool.basedpyright]
 typeCheckingMode = "strict"
+enableTypeIgnoreComments = false
+reportIgnoreCommentWithoutRule = "error"
+reportUnnecessaryTypeIgnoreComment = "error"

@@ -53,7 +53,7 @@ The rule that a baseline can only shrink. New code must pass; old violations are
 A baseline entry for a violation that no longer exists. The check fails on it, because it would let that file regress unnoticed.
 
 **Loosening**:
-Any change that lets more code pass than before: editing kit-owned files, growing a baseline, or relaxing a project's rule overrides. The check fails on it; only a human loosens on purpose, and records why in an ADR.
+Any change that lets more code pass than before: editing kit-owned files, growing a baseline, relaxing a project's rule overrides, or adding an inline suppression comment (`# noqa`, `# type: ignore`, `# pyright: ignore`) to a Python file. The check fails on it; only a human loosens on purpose, and records why in an ADR.
 
 **Debt**:
 What remains in a project's baselines, as `numenor baseline --report` lists it. Paying it down is ordinary ticket work.
