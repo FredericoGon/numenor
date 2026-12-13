@@ -15,7 +15,7 @@ export const nodeGit: Git = {
     return run.status === 0 ? run.stdout.trim() : undefined;
   },
   hasTrackedChanges(root) {
-    const run = git(root, ["status", "--porcelain", "--untracked-files=no"]);
+    const run = git(root, ["status", "--porcelain", "--untracked-files=no", "--", "."]);
     return run.status !== 0 || run.stdout.trim() !== "";
   },
   currentBranch(root) {
@@ -37,12 +37,21 @@ export const nodeGit: Git = {
     return run.status === 0 ? run.stdout.trim() : undefined;
   },
   showFile(root, rev, path) {
-    const run = git(root, ["show", `${rev}:${path}`]);
+    const run = git(root, ["show", `${rev}:./${path}`]);
     return run.status === 0 ? run.stdout : undefined;
   },
   changedFiles(root, rev) {
-    const tracked = git(root, ["diff", "--name-only", "-z", "--no-renames", rev]);
-    const untracked = git(root, ["ls-files", "--others", "--exclude-standard", "-z"]);
+    const tracked = git(root, [
+      "diff",
+      "--name-only",
+      "--relative",
+      "-z",
+      "--no-renames",
+      rev,
+      "--",
+      ".",
+    ]);
+    const untracked = git(root, ["ls-files", "--others", "--exclude-standard", "-z", "--", "."]);
     const names = [tracked, untracked].flatMap((run) =>
       run.status === 0 ? run.stdout.split("\0").filter((name) => name !== "") : [],
     );

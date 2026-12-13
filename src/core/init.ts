@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { initFolder } from "./project-folder.ts";
 import { adoptionDocs, type WrittenFile } from "./adoption-docs.ts";
 import { readSettings, runCheckSteps, type StepResult } from "./check.ts";
 import { dependencyGroupLine, generateNumenorDir } from "./kit-files.ts";
@@ -344,8 +345,9 @@ export function init(
 ): InitResult {
   try {
     const options = parseArgs(args);
-    const root = ports.git.topLevel(cwd);
-    if (root === undefined) throw new Refusal("not inside a git repository");
+    const location = initFolder(ports, cwd);
+    if (location === undefined) throw new Refusal("not inside a git repository");
+    const root = location.folder;
     checkEnvironment(ports, root);
     const plan = planInit(ports, root, options, kitVersion);
     for (const [path, text] of plan.files) ports.fs.writeText(join(root, path), text);
@@ -364,7 +366,7 @@ export function init(
       }
       throw error;
     }
-    const docs = adoptionDocs(ports, root, options.package, plan.legacyModules, counts);
+    const docs = adoptionDocs(ports, location, options.package, plan.legacyModules, counts);
     for (const doc of docs) ports.fs.writeText(join(root, doc.path), doc.text);
     const settings = readSettings(ports, root);
     if (typeof settings === "string") throw new Refusal(`the files were written, but ${settings}`);

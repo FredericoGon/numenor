@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { type ProjectLocation, pathFromRoot } from "./project-folder.ts";
 import type { Ports } from "./ports.ts";
 import type { BaselineCounts } from "./ratchet.ts";
 
@@ -46,12 +47,33 @@ function replaceSection(existing: string, section: string): string | undefined {
   return after === "" ? `${head}${section}` : `${head}${section}\n${after}`;
 }
 
-/** The guidance section goes in `CLAUDE.md`, else in `AGENTS.md` when that exists, else a new `CLAUDE.md`. */
-function guidanceFile(ports: Ports, root: string): WrittenFile {
-  const section = endWithNewline(ports.pythonKit().guidanceSection);
-  const path = ["CLAUDE.md", "AGENTS.md"].find((file) => ports.fs.exists(join(root, file)));
-  if (path === undefined) return { path: "CLAUDE.md", text: section };
-  const existing = ports.fs.readText(join(root, path));
+/**
+ * The guidance section goes in the repository root's `CLAUDE.md`, else in its `AGENTS.md` when
+ * that exists, else a new `CLAUDE.md`. In a subfolder it links to the folder's standards page.
+ * The path is relative to the project folder.
+ */
+function guidanceFile(ports: Ports, location: ProjectLocation): WrittenFile {
+  const prefix = pathFromRoot(location);
+  const up =
+    prefix === ""
+      ? ""
+      : `${prefix
+          .split("/")
+          .map(() => "..")
+          .join("/")}/`;
+  const standards = "docs/coding-standards.md";
+  const section = endWithNewline(
+    prefix === ""
+      ? ports.pythonKit().guidanceSection
+      : ports
+          .pythonKit()
+          .guidanceSection.replaceAll(`\`${standards}\``, `\`${prefix}/${standards}\``),
+  );
+  const exists = (file: string) => ports.fs.exists(join(location.repoRoot, file));
+  const name = ["CLAUDE.md", "AGENTS.md"].find(exists);
+  if (name === undefined) return { path: `${up}CLAUDE.md`, text: section };
+  const path = `${up}${name}`;
+  const existing = ports.fs.readText(join(location.repoRoot, name));
   if (existing.trim() === "") return { path, text: section };
   const replaced = replaceSection(existing, section);
   if (replaced !== undefined) return { path, text: replaced, replacedSection: true };
@@ -113,18 +135,19 @@ function adoptionAdr(packageName: string, legacyModules: number, counts: Baselin
 
 export function adoptionDocs(
   ports: Ports,
-  root: string,
+  location: ProjectLocation,
   packageName: string,
   legacyModules: number,
   counts: BaselineCounts,
 ): WrittenFile[] {
+  const root = location.folder;
   const adr = {
     path: `docs/adr/${nextAdrNumber(ports, root)}-adopt-numenor.md`,
     text: adoptionAdr(packageName, legacyModules, counts),
   };
   const gitignore = gitignoreFile(ports, root);
   return [
-    guidanceFile(ports, root),
+    guidanceFile(ports, location),
     standardsFile(ports, root),
     adr,
     ...(gitignore === undefined ? [] : [gitignore]),
