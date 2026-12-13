@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import { ruffConfigFor, readRuffBaselines } from "./ruff-config.ts";
 import type { Ports } from "./ports.ts";
 import { readTypeBaseline, typeKey } from "./ratchet.ts";
@@ -11,6 +11,8 @@ interface FileDebt {
   readonly types: Map<string, number>;
   architecture: boolean;
   total: number;
+  /** Symlinks in the repository that point at this file; their entries repeat this file's. */
+  readonly links: string[];
 }
 
 function compare(a: string, b: string): number {
@@ -28,13 +30,33 @@ function moduleFile(ports: Ports, root: string, settings: Settings, module: stri
   return module;
 }
 
+/**
+ * The repository path a symlink points at, when `file` is a symlink to another file inside the
+ * repository; otherwise undefined. The tools report such a file under both paths, so the baselines
+ * hold its entries twice, and the report counts them once, under the target.
+ */
+function linkTarget(ports: Ports, root: string, file: string): string | undefined {
+  const realRoot = ports.fs.realPath(root);
+  const rel = relative(realRoot, ports.fs.realPath(join(root, file))).replaceAll("\\", "/");
+  if (rel === "" || rel === file || rel.startsWith("..") || isAbsolute(rel)) return undefined;
+  return rel;
+}
+
 /** Everything the baselines still record, grouped by file, biggest debts first, with totals. */
 export function debtReport(ports: Ports, root: string, settings: Settings): string {
   const files = new Map<string, FileDebt>();
   const entry = (file: string): FileDebt => {
     let debt = files.get(file);
     if (debt === undefined) {
-      debt = { file, format: false, lint: [], types: new Map(), architecture: false, total: 0 };
+      debt = {
+        file,
+        format: false,
+        lint: [],
+        types: new Map(),
+        architecture: false,
+        total: 0,
+        links: [],
+      };
       files.set(file, debt);
     }
     return debt;
@@ -67,13 +89,26 @@ export function debtReport(ports: Ports, root: string, settings: Settings): stri
     totals.architecture += 1;
   }
 
+  for (const debt of [...files.values()]) {
+    const target = linkTarget(ports, root, debt.file);
+    if (target === undefined) continue;
+    files.delete(debt.file);
+    entry(target).links.push(debt.file);
+    if (debt.format) totals.format -= 1;
+    totals.lint -= debt.lint.length;
+    for (const n of debt.types.values()) totals.types -= n;
+    if (debt.architecture) totals.architecture -= 1;
+  }
+
   const overall = totals.format + totals.lint + totals.types + totals.architecture;
   if (overall === 0) return "No remaining debt: every baseline is empty.\n";
 
   const sorted = [...files.values()].sort((a, b) => b.total - a.total || compare(a.file, b.file));
   const lines: string[] = [];
   for (const debt of sorted) {
-    lines.push(`${debt.file} (${String(debt.total)})`);
+    const links =
+      debt.links.length > 0 ? `, also reached as ${[...debt.links].sort(compare).join(", ")}` : "";
+    lines.push(`${debt.file} (${String(debt.total)}${links})`);
     if (debt.format) lines.push("  format: not yet formatted");
     if (debt.lint.length > 0) lines.push(`  lint: ${[...debt.lint].sort(compare).join(", ")}`);
     if (debt.types.size > 0) {

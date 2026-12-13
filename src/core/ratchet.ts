@@ -73,20 +73,6 @@ function relativePath(root: string, path: string): string {
   return rel.replaceAll("\\", "/").replace(/^\.\//, "");
 }
 
-/**
- * The path of a file a tool reported, relative to the project root. A symlink is followed to its
- * real file when that file is inside the repository, so a file reached by two paths has one name.
- * A symlink to a file outside the repository keeps its own path.
- */
-function reportedPath(ports: Ports, root: string, path: string): string {
-  const own = relativePath(root, path);
-  const realRoot = ports.fs.realPath(root);
-  const real = ports.fs.realPath(isAbsolute(path) ? path : join(root, path));
-  const rel = relative(realRoot, real);
-  if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) return own;
-  return relativePath("", rel);
-}
-
 function runJson(ports: Ports, root: string, args: readonly string[], okCodes: number[]): unknown {
   const run = ports.runner.run("uv", args, root);
   const command = ["uv", ...args].join(" ");
@@ -114,7 +100,7 @@ function measureLint(ports: Ports, root: string): Violations["lint"] {
   const lint = new Map<string, Set<string>>();
   for (const message of ruffMessages(ports, root, LINT_UNBASELINED)) {
     if (message.code === null) continue;
-    const file = reportedPath(ports, root, message.filename);
+    const file = relativePath(root, message.filename);
     lint.set(file, (lint.get(file) ?? new Set()).add(message.code));
   }
   return lint;
@@ -123,14 +109,13 @@ function measureLint(ports: Ports, root: string): Violations["lint"] {
 function measureFormat(ports: Ports, root: string): Violations["format"] {
   const format = new Set<string>();
   for (const message of ruffMessages(ports, root, FORMAT_UNEXCLUDED)) {
-    if (message.code === "unformatted") format.add(reportedPath(ports, root, message.filename));
+    if (message.code === "unformatted") format.add(relativePath(root, message.filename));
   }
   return format;
 }
 
 function measureTypes(ports: Ports, root: string): Violations["types"] {
   const types = new Map<string, TypeFinding[]>();
-  const seen = new Set<string>();
   const json = runJson(ports, root, TYPES_UNBASELINED, [0, 1]) as {
     generalDiagnostics?: {
       file: string;
@@ -146,18 +131,14 @@ function measureTypes(ports: Ports, root: string): Violations["types"] {
     if (item.rule === undefined || (item.severity !== "error" && item.severity !== "warning")) {
       continue;
     }
-    const file = reportedPath(ports, root, item.file);
+    const file = relativePath(root, item.file);
     const list = types.get(file) ?? [];
-    const finding = {
+    list.push({
       code: item.rule,
       startColumn: item.range.start.character,
       endColumn: item.range.end.character,
       lineCount: item.range.end.line - item.range.start.line + 1,
-    };
-    const key = `${file}:${String(item.range.start.line)}:${JSON.stringify(finding)}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    list.push(finding);
+    });
     types.set(file, list);
   }
   return types;

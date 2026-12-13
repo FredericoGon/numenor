@@ -20,7 +20,7 @@ The first adoption in a real project, and the first debt tickets run there by ag
    - An existing project picks up the new rules through `numenor upgrade`, which baselines what they find, as for any new rule.
 2. **`init` replaces an existing "Coding standards" section** in `CLAUDE.md` or `AGENTS.md` with the kit's, instead of adding a second one, and its summary says it did, so the maintainer can move anything project-specific into `docs/coding-standards.md`. The old text stays visible in the adoption's diff.
 3. **`init` runs the check at the end.** When a step fails, `init` still exits 0 (the adoption is written), but its summary names the failing steps and the usual causes: dependencies not declared in `pyproject.toml`, and a missing `[tool.pytest.ini_options] pythonpath`. There is no flag to skip it.
-4. **Symlinks are resolved.** Wherever Númenor reads tool output (`init`, `check`, `baseline`), it resolves each reported path to its real file inside the repository and drops duplicates, so a symlinked file's debt is recorded and reported once, under its target's path. A symlink to a file outside the repository keeps its own path.
+4. **A symlinked file's debt is counted once.** `baseline --report` counts a file that is a symlink to another file in the repository once, under the target's path, and notes the link. The baselines keep both paths, because Ruff and basedpyright report the file under both and apply the baselines by path (recording only the target fails the check). A symlink to a file outside the repository is reported under its own path.
 
 0.1.2 is then released and the pilot project upgraded through `numenor upgrade` on an upgrade-only branch.
 

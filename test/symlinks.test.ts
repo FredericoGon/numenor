@@ -58,7 +58,7 @@ function symlinkRunner(state: { fixed: boolean }): ProcessRunner {
         write(
           cwd,
           ".basedpyright/baseline.json",
-          JSON.stringify({ files: { "tool.py": [entry] } }),
+          JSON.stringify({ files: { "./myapp/link.py": [entry], "./tool.py": [entry] } }),
         );
         return done("");
       }
@@ -101,7 +101,7 @@ function project(): string {
 }
 
 describe("a symlinked file", () => {
-  it("is recorded once under its target's path and cleared when the target is fixed", () => {
+  it("is held under both paths, as the tools report it, and counted once in the debt report", () => {
     const dir = project();
     const state = { fixed: false };
     const ports = { runner: symlinkRunner(state) };
@@ -112,7 +112,7 @@ describe("a symlinked file", () => {
     expect(init.exitCode).toBe(0);
     const pyproject = readFileSync(join(dir, "pyproject.toml"), "utf8");
     expect(pyproject).toContain('"tool.py" = ["F401"]');
-    expect(pyproject).not.toContain("link.py");
+    expect(pyproject).toContain('"myapp/link.py" = ["F401"]');
 
     sh(dir, "git", "add", "-A");
     sh(dir, "git", "commit", "-q", "-m", "adopt");
@@ -120,9 +120,11 @@ describe("a symlinked file", () => {
     expect(checked.exitCode).toBe(0);
 
     const report = run("baseline", "--report").stdout;
-    expect(report).not.toContain("link.py");
-    expect(report.match(/^tool\.py /gm)).toHaveLength(1);
-    expect(report).toContain("  lint: 1");
+    expect(report).not.toMatch(/^myapp\/link\.py/m);
+    expect(report).toMatch(/^tool\.py \(\d+, also reached as myapp\/link\.py\)$/m);
+    expect(report).toContain("  format: 1\n");
+    expect(report).toContain("  lint: 1\n");
+    expect(report).toContain("  types: 1\n");
 
     state.fixed = true;
     const stale = run("check");
@@ -132,8 +134,7 @@ describe("a symlinked file", () => {
     expect(shrink.exitCode).toBe(0);
     expect(shrink.stdout).toContain("tool.py");
     const after = run("baseline", "--report").stdout;
-    expect(after).toContain("  overall: 1");
-    expect(after).not.toContain("lint:  ");
-    expect(after).toContain("tool.py (1)");
+    expect(after).toContain("  lint: 0\n");
+    expect(after).toContain("tool.py (1, also reached as myapp/link.py)");
   });
 });
