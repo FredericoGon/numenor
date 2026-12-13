@@ -4,8 +4,10 @@ import { kitVersionFromReadme } from "./kit-files.ts";
 import type { Git, Ports } from "./ports.ts";
 import type { Settings, TypescriptSettings } from "./settings.ts";
 import { addedSuppressions } from "./suppressions.ts";
-import { typescriptLoosenings as findTypescriptLoosenings } from "./typescript-loosening.ts";
-import { type ReadFile } from "./typescript-loosening.ts";
+import {
+  typescriptLoosenings as findTypescriptLoosenings,
+  type ReadFile,
+} from "./typescript-loosening.ts";
 import { isRecord, parseToml, type TomlTable } from "./toml-parse.ts";
 
 export type LooseningEvaluation =
