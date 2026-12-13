@@ -8,10 +8,17 @@ import {
   parseImportLinterOutput,
 } from "./module-placement.ts";
 import type { Ports, RunResult } from "./ports.ts";
-import { describeStale, findStale } from "./ratchet.ts";
+import { describeStale, findStale, type StaleEntry } from "./ratchet.ts";
 import type { Settings, TypescriptSettings } from "./settings.ts";
 import { isRecord } from "./toml-parse.ts";
 import { findProject } from "./project-folder.ts";
+import {
+  findStaleTypescript,
+  parseTscOutput,
+  readTypescriptTypeBaseline,
+  uncoveredErrors,
+  type UncoveredError,
+} from "./typescript-baselines.ts";
 
 export interface CheckResult {
   readonly exitCode: 0 | 1;
@@ -60,8 +67,13 @@ const NPX = ["--no-install"];
 /** The tool steps of the check for a TypeScript project, in the order they run. */
 export const TYPESCRIPT_STEPS: readonly Step[] = [
   { name: "prettier --check", tool: "npx", args: [...NPX, "prettier", "--check", "."] },
-  { name: "eslint", tool: "npx", args: [...NPX, "eslint", "."] },
-  { name: "tsc --noEmit", tool: "npx", args: [...NPX, "tsc", "--noEmit"] },
+  {
+    // Stale suppressions are reported by their own step, not by the lint step.
+    name: "eslint",
+    tool: "npx",
+    args: [...NPX, "eslint", ".", "--pass-on-unpruned-suppressions"],
+  },
+  { name: "tsc --noEmit", tool: "npx", args: [...NPX, "tsc", "--noEmit", "--pretty", "false"] },
   { name: "depcruise", tool: "npx", args: [...NPX, "depcruise", "src"] },
   { name: "npm test", tool: "npm", args: ["test"] },
 ];
@@ -71,6 +83,30 @@ const BASELINE_STEPS = [
   { kind: "format", name: "format baseline has no stale entries" },
   { kind: "types", name: "type baseline has no stale entries" },
 ] as const;
+
+const TSC_NAME = "tsc --noEmit";
+
+function describeUncovered(errors: readonly UncoveredError[]): string[] {
+  return [
+    "tsc --noEmit: errors the type baseline does not cover:",
+    ...errors.map(
+      (error) =>
+        `  ${error.file === "" ? "(no file)" : error.file} ${error.code} (${String(error.extra)} more than the baseline records)`,
+    ),
+  ];
+}
+
+function staleEntries(
+  ports: Ports,
+  root: string,
+  settings: Settings | TypescriptSettings,
+  tscRun: RunResult | undefined,
+): { readonly stale: readonly StaleEntry[]; readonly error?: string } {
+  if (settings.language !== "typescript") return findStale(ports, root);
+  const report = findStaleTypescript(ports, root, tscRun);
+  const stale = [...report.lint, ...report.format, ...report.types];
+  return report.error === undefined ? { stale } : { stale, error: report.error };
+}
 
 const INTEGRITY_NAME = ".numenor/ is up to date";
 const MODULE_PLACEMENT_NAME = "module placement";
@@ -186,6 +222,7 @@ export function runCheckSteps(
     detail: differing.join(", "),
   });
 
+  let tscRun: RunResult | undefined;
   const steps = settings.language === "typescript" ? TYPESCRIPT_STEPS : PYTHON_STEPS;
   for (const item of steps) {
     const command = commandLine(item);
@@ -197,7 +234,19 @@ export function runCheckSteps(
     }
     const run = ports.runner.run(item.tool, item.args, root);
     out.push(...[run.stdout, run.stderr].filter((text) => text !== ""));
-    const ok = run.exitCode !== null && (item.passCodes ?? [0]).includes(run.exitCode);
+    let ok = run.exitCode !== null && (item.passCodes ?? [0]).includes(run.exitCode);
+    if (item.name === TSC_NAME) {
+      tscRun = run;
+      if (!ok && run.exitCode !== null) {
+        const uncovered = uncoveredErrors(
+          readTypescriptTypeBaseline(ports, root),
+          parseTscOutput(run.stdout),
+        );
+        ok = uncovered.length === 0 && Object.keys(parseTscOutput(run.stdout)).length > 0;
+        if (!ok && uncovered.length > 0) out.push(...describeUncovered(uncovered));
+        if (ok) out.push(`${item.name}: passed (every error is in the type baseline)`);
+      }
+    }
     if (ok && run.exitCode !== 0)
       out.push(`${item.name}: passed (exit code ${String(run.exitCode)})`);
     const detail = ok ? `exit code ${String(run.exitCode)}` : stepFailureDetail(item, run);
@@ -206,12 +255,10 @@ export function runCheckSteps(
     results.push({ name: item.name, ok, detail });
   }
 
-  // The TypeScript baselines and their stale-entry checks come with the baselines themselves.
-  const baselines =
-    settings.language === "typescript" ? { stale: [], error: undefined } : findStale(ports, root);
+  const baselines = staleEntries(ports, root, settings, tscRun);
   const unknown = baselines.error !== undefined;
   if (unknown) out.push(`baselines could not be measured: ${baselines.error ?? ""}`, "");
-  for (const kind of settings.language === "typescript" ? [] : BASELINE_STEPS) {
+  for (const kind of BASELINE_STEPS) {
     const stale = baselines.stale.filter((entry) => entry.kind === kind.kind);
     if (stale.length > 0) {
       out.push(

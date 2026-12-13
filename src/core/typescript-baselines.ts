@@ -1,0 +1,393 @@
+import { join } from "node:path";
+import { checkTypescriptPlacement } from "./module-placement.ts";
+import type { Ports, RunResult } from "./ports.ts";
+import type { StaleEntry } from "./ratchet.ts";
+import { serializeSettings, type TypescriptSettings } from "./settings.ts";
+import { generateTypescriptNumenorDir } from "./typescript-kit-files.ts";
+import { isRecord } from "./toml-parse.ts";
+
+const SUPPRESSIONS_FILE = "eslint-suppressions.json";
+const SUPPRESSIONS_PRUNED_FILE = "eslint-suppressions.pruned.tmp.json";
+const TYPES_FILE = ".numenor-baseline/types.json";
+const PRETTIER_IGNORE = ".prettierignore";
+const PRETTIER_UNBASELINED = ".numenor-prettierignore.tmp";
+const BLOCK_START = "# >>> numenor baseline (managed by numenor: `numenor baseline --shrink`)";
+const BLOCK_END = "# <<< numenor baseline";
+const NPX = ["--no-install"];
+
+/** The command that lists the files Prettier would change, ignoring only the given ignore files. */
+function prettierListCommand(ignoreFile: string): string[] {
+  return [
+    ...NPX,
+    ...["prettier", "--list-different", ".", "--ignore-path", ".gitignore"],
+    ...["--ignore-path", ignoreFile],
+  ];
+}
+
+export const ESLINT_SUPPRESS_ALL = [...NPX, "eslint", ".", "--suppress-all"];
+export const TSC_MEASURE = [...NPX, "tsc", "--noEmit", "--pretty", "false"];
+
+/** An error code's count per file: the type baseline, and what `tsc` reports. */
+export type TypeCounts = Record<string, Record<string, number>>;
+
+/** Rule counts per file, as in ESLint's suppressions file. */
+export type LintCounts = Record<string, Record<string, number>>;
+
+export class ToolFailure extends Error {}
+
+function runOrFail(
+  ports: Ports,
+  root: string,
+  command: string,
+  args: readonly string[],
+  okCodes: readonly number[] = [0, 1],
+): RunResult {
+  const run = ports.runner.run(command, args, root);
+  if (run.exitCode === null || !okCodes.includes(run.exitCode)) {
+    const text = (run.stderr || run.stdout).trim();
+    throw new ToolFailure(`\`${[command, ...args].join(" ")}\` failed:\n${text}`);
+  }
+  return run;
+}
+
+function compare(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function sortedObject<T>(entries: Iterable<[string, T]>): Record<string, T> {
+  return Object.fromEntries([...entries].sort(([a], [b]) => compare(a, b)));
+}
+
+/** The error codes `tsc` printed, counted per file; an error without a file counts under "". */
+export function parseTscOutput(output: string): TypeCounts {
+  const counts: TypeCounts = {};
+  for (const line of output.split(/\r?\n/)) {
+    const match = /^(?:(.+?)\(\d+,\d+\): )?error (TS\d+):/.exec(line);
+    if (match === null) continue;
+    const file = (match[1] ?? "").replaceAll("\\", "/").replace(/^\.\//, "");
+    const code = match[2] ?? "";
+    const perFile = (counts[file] ??= {});
+    perFile[code] = (perFile[code] ?? 0) + 1;
+  }
+  return counts;
+}
+
+function readJsonObject(ports: Ports, root: string, path: string): Record<string, unknown> {
+  const file = join(root, path);
+  if (!ports.fs.exists(file)) return {};
+  try {
+    const parsed: unknown = JSON.parse(ports.fs.readText(file));
+    return isRecord(parsed) ? parsed : {};
+  } catch {
+    throw new ToolFailure(`${path} is not valid JSON`);
+  }
+}
+
+function countsOf(
+  value: unknown,
+  pick: (item: unknown) => unknown,
+): Record<string, Record<string, number>> {
+  const result: Record<string, Record<string, number>> = {};
+  if (!isRecord(value)) return result;
+  for (const [file, items] of Object.entries(value)) {
+    if (!isRecord(items)) continue;
+    const perFile: Record<string, number> = {};
+    for (const [key, item] of Object.entries(items)) {
+      const count = pick(item);
+      if (typeof count === "number") perFile[key] = count;
+    }
+    result[file] = perFile;
+  }
+  return result;
+}
+
+export function readTypescriptTypeBaseline(ports: Ports, root: string): TypeCounts {
+  return countsOf(readJsonObject(ports, root, TYPES_FILE).files, (item) => item);
+}
+
+export function readTypescriptLintBaseline(ports: Ports, root: string): LintCounts {
+  return countsOf(readJsonObject(ports, root, SUPPRESSIONS_FILE), (item) =>
+    isRecord(item) ? item.count : undefined,
+  );
+}
+
+/** The files listed between Númenor's markers in `.prettierignore`. */
+export function readTypescriptFormatBaseline(ports: Ports, root: string): string[] {
+  const path = join(root, PRETTIER_IGNORE);
+  if (!ports.fs.exists(path)) return [];
+  return splitBlock(ports.fs.readText(path)).inside;
+}
+
+function splitBlock(text: string): { before: string[]; inside: string[]; after: string[] } {
+  const lines = text.split("\n");
+  if (lines.at(-1) === "") lines.pop();
+  const start = lines.indexOf(BLOCK_START);
+  const end = lines.indexOf(BLOCK_END, start + 1);
+  if (start < 0 || end < 0) return { before: lines, inside: [], after: [] };
+  return {
+    before: lines.slice(0, start),
+    inside: lines.slice(start + 1, end).filter((line) => line.trim() !== ""),
+    after: lines.slice(end + 1),
+  };
+}
+
+function writeFormatBaseline(ports: Ports, root: string, files: readonly string[]): void {
+  const path = join(root, PRETTIER_IGNORE);
+  const text = ports.fs.exists(path) ? ports.fs.readText(path) : "";
+  const { before, after } = splitBlock(text);
+  const block = files.length === 0 ? [] : [BLOCK_START, ...[...files].sort(compare), BLOCK_END];
+  const lines = [...before, ...block, ...after];
+  if (lines.length === 0) {
+    if (ports.fs.exists(path)) ports.fs.writeText(path, "");
+    return;
+  }
+  ports.fs.writeText(path, `${lines.join("\n")}\n`);
+}
+
+function writeTypeBaseline(ports: Ports, root: string, counts: TypeCounts): void {
+  const files = sortedObject(
+    Object.entries(counts)
+      .filter(([, codes]) => Object.keys(codes).length > 0)
+      .map(([file, codes]) => [file, sortedObject(Object.entries(codes))] as [string, unknown]),
+  );
+  const path = join(root, TYPES_FILE);
+  if (Object.keys(files).length === 0) {
+    ports.fs.remove(path);
+    return;
+  }
+  ports.fs.writeText(path, `${JSON.stringify({ files }, null, 2)}\n`);
+}
+
+/** ESLint writes its suppressions file without a trailing newline, which Prettier rejects. */
+function normalizeSuppressions(ports: Ports, path: string): void {
+  if (!ports.fs.exists(path)) return;
+  const parsed: unknown = JSON.parse(ports.fs.readText(path));
+  ports.fs.writeText(path, `${JSON.stringify(parsed, null, 2)}\n`);
+}
+
+function measureFormat(ports: Ports, root: string): string[] {
+  const path = join(root, PRETTIER_IGNORE);
+  const ignoreText = ports.fs.exists(path) ? ports.fs.readText(path) : "";
+  const { before, after } = splitBlock(ignoreText);
+  const temp = join(root, PRETTIER_UNBASELINED);
+  ports.fs.writeText(temp, `${[...before, ...after].join("\n")}\n`);
+  try {
+    const run = runOrFail(ports, root, "npx", prettierListCommand(PRETTIER_UNBASELINED));
+    return run.stdout
+      .split(/\r?\n/)
+      .map((line) => line.trim().replaceAll("\\", "/").replace(/^\.\//, ""))
+      .filter((line) => line !== "");
+  } finally {
+    ports.fs.remove(temp);
+  }
+}
+
+function measureTypes(ports: Ports, root: string, run?: RunResult): TypeCounts {
+  const result = run ?? runOrFail(ports, root, "npx", TSC_MEASURE, [0, 1, 2]);
+  return parseTscOutput(result.stdout);
+}
+
+/** Entries of `baseline` that `now` no longer has, or has fewer of: file, code and surplus. */
+function surplus(baseline: TypeCounts, now: TypeCounts): [string, string, number][] {
+  const found: [string, string, number][] = [];
+  for (const [file, codes] of Object.entries(baseline)) {
+    for (const [code, count] of Object.entries(codes)) {
+      const extra = count - (now[file]?.[code] ?? 0);
+      if (extra > 0) found.push([file, code, extra]);
+    }
+  }
+  return found;
+}
+
+export interface UncoveredError {
+  readonly file: string;
+  readonly code: string;
+  /** How many more of this error the file has than the baseline records. */
+  readonly extra: number;
+}
+
+/** The errors in `now` that the baseline does not cover. */
+export function uncoveredErrors(baseline: TypeCounts, now: TypeCounts): UncoveredError[] {
+  const found: UncoveredError[] = [];
+  for (const [file, codes] of Object.entries(now)) {
+    for (const [code, count] of Object.entries(codes)) {
+      const extra = count - (baseline[file]?.[code] ?? 0);
+      if (extra > 0) found.push({ file, code, extra });
+    }
+  }
+  return found;
+}
+
+function lintStaleFromPruned(before: LintCounts, after: LintCounts): StaleEntry[] {
+  const stale: StaleEntry[] = [];
+  for (const [file, rules] of Object.entries(before)) {
+    for (const [rule, count] of Object.entries(rules)) {
+      if (count > (after[file]?.[rule] ?? 0)) stale.push({ kind: "lint", file, rule });
+    }
+  }
+  return stale;
+}
+
+/**
+ * Asks ESLint to prune a copy of the suppressions file; what the copy lost is stale. The copy is
+ * written to the project's suppressions file only when `apply` is set.
+ */
+function pruneLint(ports: Ports, root: string, apply: boolean): StaleEntry[] {
+  const original = join(root, SUPPRESSIONS_FILE);
+  if (!ports.fs.exists(original)) return [];
+  const copy = join(root, SUPPRESSIONS_PRUNED_FILE);
+  ports.fs.writeText(copy, ports.fs.readText(original));
+  try {
+    runOrFail(ports, root, "npx", [
+      ...[...NPX, "eslint", ".", "--prune-suppressions"],
+      ...["--suppressions-location", SUPPRESSIONS_PRUNED_FILE],
+    ]);
+    const before = readTypescriptLintBaseline(ports, root);
+    normalizeSuppressions(ports, copy);
+    const after = countsOf(readJsonObject(ports, root, SUPPRESSIONS_PRUNED_FILE), (item) =>
+      isRecord(item) ? item.count : undefined,
+    );
+    const stale = lintStaleFromPruned(before, after);
+    if (apply && stale.length > 0) ports.fs.writeText(original, ports.fs.readText(copy));
+    return stale;
+  } finally {
+    ports.fs.remove(copy);
+  }
+}
+
+function staleFormat(ports: Ports, root: string): StaleEntry[] {
+  const recorded = readTypescriptFormatBaseline(ports, root);
+  if (recorded.length === 0) return [];
+  const unformatted = new Set(measureFormat(ports, root));
+  return recorded
+    .filter((file) => !unformatted.has(file))
+    .map((file) => ({ kind: "format", file }));
+}
+
+function staleTypes(ports: Ports, root: string, now: TypeCounts): StaleEntry[] {
+  return surplus(readTypescriptTypeBaseline(ports, root), now).map(([file, code]) => ({
+    kind: "types" as const,
+    file,
+    rule: code,
+  }));
+}
+
+export interface TypescriptStaleReport {
+  readonly lint: readonly StaleEntry[];
+  readonly format: readonly StaleEntry[];
+  readonly types: readonly StaleEntry[];
+  /** Set when a tool could not be run; the stale entries are then unknown. */
+  readonly error?: string;
+}
+
+/**
+ * The entries of the lint, format and type baselines that no longer match a violation. `tsc` is
+ * not run again when the check already ran it: pass its result as `tscRun`.
+ */
+export function findStaleTypescript(
+  ports: Ports,
+  root: string,
+  tscRun?: RunResult,
+): TypescriptStaleReport {
+  try {
+    return {
+      lint: pruneLint(ports, root, false),
+      format: staleFormat(ports, root),
+      types: staleTypes(ports, root, measureTypes(ports, root, tscRun)),
+    };
+  } catch (error) {
+    if (error instanceof ToolFailure)
+      return { lint: [], format: [], types: [], error: error.message };
+    throw error;
+  }
+}
+
+export interface TypescriptShrinkReport {
+  readonly stale: readonly StaleEntry[];
+  readonly error?: string;
+}
+
+/** Removes the stale entries of all four baselines and returns what it removed. */
+export function shrinkTypescriptBaselines(
+  ports: Ports,
+  root: string,
+  kitVersion: string,
+  settings: TypescriptSettings,
+): TypescriptShrinkReport {
+  try {
+    const lint = pruneLint(ports, root, true);
+    const format = staleFormat(ports, root);
+    if (format.length > 0) {
+      const gone = new Set(format.map((entry) => entry.file));
+      const kept = readTypescriptFormatBaseline(ports, root).filter((file) => !gone.has(file));
+      writeFormatBaseline(ports, root, kept);
+    }
+    const now = measureTypes(ports, root);
+    const types = staleTypes(ports, root, now);
+    if (types.length > 0) {
+      const recorded = readTypescriptTypeBaseline(ports, root);
+      const next: TypeCounts = {};
+      for (const [file, codes] of Object.entries(recorded)) {
+        next[file] = Object.fromEntries(
+          Object.entries(codes)
+            .map(([code, count]) => [code, Math.min(count, now[file]?.[code] ?? 0)] as const)
+            .filter(([, count]) => count > 0),
+        );
+      }
+      writeTypeBaseline(ports, root, next);
+    }
+    const missing = checkTypescriptPlacement(ports.fs, root, settings.legacyModules).stale;
+    if (missing.length > 0) shrinkLegacyModules(ports, root, kitVersion, settings, missing);
+    const architecture = missing.map((file) => ({ kind: "architecture" as const, file }));
+    return { stale: [...lint, ...format, ...types, ...architecture] };
+  } catch (error) {
+    if (error instanceof ToolFailure) return { stale: [], error: error.message };
+    throw error;
+  }
+}
+
+function shrinkLegacyModules(
+  ports: Ports,
+  root: string,
+  kitVersion: string,
+  settings: TypescriptSettings,
+  missing: readonly string[],
+): void {
+  const gone = new Set(missing);
+  const next: TypescriptSettings = {
+    ...settings,
+    legacyModules: settings.legacyModules.filter((file) => !gone.has(file)),
+  };
+  ports.fs.writeText(join(root, "numenor.json"), serializeSettings(next));
+  const generated = generateTypescriptNumenorDir(kitVersion, ports.typescriptKit(), next);
+  const config = ".numenor/dependency-cruiser.cjs";
+  const text = generated[config];
+  if (text !== undefined) ports.fs.writeText(join(root, config), text);
+}
+
+export interface TypescriptBaselineCounts {
+  readonly lint: number;
+  readonly format: number;
+  readonly types: number;
+}
+
+function total(counts: Record<string, Record<string, number>>): number {
+  return Object.values(counts)
+    .flatMap((codes) => Object.values(codes))
+    .reduce((sum, count) => sum + count, 0);
+}
+
+/** Records today's violations in the three baselines (used by `init`). */
+export function recordTypescriptBaselines(ports: Ports, root: string): TypescriptBaselineCounts {
+  runOrFail(ports, root, "npx", ESLINT_SUPPRESS_ALL);
+  normalizeSuppressions(ports, join(root, SUPPRESSIONS_FILE));
+  const format = measureFormat(ports, root);
+  writeFormatBaseline(ports, root, format);
+  const types = measureTypes(ports, root);
+  writeTypeBaseline(ports, root, types);
+  return {
+    lint: total(readTypescriptLintBaseline(ports, root)),
+    format: format.length,
+    types: total(types),
+  };
+}
