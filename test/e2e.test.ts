@@ -1,5 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -106,6 +114,35 @@ describe.skipIf(!enabled)("end to end with real uv and tools (NUMENOR_E2E=1)", (
       // A bare `# type: ignore` silences nothing, so the error it was meant to hide is reported.
       expect(result.stdout).toMatch(/fresh\.py:3:\d+ - error: .*\n.*reportAssignmentType/);
       expect(result.stdout).toMatch(/reportIgnoreCommentWithoutRule/);
+    },
+    TEN_MINUTES,
+  );
+
+  it(
+    "passes after init on a project with a symlinked script, and reports its debt once",
+    () => {
+      const dir = throwawayProject();
+      write(dir, "tools/script.py", "import os\ndef run(x):\n    return x\n");
+      symlinkSync("tools/script.py", join(dir, "script.py"));
+      git(dir, "add", "-A");
+      git(dir, "commit", "-q", "-m", "symlinked script");
+
+      const init = numenor(
+        dir,
+        ...["init", "--python", "--pattern", "hexagonal", "--package", "myapp"],
+      );
+      expect(init.stderr).toBe("");
+      expect(init.exitCode).toBe(0);
+      git(dir, "add", "-A");
+      git(dir, "commit", "-q", "-m", "adopt");
+
+      const adopted = numenor(dir, "check");
+      expect(adopted.stderr).toBe("");
+      expect(adopted.exitCode).toBe(0);
+
+      const report = numenor(dir, "baseline", "--report").stdout;
+      expect(report).toMatch(/^tools\/script\.py \(\d+, also reached as script\.py\)$/m);
+      expect(report).not.toMatch(/^script\.py/m);
     },
     TEN_MINUTES,
   );
