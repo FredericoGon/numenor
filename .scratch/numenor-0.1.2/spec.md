@@ -1,4 +1,4 @@
-# Númenor 0.1.2: close the suppression gap and fix three adoption problems
+# Númenor 0.2.0: close the suppression gap and fix three adoption problems
 
 **Status:** planned
 
@@ -22,7 +22,7 @@ The first adoption in a real project, and the first debt tickets run there by ag
 3. **`init` runs the check at the end.** When a step fails, `init` still exits 0 (the adoption is written), but its summary names the failing steps and the usual causes: dependencies not declared in `pyproject.toml`, and a missing `[tool.pytest.ini_options] pythonpath`. There is no flag to skip it.
 4. **A symlinked file's debt is counted once.** `baseline --report` counts a file that is a symlink to another file in the repository once, under the target's path, and notes the link. The baselines keep both paths, because Ruff and basedpyright report the file under both and apply the baselines by path (recording only the target fails the check). A symlink to a file outside the repository is reported under its own path.
 
-0.1.2 is then released and the pilot project upgraded through `numenor upgrade` on an upgrade-only branch.
+0.2.0 is then released and the pilot project upgraded through `numenor upgrade` on an upgrade-only branch.
 
 ## User Stories
 
@@ -38,7 +38,7 @@ The first adoption in a real project, and the first debt tickets run there by ag
 - A moved suppression (removed from one line and added to another in the same file, with the same text) is not a loosening.
 - An upgrade-only branch changes no source, so it adds no suppressions.
 - ADR 0003 and `CONTEXT.md`'s **Loosening** gain the suppression rule; the Python kit page's line on suppressions says which form to use.
-- The kit-owned files change, so this is a kit version bump: 0.1.2.
+- The kit-owned files change and the Python preset adds rules, so by `docs/releasing.md` this is a minor version: 0.2.0. (It was planned as 0.1.2, which is why this folder keeps that name.)
 
 ## Testing Decisions
 
