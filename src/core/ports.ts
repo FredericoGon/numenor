@@ -6,6 +6,8 @@ export interface FileSystem {
   readText(path: string): string;
   /** Writes the file, creating missing parent folders. */
   writeText(path: string, text: string): void;
+  /** The path with every symlink followed, or `path` itself when it does not exist. */
+  realPath(path: string): string;
   /** Deletes the file; no error when it does not exist. */
   remove(path: string): void;
 }

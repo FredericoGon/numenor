@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { adoptionDocs, type WrittenFile } from "./adoption-docs.ts";
+import { readSettings, runCheckSteps, type StepResult } from "./check.ts";
 import { dependencyGroupLine, generateNumenorDir } from "./kit-files.ts";
 import { findLegacyModules } from "./module-placement.ts";
 import type { Ports } from "./ports.ts";
@@ -276,7 +277,27 @@ function planInit(ports: Ports, root: string, options: InitOptions, kitVersion: 
   return plan;
 }
 
-function summary(plan: Plan, counts: BaselineCounts, docs: readonly WrittenFile[]): string {
+function checkSection(results: readonly StepResult[]): string[] {
+  const failed = results.filter((result) => !result.ok);
+  if (failed.length === 0) {
+    return [`The check passed: all ${String(results.length)} steps of \`numenor check\` pass.`];
+  }
+  return [
+    "WARNING: the check fails right after adoption. Failing steps:",
+    ...failed.map((result) => `  ${result.name} (${result.detail})`),
+    "Usual causes:",
+    "  - dependencies not declared in pyproject.toml `dependencies`, so tests cannot import them",
+    "  - a missing [tool.pytest.ini_options] pythonpath, when tests import modules from folders that are not packages",
+    "Fix them before you open the adoption's pull request; run `npm run check` to see the details.",
+  ];
+}
+
+function summary(
+  plan: Plan,
+  counts: BaselineCounts,
+  docs: readonly WrittenFile[],
+  checkResults: readonly StepResult[],
+): string {
   const lines = [
     "Númenor adopted. Wrote or changed:",
     ...[...plan.files.keys(), ...docs.map((doc) => doc.path)].map((f) => `  ${f}`),
@@ -290,6 +311,7 @@ function summary(plan: Plan, counts: BaselineCounts, docs: readonly WrittenFile[
     `  types: ${String(counts.types)} entries in .basedpyright/baseline.json`,
     `  architecture: ${String(plan.legacyModules)} legacy modules in numenor.json`,
   );
+  lines.push("", ...checkSection(checkResults));
   if (plan.notes.length > 0) lines.push("", ...plan.notes);
   if (plan.leftAlone.length > 0) {
     lines.push("", "Found and left alone (remove or keep them knowingly):");
@@ -344,7 +366,10 @@ export function init(
     }
     const docs = adoptionDocs(ports, root, options.package, plan.legacyModules, counts);
     for (const doc of docs) ports.fs.writeText(join(root, doc.path), doc.text);
-    return { exitCode: 0, stdout: summary(plan, counts, docs), stderr: "" };
+    const settings = readSettings(ports, root);
+    if (typeof settings === "string") throw new Refusal(`the files were written, but ${settings}`);
+    const { results } = runCheckSteps(root, kitVersion, settings, ports);
+    return { exitCode: 0, stdout: summary(plan, counts, docs, results), stderr: "" };
   } catch (error) {
     if (error instanceof Refusal) {
       return { exitCode: 1, stdout: "", stderr: `numenor init: ${error.message}\n` };

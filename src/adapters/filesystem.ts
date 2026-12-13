@@ -3,6 +3,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -19,6 +20,13 @@ export const nodeFileSystem: FileSystem = {
   writeText(path, text) {
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, text);
+  },
+  realPath(path) {
+    try {
+      return realpathSync(path);
+    } catch {
+      return path;
+    }
   },
   remove: (path) => {
     rmSync(path, { force: true });

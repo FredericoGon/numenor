@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { kitVersionFromReadme } from "./kit-files.ts";
 import type { Git, Ports } from "./ports.ts";
 import type { Settings } from "./settings.ts";
+import { addedSuppressions } from "./suppressions.ts";
 import { isRecord, parseToml, type TomlTable } from "./toml-parse.ts";
 
 export type LooseningEvaluation =
@@ -506,10 +507,11 @@ export function computeBranchLoosenings(
     };
   }
 
-  const loosenings = diffSnapshots(
-    baseSnapshot,
-    currentSnapshot,
-    isUpgradeOnly(ports, root, mergeBase),
+  const loosenings = sortStrings(
+    new Set([
+      ...diffSnapshots(baseSnapshot, currentSnapshot, isUpgradeOnly(ports, root, mergeBase)),
+      ...addedSuppressions(ports, root, mergeBase),
+    ]),
   );
   if (loosenings.length === 0) {
     return { status: "compared", mergeBase, loosenings };

@@ -7,7 +7,7 @@ Only what the presets (Ruff, basedpyright, import-linter) do not check. Reasons:
 - Model data as frozen dataclasses (or enums) with named fields. Do not pass `dict` or tuples between modules.
 - Parse and validate external data once, at the adapter, into those types. The core trusts its types and does not re-check them.
 - Write ports as `typing.Protocol` classes owned by the core. Adapters match them structurally and never import the core's port to subclass it.
-- Prefer a narrow type over `Any`. Where a suppression is unavoidable, name the rule and give the reason on the same line.
+- Prefer a narrow type over `Any`. Where a suppression is unavoidable, name the rule and give the reason on the same line: `# noqa: E501` or `# pyright: ignore[reportAny]`, never a bare `# noqa` or `# type: ignore`. A new suppression is a loosening a human approves.
 
 ## Errors
 
