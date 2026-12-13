@@ -1,7 +1,9 @@
 import { dirname, join } from "node:path";
+import { readProjectSettings, runCheckSteps, type StepResult } from "./check.ts";
 import { indentOf, jsonObject, Refusal, type InitResult } from "./init-support.ts";
 import { initFolder, type ProjectLocation } from "./project-folder.ts";
-import type { FileSystem, Ports } from "./ports.ts";
+import { findTypescriptLegacyFiles } from "./module-placement.ts";
+import type { Ports } from "./ports.ts";
 import { serializeSettings, type TypescriptSettings } from "./settings.ts";
 import {
   extendDependencyCruiserConfig,
@@ -16,9 +18,6 @@ import { generateTypescriptNumenorDir } from "./typescript-kit-files.ts";
 
 const REQUIRED_FLAGS = "--typescript --pattern hexagonal";
 const LAYERS = ["core", "adapters", "entrypoints"];
-const SOURCE_FILE = /\.(ts|tsx|mts|cts)$/;
-const DECLARATION_FILE = /\.d\.(ts|mts|cts)$/;
-const SKIPPED_DIRS = new Set(["node_modules", "dist"]);
 const FLAT_ESLINT_EXTENSIONS = ["js", "mjs", "cjs", "ts", "mts", "cts"];
 const LEGACY_ESLINT_FILES = [
   ".eslintrc",
@@ -176,24 +175,6 @@ function checkEnvironment(ports: Ports, location: ProjectLocation): Record<strin
   return manifest;
 }
 
-/** Source files under `src/` that sit outside the three layers, sorted. */
-function findLegacyFiles(fs: FileSystem, root: string): string[] {
-  const found: string[] = [];
-  function walk(rel: string): void {
-    for (const entry of fs.readDirectory(join(root, rel))) {
-      const path = `${rel}/${entry}`;
-      if (fs.isDirectory(join(root, path))) {
-        const layer = rel === "src" && LAYERS.includes(entry);
-        if (!layer && !SKIPPED_DIRS.has(entry) && !entry.startsWith(".")) walk(path);
-      } else if (SOURCE_FILE.test(entry) && !DECLARATION_FILE.test(entry)) {
-        found.push(path);
-      }
-    }
-  }
-  walk("src");
-  return found.sort();
-}
-
 function planEslint(
   ports: Ports,
   root: string,
@@ -322,7 +303,7 @@ function planInit(
   kitVersion: string,
   manifest: Record<string, unknown>,
 ): Plan {
-  const legacyModules = findLegacyFiles(ports.fs, root);
+  const legacyModules = findTypescriptLegacyFiles(ports.fs, root);
   const plan: Plan = { files: new Map(), leftAlone: [], notes: [], legacyModules };
   planEslint(ports, root, plan, manifest);
   planTsconfig(ports, root, plan);
@@ -343,15 +324,33 @@ function planInit(
   return plan;
 }
 
-function summary(plan: Plan): string {
+function checkSection(results: readonly StepResult[]): string[] {
+  const failed = results.filter((result) => !result.ok);
+  if (failed.length === 0) {
+    return [`The check passed: all ${String(results.length)} steps of \`numenor check\` pass.`];
+  }
+  return [
+    "WARNING: the check fails right after adoption. Failing steps:",
+    ...failed.map((result) => `  ${result.name} (${result.detail})`),
+    "Usual causes:",
+    "  - existing lint, format or type violations: the baselines are not available yet for TypeScript",
+    "  - dependencies that `npm install` did not install, or a `test` script that fails",
+    "  - an ESLint config that does not parse the project's files with the kit's tsconfig",
+    "Fix them before you open the adoption's pull request; run `npm run check` to see the details.",
+  ];
+}
+
+function summary(plan: Plan, checkResults: readonly StepResult[]): string {
   const lines = [
     "Númenor adopted (TypeScript). Wrote or changed:",
     ...[...plan.files.keys()].map((file) => `  ${file}`),
     "  package-lock.json (npm install)",
     "",
     `Architecture: ${String(plan.legacyModules.length)} legacy modules in numenor.json.`,
-    "Not available yet for TypeScript: the lint, format and type baselines, `numenor check`,",
-    "the guidance and the standards page.",
+    "Not available yet for TypeScript: the lint, format and type baselines, the guidance and the",
+    "standards page.",
+    "",
+    ...checkSection(checkResults),
   ];
   if (plan.notes.length > 0) lines.push("", ...plan.notes);
   if (plan.leftAlone.length > 0) {
@@ -382,7 +381,10 @@ export function initTypescript(
         `the files were written, but \`npm install\` failed:\n${install.stderr.trim()}`,
       );
     }
-    return { exitCode: 0, stdout: summary(plan), stderr: "" };
+    const settings = readProjectSettings(ports, root);
+    if (typeof settings === "string") throw new Refusal(`the files were written, but ${settings}`);
+    const { results } = runCheckSteps(root, kitVersion, settings, ports);
+    return { exitCode: 0, stdout: summary(plan, results), stderr: "" };
   } catch (error) {
     if (error instanceof Refusal) {
       return { exitCode: 1, stdout: "", stderr: `numenor init: ${error.message}\n` };

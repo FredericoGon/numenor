@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { kitVersionFromReadme } from "./kit-files.ts";
 import type { Git, Ports } from "./ports.ts";
-import type { Settings } from "./settings.ts";
+import type { Settings, TypescriptSettings } from "./settings.ts";
 import { addedSuppressions } from "./suppressions.ts";
 import { isRecord, parseToml, type TomlTable } from "./toml-parse.ts";
 
@@ -441,7 +441,7 @@ function findApprovingAdr(
 export function computeBranchLoosenings(
   ports: Ports,
   root: string,
-  settings: Settings,
+  settings: Settings | TypescriptSettings,
 ): BranchComparison {
   const baseBranch = settings.baseBranch;
   const baseCommit = resolveBaseCommit(ports.git, root, baseBranch);
@@ -486,6 +486,11 @@ export function computeBranchLoosenings(
     };
   }
 
+  if (settings.language === "typescript") {
+    // What counts as a loosening in a TypeScript project is added with the guard's TypeScript rules.
+    return { status: "compared", mergeBase, loosenings: [] };
+  }
+
   const baseSnapshot = readSnapshot((relPath) => ports.git.showFile(root, mergeBase, relPath));
   if (typeof baseSnapshot === "string") {
     return {
@@ -527,7 +532,7 @@ export function computeBranchLoosenings(
 export function evaluateLooseningGuard(
   ports: Ports,
   root: string,
-  settings: Settings,
+  settings: Settings | TypescriptSettings,
 ): LooseningEvaluation {
   const branch = computeBranchLoosenings(ports, root, settings);
   if (branch.status === "skipped" || branch.status === "error") return branch;

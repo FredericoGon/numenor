@@ -1,10 +1,15 @@
 import { join } from "node:path";
 import { generateNumenorDir } from "./kit-files.ts";
+import { generateTypescriptNumenorDir } from "./typescript-kit-files.ts";
 import { evaluateLooseningGuard } from "./loosening.ts";
-import { checkModulePlacement, parseImportLinterOutput } from "./module-placement.ts";
+import {
+  checkModulePlacement,
+  checkTypescriptPlacement,
+  parseImportLinterOutput,
+} from "./module-placement.ts";
 import type { Ports, RunResult } from "./ports.ts";
 import { describeStale, findStale } from "./ratchet.ts";
-import type { Settings } from "./settings.ts";
+import type { Settings, TypescriptSettings } from "./settings.ts";
 import { isRecord } from "./toml-parse.ts";
 import { findProject } from "./project-folder.ts";
 
@@ -50,6 +55,17 @@ export const PYTHON_STEPS: readonly Step[] = [
   },
 ];
 
+const NPX = ["--no-install"];
+
+/** The tool steps of the check for a TypeScript project, in the order they run. */
+export const TYPESCRIPT_STEPS: readonly Step[] = [
+  { name: "prettier --check", tool: "npx", args: [...NPX, "prettier", "--check", "."] },
+  { name: "eslint", tool: "npx", args: [...NPX, "eslint", "."] },
+  { name: "tsc --noEmit", tool: "npx", args: [...NPX, "tsc", "--noEmit"] },
+  { name: "depcruise", tool: "npx", args: [...NPX, "depcruise", "src"] },
+  { name: "npm test", tool: "npm", args: ["test"] },
+];
+
 const BASELINE_STEPS = [
   { kind: "lint", name: "lint baseline has no stale entries" },
   { kind: "format", name: "format baseline has no stale entries" },
@@ -76,23 +92,24 @@ export function commandLine(item: Step): string {
   return [item.tool, ...item.args].join(" ");
 }
 
-export function readSettings(ports: Ports, root: string): Settings | string {
+/** The settings of a Python or TypeScript project, or the reason they cannot be used. */
+export function readProjectSettings(
+  ports: Ports,
+  root: string,
+): Settings | TypescriptSettings | string {
   const path = join(root, "numenor.json");
   if (!ports.fs.exists(path)) {
     return "numenor.json not found: this project has not adopted the kit (run `numenor init`)";
   }
   try {
     const parsed: unknown = JSON.parse(ports.fs.readText(path));
-    if (isRecord(parsed) && parsed.language === "typescript") {
-      return "this is a TypeScript project, and the check for TypeScript is not available yet";
-    }
-    if (
-      !isRecord(parsed) ||
-      typeof parsed.package !== "string" ||
-      typeof parsed.baseBranch !== "string" ||
-      parsed.baseBranch.trim() === "" ||
-      !Array.isArray(parsed.legacyModules)
-    ) {
+    const common =
+      isRecord(parsed) &&
+      typeof parsed.baseBranch === "string" &&
+      parsed.baseBranch.trim() !== "" &&
+      Array.isArray(parsed.legacyModules);
+    if (common && parsed.language === "typescript") return parsed as unknown as TypescriptSettings;
+    if (!common || typeof parsed.package !== "string") {
       return "numenor.json is missing `package`, `baseBranch` or `legacyModules`";
     }
     return parsed as unknown as Settings;
@@ -101,20 +118,41 @@ export function readSettings(ports: Ports, root: string): Settings | string {
   }
 }
 
+/** The settings of a Python project; the commands that only know Python refuse a TypeScript one. */
+export function readSettings(ports: Ports, root: string): Settings | string {
+  const settings = readProjectSettings(ports, root);
+  if (typeof settings !== "string" && settings.language === "typescript") {
+    return "this is a TypeScript project, and this command is not available for TypeScript yet";
+  }
+  return settings;
+}
+
 /** The files of `.numenor/` that differ from what the installed kit generates. */
 function differingFiles(
   ports: Ports,
   root: string,
   kitVersion: string,
-  settings: Settings,
+  settings: Settings | TypescriptSettings,
 ): string[] {
-  const expected = generateNumenorDir(kitVersion, ports.pythonKit(), settings);
+  const expected =
+    settings.language === "typescript"
+      ? generateTypescriptNumenorDir(kitVersion, ports.typescriptKit(), settings)
+      : generateNumenorDir(kitVersion, ports.pythonKit(), settings);
   return Object.entries(expected)
     .filter(([path, text]) => {
       const file = join(root, path);
       return !ports.fs.exists(file) || ports.fs.readText(file) !== text;
     })
     .map(([path]) => path);
+}
+
+function hasTestScript(ports: Ports, root: string): boolean {
+  try {
+    const manifest: unknown = JSON.parse(ports.fs.readText(join(root, "package.json")));
+    return isRecord(manifest) && isRecord(manifest.scripts) && "test" in manifest.scripts;
+  } catch {
+    return true;
+  }
 }
 
 export interface StepResult {
@@ -127,7 +165,7 @@ export interface StepResult {
 export function runCheckSteps(
   root: string,
   kitVersion: string,
-  settings: Settings,
+  settings: Settings | TypescriptSettings,
   ports: Ports,
 ): { readonly out: string[]; readonly results: StepResult[] } {
   const out: string[] = [];
@@ -148,9 +186,15 @@ export function runCheckSteps(
     detail: differing.join(", "),
   });
 
-  for (const item of PYTHON_STEPS) {
+  const steps = settings.language === "typescript" ? TYPESCRIPT_STEPS : PYTHON_STEPS;
+  for (const item of steps) {
     const command = commandLine(item);
     out.push(`$ ${command}`);
+    if (item.name === "npm test" && !hasTestScript(ports, root)) {
+      out.push("npm test: passed (package.json has no `test` script)", "");
+      results.push({ name: item.name, ok: true, detail: "no test script" });
+      continue;
+    }
     const run = ports.runner.run(item.tool, item.args, root);
     out.push(...[run.stdout, run.stderr].filter((text) => text !== ""));
     const ok = run.exitCode !== null && (item.passCodes ?? [0]).includes(run.exitCode);
@@ -162,10 +206,12 @@ export function runCheckSteps(
     results.push({ name: item.name, ok, detail });
   }
 
-  const baselines = findStale(ports, root);
+  // The TypeScript baselines and their stale-entry checks come with the baselines themselves.
+  const baselines =
+    settings.language === "typescript" ? { stale: [], error: undefined } : findStale(ports, root);
   const unknown = baselines.error !== undefined;
   if (unknown) out.push(`baselines could not be measured: ${baselines.error ?? ""}`, "");
-  for (const kind of BASELINE_STEPS) {
+  for (const kind of settings.language === "typescript" ? [] : BASELINE_STEPS) {
     const stale = baselines.stale.filter((entry) => entry.kind === kind.kind);
     if (stale.length > 0) {
       out.push(
@@ -182,10 +228,14 @@ export function runCheckSteps(
     });
   }
 
-  const placement = checkModulePlacement(ports.fs, root, settings);
+  const placement =
+    settings.language === "typescript"
+      ? checkTypescriptPlacement(ports.fs, root, settings.legacyModules)
+      : checkModulePlacement(ports.fs, root, settings);
+  const layersDir = settings.language === "typescript" ? "src" : settings.package;
   if (placement.unlisted.length > 0) {
     out.push(
-      `${MODULE_PLACEMENT_NAME}: FAILED. New modules outside ${settings.package}/{core,adapters,entrypoints}:`,
+      `${MODULE_PLACEMENT_NAME}: FAILED. New ${settings.language === "typescript" ? "files" : "modules"} outside ${layersDir}/{core,adapters,entrypoints}:`,
       ...placement.unlisted.map((mod) => `  ${mod}`),
       "Move new code into core, adapters or entrypoints.",
       "",
@@ -250,7 +300,7 @@ export function check(cwd: string, kitVersion: string, ports: Ports): CheckResul
   if (root === undefined) {
     return { exitCode: 1, stdout: "", stderr: "numenor check: not inside a git repository\n" };
   }
-  const settings = readSettings(ports, root);
+  const settings = readProjectSettings(ports, root);
   if (typeof settings === "string") {
     return { exitCode: 1, stdout: "", stderr: `numenor check: ${settings}\n` };
   }
