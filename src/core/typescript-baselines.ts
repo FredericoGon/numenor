@@ -158,7 +158,7 @@ function writeTypeBaseline(ports: Ports, root: string, counts: TypeCounts): void
   ports.fs.writeText(path, `${JSON.stringify({ files }, null, 2)}\n`);
 }
 
-/** ESLint writes its suppressions file without a trailing newline, which Prettier rejects. */
+/** Rewrites a suppressions file in a stable layout, so the pruned copy compares and reads cleanly. */
 function normalizeSuppressions(ports: Ports, path: string): void {
   if (!ports.fs.exists(path)) return;
   const parsed: unknown = JSON.parse(ports.fs.readText(path));
@@ -378,9 +378,21 @@ function total(counts: Record<string, Record<string, number>>): number {
 }
 
 /** Records today's violations in the three baselines (used by `init`). */
+/**
+ * ESLint writes its suppressions file in its own style whenever someone runs `--suppress-all`, so
+ * Prettier must not check it: `.prettierignore` lists it, above Númenor's baseline block.
+ */
+function ignoreSuppressionsFile(ports: Ports, root: string): void {
+  const path = join(root, PRETTIER_IGNORE);
+  const text = ports.fs.exists(path) ? ports.fs.readText(path) : "";
+  if (text.split("\n").some((line) => line.trim() === SUPPRESSIONS_FILE)) return;
+  const separator = text === "" || text.endsWith("\n") ? "" : "\n";
+  ports.fs.writeText(path, `${text}${separator}${SUPPRESSIONS_FILE}\n`);
+}
+
 export function recordTypescriptBaselines(ports: Ports, root: string): TypescriptBaselineCounts {
+  ignoreSuppressionsFile(ports, root);
   runOrFail(ports, root, "npx", ESLINT_SUPPRESS_ALL);
-  normalizeSuppressions(ports, join(root, SUPPRESSIONS_FILE));
   const format = measureFormat(ports, root);
   writeFormatBaseline(ports, root, format);
   const types = measureTypes(ports, root);
@@ -415,7 +427,6 @@ function grew(
 export function addNewTypescriptViolations(ports: Ports, root: string): string[] {
   const lintBefore = readTypescriptLintBaseline(ports, root);
   runOrFail(ports, root, "npx", ESLINT_SUPPRESS_ALL);
-  normalizeSuppressions(ports, join(root, SUPPRESSIONS_FILE));
   const added = grew(lintBefore, readTypescriptLintBaseline(ports, root), "lint baseline");
 
   const recorded = readTypescriptFormatBaseline(ports, root);

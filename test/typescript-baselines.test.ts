@@ -143,6 +143,7 @@ describe("TypeScript baselines (core, in-memory)", () => {
     expect(fs.readText(`${ROOT}/.prettierignore`)).toBe(
       [
         "dist/",
+        "eslint-suppressions.json",
         "# >>> numenor baseline (managed by numenor: `numenor baseline --shrink`)",
         "package.json",
         "src/core/ugly.ts",
@@ -153,7 +154,6 @@ describe("TypeScript baselines (core, in-memory)", () => {
     expect(JSON.parse(fs.readText(`${ROOT}/.numenor-baseline/types.json`))).toEqual({
       files: { "src/core/bad.ts": { TS2322: 3 } },
     });
-    expect(fs.readText(`${ROOT}/eslint-suppressions.json`).endsWith("}\n")).toBe(true);
     expect(calls.find((call) => call.includes("--list-different"))).toContain(
       "--ignore-path .numenor-prettierignore.tmp",
     );
