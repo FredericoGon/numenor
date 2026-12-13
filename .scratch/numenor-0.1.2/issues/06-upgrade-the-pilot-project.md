@@ -4,7 +4,7 @@
 
 **Blocked by:** 05
 
-**Status:** ready-for-human
+**Status:** done
 
-- [ ] The upgrade's pull request changes only kit-owned files, baselines and dependency files, and its check passes
-- [ ] The debt report lists the symlinked script once
+- [x] The upgrade's pull request changes only kit-owned files, baselines and dependency files, and its check passes
+- [x] The debt report lists the symlinked script once

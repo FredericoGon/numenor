@@ -4,7 +4,7 @@
 
 **Blocked by:** 01, 02, 03, 04
 
-**Status:** ready-for-human
+**Status:** done
 
-- [ ] 0.2.0 is on npm and tagged `v0.2.0`
-- [ ] A fresh install's `init` then `check` passes in a throwaway project
+- [x] 0.2.0 is on npm and tagged `v0.2.0`
+- [x] A fresh install's `init` then `check` passes in a throwaway project
