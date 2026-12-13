@@ -1,0 +1,17 @@
+# TypeScript baselines: ESLint's suppressions file, a Prettier ignore list and a Númenor type baseline
+
+The ratchet (ADR 0003) needs a baseline per check. For TypeScript:
+
+- **Lint**: ESLint's own suppressions file, `eslint-suppressions.json` (counts per file and rule), written with `eslint --suppress-all` at adoption. ESLint itself fails when an entry no longer occurs, and `--prune-suppressions` removes stale ones.
+- **Format**: the files Prettier would change at adoption, listed in the project's `.prettierignore` between Númenor's markers.
+- **Types**: `tsc` has no baseline, so Númenor keeps one, `.numenor-baseline/types.json`: the count of each error code per file. The check fails when a file has an error not covered by it, and when an entry is stale.
+- **Architecture**: legacy modules (files outside the layers) in `numenor.json`, as for Python.
+
+The kit's tsconfig turns on checking options only (`strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noImplicitReturns`, `noFallthroughCasesInSwitch`), never module or build options, which differ between projects; the errors they find in existing code go into the type baseline.
+
+A new suppression comment is a loosening, as for Python: `// eslint-disable…` must name its rule and give a reason, `@ts-ignore` and `@ts-nocheck` are banned, and `@ts-expect-error` needs a reason. Unused disable comments fail the check.
+
+## Considered options
+
+- **Stricter options for new files only** (two tsconfigs): rejected; files would have to be moved over one by one, and the debt report could not count what is left.
+- **No stricter options than the project already has**: rejected; the preset would not raise the standard.

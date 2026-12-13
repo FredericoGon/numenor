@@ -9,3 +9,5 @@ Númenor's own code is TypeScript 6.0, so it can lint itself with ESLint and typ
 - **TypeScript first, with Biome or oxlint instead of typescript-eslint**: not chosen for v1; revisit when the TypeScript half is piloted.
 - **Númenor on TypeScript 7 without ESLint**: rejected; the kit would not hold its own code to its standard.
 - **Wait for typescript-eslint**: rejected; Python projects need nothing from it.
+
+**Update:** the TypeScript preset requires TypeScript below 6.1 until typescript-eslint supports TypeScript 7, so the first TypeScript pilot moves to TypeScript 6.0. See ADR 0009.
