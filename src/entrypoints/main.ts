@@ -1,6 +1,6 @@
 import { nodeFileSystem } from "../adapters/filesystem.ts";
 import { nodeGit } from "../adapters/git.ts";
-import { readPythonKit } from "../adapters/kit.ts";
+import { readPythonKit, readTypescriptKit } from "../adapters/kit.ts";
 import { nodeProcessRunner } from "../adapters/process-runner.ts";
 import { runCli, type CliResult } from "../core/cli.ts";
 import type { Ports } from "../core/ports.ts";
@@ -18,6 +18,7 @@ export function main(args: readonly string[], options: MainOptions): CliResult {
     git: nodeGit,
     runner: nodeProcessRunner,
     pythonKit: readPythonKit,
+    typescriptKit: readTypescriptKit,
     ...options.ports,
   };
   return runCli(args, options.version, options.cwd, ports);

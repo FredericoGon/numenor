@@ -1,0 +1,392 @@
+import { dirname, join } from "node:path";
+import { indentOf, jsonObject, Refusal, type InitResult } from "./init-support.ts";
+import { initFolder, type ProjectLocation } from "./project-folder.ts";
+import type { FileSystem, Ports } from "./ports.ts";
+import { serializeSettings, type TypescriptSettings } from "./settings.ts";
+import {
+  extendDependencyCruiserConfig,
+  extendEslintConfig,
+  extendPrettierConfig,
+  extendTsconfig,
+  NEW_ESLINT_CONFIG,
+  NEW_PRETTIER_CONFIG,
+  NEW_TSCONFIG,
+} from "./typescript-configs.ts";
+import { generateTypescriptNumenorDir } from "./typescript-kit-files.ts";
+
+const REQUIRED_FLAGS = "--typescript --pattern hexagonal";
+const LAYERS = ["core", "adapters", "entrypoints"];
+const SOURCE_FILE = /\.(ts|tsx|mts|cts)$/;
+const DECLARATION_FILE = /\.d\.(ts|mts|cts)$/;
+const SKIPPED_DIRS = new Set(["node_modules", "dist"]);
+const FLAT_ESLINT_EXTENSIONS = ["js", "mjs", "cjs", "ts", "mts", "cts"];
+const LEGACY_ESLINT_FILES = [
+  ".eslintrc",
+  ".eslintrc.js",
+  ".eslintrc.cjs",
+  ".eslintrc.json",
+  ".eslintrc.yaml",
+  ".eslintrc.yml",
+];
+const PRETTIER_FILES = [
+  ".prettierrc",
+  ".prettierrc.json",
+  ".prettierrc.yaml",
+  ".prettierrc.yml",
+  ".prettierrc.json5",
+  ".prettierrc.js",
+  ".prettierrc.cjs",
+  ".prettierrc.mjs",
+  ".prettierrc.toml",
+  "prettier.config.js",
+  "prettier.config.mjs",
+  "prettier.config.cjs",
+  "prettier.config.ts",
+  "prettier.config.mts",
+  "prettier.config.cts",
+];
+const DEPCRUISE_FILES = [
+  ".dependency-cruiser.cjs",
+  ".dependency-cruiser.js",
+  ".dependency-cruiser.mjs",
+  ".dependency-cruiser.json",
+];
+const NUMENOR_PACKAGE = "@fredericogon/numenor";
+
+const TYPESCRIPT_LIMIT =
+  "typescript-eslint does not support TypeScript 7 yet (TypeScript 7.0 has no programmatic API, and typescript-eslint declares `typescript <6.1`), so the preset needs TypeScript below 6.1 (ADR 0009)";
+
+interface TypescriptOptions {
+  readonly baseBranch: string;
+}
+
+interface Plan {
+  readonly files: Map<string, string>;
+  readonly leftAlone: string[];
+  readonly notes: string[];
+  readonly legacyModules: readonly string[];
+}
+
+/** True when the arguments ask for the TypeScript preset. */
+export function wantsTypescript(args: readonly string[]): boolean {
+  return args.includes("--typescript");
+}
+
+function parseArgs(args: readonly string[]): TypescriptOptions {
+  const values = new Map<string, string>();
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i] ?? "";
+    if (arg === "--typescript") continue;
+    if (arg === "--python") {
+      throw new Refusal("--python and --typescript cannot be used together");
+    }
+    const [flag = "", inline] = arg.split(/=(.*)/s, 2);
+    if (flag !== "--pattern" && flag !== "--base-branch") {
+      throw new Refusal(`unknown argument: ${arg}\nrequired flags: ${REQUIRED_FLAGS}`);
+    }
+    const value = inline ?? args[++i];
+    if (value === undefined) throw new Refusal(`${flag} needs a value`);
+    values.set(flag, value);
+  }
+  const pattern = values.get("--pattern");
+  if (pattern === undefined) {
+    throw new Refusal(`missing --pattern\nrequired flags: ${REQUIRED_FLAGS}`);
+  }
+  if (pattern !== "hexagonal") {
+    throw new Refusal(`unsupported pattern "${pattern}": v1 has only "hexagonal"`);
+  }
+  return { baseBranch: values.get("--base-branch") ?? "main" };
+}
+
+/** The major and minor of the first version number in `text`, or undefined when it has none. */
+function majorMinor(text: string): { major: number; minor: number } | undefined {
+  const match = /(\d+)\.(\d+)/.exec(text);
+  if (match === null) return undefined;
+  return { major: Number(match[1]), minor: Number(match[2]) };
+}
+
+function installedTypescript(ports: Ports, location: ProjectLocation): string | undefined {
+  let folder = location.folder;
+  for (;;) {
+    const path = join(folder, "node_modules/typescript/package.json");
+    if (ports.fs.exists(path)) {
+      try {
+        const parsed: unknown = JSON.parse(ports.fs.readText(path));
+        if (typeof parsed === "object" && parsed !== null && "version" in parsed) {
+          if (typeof parsed.version === "string") return parsed.version;
+        }
+      } catch {
+        return undefined;
+      }
+    }
+    const parent = dirname(folder);
+    if (folder === location.repoRoot || parent === folder) return undefined;
+    folder = parent;
+  }
+}
+
+function dependencyOf(manifest: Record<string, unknown>, name: string): string | undefined {
+  for (const group of ["dependencies", "devDependencies"]) {
+    const deps = manifest[group];
+    if (typeof deps === "object" && deps !== null) {
+      const range = (deps as Record<string, unknown>)[name];
+      if (typeof range === "string") return range;
+    }
+  }
+  return undefined;
+}
+
+function checkTypescriptVersion(
+  ports: Ports,
+  location: ProjectLocation,
+  manifest: Record<string, unknown>,
+): void {
+  const declared = dependencyOf(manifest, "typescript");
+  if (declared === undefined) {
+    throw new Refusal("package.json does not list `typescript` in its dependencies");
+  }
+  const installed = installedTypescript(ports, location);
+  const version = majorMinor(installed ?? declared);
+  if (version === undefined) {
+    throw new Refusal(
+      `cannot tell the project's TypeScript version (package.json has "${declared}" and it is not installed); run \`npm install\` first`,
+    );
+  }
+  if (version.major > 6 || (version.major === 6 && version.minor >= 1)) {
+    throw new Refusal(`the project's TypeScript is ${installed ?? declared}; ${TYPESCRIPT_LIMIT}`);
+  }
+}
+
+function checkEnvironment(ports: Ports, location: ProjectLocation): Record<string, unknown> {
+  const root = location.folder;
+  if (ports.git.hasTrackedChanges(root)) {
+    throw new Refusal(
+      "the working tree has uncommitted changes to tracked files; commit or stash them first",
+    );
+  }
+  const manifestPath = join(root, "package.json");
+  if (!ports.fs.exists(manifestPath)) {
+    throw new Refusal("there is no package.json in this folder; run `init` in the project folder");
+  }
+  const manifest = jsonObject(ports.fs.readText(manifestPath), "package.json");
+  checkTypescriptVersion(ports, location, manifest);
+  if (ports.fs.exists(join(root, "numenor.json"))) {
+    throw new Refusal("numenor.json exists: this project has already adopted the kit");
+  }
+  return manifest;
+}
+
+/** Source files under `src/` that sit outside the three layers, sorted. */
+function findLegacyFiles(fs: FileSystem, root: string): string[] {
+  const found: string[] = [];
+  function walk(rel: string): void {
+    for (const entry of fs.readDirectory(join(root, rel))) {
+      const path = `${rel}/${entry}`;
+      if (fs.isDirectory(join(root, path))) {
+        const layer = rel === "src" && LAYERS.includes(entry);
+        if (!layer && !SKIPPED_DIRS.has(entry) && !entry.startsWith(".")) walk(path);
+      } else if (SOURCE_FILE.test(entry) && !DECLARATION_FILE.test(entry)) {
+        found.push(path);
+      }
+    }
+  }
+  walk("src");
+  return found.sort();
+}
+
+function planEslint(
+  ports: Ports,
+  root: string,
+  plan: Plan,
+  manifest: Record<string, unknown>,
+): void {
+  const existing = FLAT_ESLINT_EXTENSIONS.map((ext) => `eslint.config.${ext}`).find((file) =>
+    ports.fs.exists(join(root, file)),
+  );
+  if (existing === undefined) {
+    const legacy = LEGACY_ESLINT_FILES.find((file) => ports.fs.exists(join(root, file)));
+    const inManifest =
+      manifest.eslintConfig !== undefined ? 'the "eslintConfig" in package.json' : undefined;
+    const found = legacy ?? inManifest;
+    if (found !== undefined) {
+      throw new Refusal(
+        `${found} is an ESLint config in the legacy format, which the kit cannot extend; migrate it to a flat \`eslint.config.js\` first`,
+      );
+    }
+    plan.files.set("eslint.config.js", NEW_ESLINT_CONFIG);
+    return;
+  }
+  if (!/\.m?js$/.test(existing)) {
+    throw new Refusal(
+      `${existing} is a flat ESLint config that the kit cannot extend; only \`eslint.config.js\` and \`eslint.config.mjs\` can be extended`,
+    );
+  }
+  const text = ports.fs.readText(join(root, existing));
+  const next = extendEslintConfig(text, existing);
+  if (next !== text) plan.files.set(existing, next);
+}
+
+function planTsconfig(ports: Ports, root: string, plan: Plan): void {
+  const path = join(root, "tsconfig.json");
+  if (!ports.fs.exists(path)) {
+    plan.files.set("tsconfig.json", NEW_TSCONFIG);
+    plan.notes.push("created a minimal tsconfig.json that extends the kit's; add your own options");
+    return;
+  }
+  const text = ports.fs.readText(path);
+  const next = extendTsconfig(text, "tsconfig.json");
+  if (next !== text) plan.files.set("tsconfig.json", next);
+}
+
+function planPrettier(
+  ports: Ports,
+  root: string,
+  plan: Plan,
+  manifest: Record<string, unknown>,
+): void {
+  const existing = PRETTIER_FILES.find((file) => ports.fs.exists(join(root, file)));
+  if (existing === undefined && manifest.prettier === undefined) {
+    plan.files.set("prettier.config.js", NEW_PRETTIER_CONFIG);
+    return;
+  }
+  const label = existing ?? 'the "prettier" key in package.json';
+  if (existing !== undefined && /^prettier\.config\.m?js$/.test(existing)) {
+    const text = ports.fs.readText(join(root, existing));
+    const next = extendPrettierConfig(text);
+    if (next !== undefined) {
+      if (next !== text) plan.files.set(existing, next);
+      return;
+    }
+  }
+  plan.leftAlone.push(
+    `${label} (it cannot extend the kit's Prettier config; set printWidth 100 yourself, or move it to prettier.config.js)`,
+  );
+}
+
+function planDependencyCruiser(ports: Ports, root: string, plan: Plan): void {
+  const existing = DEPCRUISE_FILES.find((file) => ports.fs.exists(join(root, file)));
+  if (existing === undefined) {
+    const text = `module.exports = {\n  extends: "./.numenor/dependency-cruiser.cjs",\n};\n`;
+    plan.files.set(".dependency-cruiser.cjs", text);
+    return;
+  }
+  const text = ports.fs.readText(join(root, existing));
+  const next = extendDependencyCruiserConfig(text, existing);
+  if (next !== text) plan.files.set(existing, next);
+}
+
+function planPackageJson(
+  ports: Ports,
+  root: string,
+  plan: Plan,
+  manifest: Record<string, unknown>,
+): void {
+  const text = ports.fs.readText(join(root, "package.json"));
+  const kit = ports.typescriptKit();
+  const dev =
+    typeof manifest.devDependencies === "object" && manifest.devDependencies !== null
+      ? (manifest.devDependencies as Record<string, unknown>)
+      : {};
+  const devDependencies = Object.fromEntries(
+    Object.entries({ ...dev, ...kit.versions }).sort(([a], [b]) => a.localeCompare(b, "en")),
+  );
+  const scripts =
+    typeof manifest.scripts === "object" && manifest.scripts !== null
+      ? (manifest.scripts as Record<string, unknown>)
+      : {};
+  let nextScripts: Record<string, unknown> = scripts;
+  if (scripts.check === undefined) nextScripts = { ...scripts, check: "numenor check" };
+  else if (scripts.check !== "numenor check") {
+    plan.leftAlone.push('package.json "check" script (it is not "numenor check"; set it yourself)');
+  }
+  const next = { ...manifest, devDependencies, scripts: nextScripts };
+  const trailing = text.endsWith("\n") ? "\n" : "";
+  plan.files.set("package.json", `${JSON.stringify(next, null, indentOf(text))}${trailing}`);
+  if (dependencyOf(manifest, NUMENOR_PACKAGE) === undefined) {
+    plan.notes.push(
+      `install the kit with \`npm install -D --save-exact ${NUMENOR_PACKAGE}\` so that \`npm run check\` finds \`numenor\``,
+    );
+  }
+}
+
+function layerFiles(ports: Ports, root: string): [string, string][] {
+  return LAYERS.map((layer) => `src/${layer}`)
+    .filter((dir) => ports.fs.readDirectory(join(root, dir)).length === 0)
+    .map((dir) => [`${dir}/.gitkeep`, ""]);
+}
+
+function planInit(
+  ports: Ports,
+  root: string,
+  options: TypescriptOptions,
+  kitVersion: string,
+  manifest: Record<string, unknown>,
+): Plan {
+  const legacyModules = findLegacyFiles(ports.fs, root);
+  const plan: Plan = { files: new Map(), leftAlone: [], notes: [], legacyModules };
+  planEslint(ports, root, plan, manifest);
+  planTsconfig(ports, root, plan);
+  planPrettier(ports, root, plan, manifest);
+  planDependencyCruiser(ports, root, plan);
+  planPackageJson(ports, root, plan, manifest);
+  const settings: TypescriptSettings = {
+    version: 1,
+    language: "typescript",
+    pattern: "hexagonal",
+    baseBranch: options.baseBranch,
+    legacyModules,
+  };
+  const generated = generateTypescriptNumenorDir(kitVersion, ports.typescriptKit(), settings);
+  for (const [path, text] of Object.entries(generated)) plan.files.set(path, text);
+  plan.files.set("numenor.json", serializeSettings(settings));
+  for (const [path, text] of layerFiles(ports, root)) plan.files.set(path, text);
+  return plan;
+}
+
+function summary(plan: Plan): string {
+  const lines = [
+    "Númenor adopted (TypeScript). Wrote or changed:",
+    ...[...plan.files.keys()].map((file) => `  ${file}`),
+    "  package-lock.json (npm install)",
+    "",
+    `Architecture: ${String(plan.legacyModules.length)} legacy modules in numenor.json.`,
+    "Not available yet for TypeScript: the lint, format and type baselines, `numenor check`,",
+    "the guidance and the standards page.",
+  ];
+  if (plan.notes.length > 0) lines.push("", ...plan.notes);
+  if (plan.leftAlone.length > 0) {
+    lines.push("", "Found and left alone (remove or keep them knowingly):");
+    lines.push(...plan.leftAlone.map((item) => `  ${item}`));
+  }
+  lines.push("", "Next: review the changes and commit them.", "");
+  return lines.join("\n");
+}
+
+export function initTypescript(
+  args: readonly string[],
+  cwd: string,
+  kitVersion: string,
+  ports: Ports,
+): InitResult {
+  try {
+    const options = parseArgs(args);
+    const location = initFolder(ports, cwd);
+    if (location === undefined) throw new Refusal("not inside a git repository");
+    const root = location.folder;
+    const manifest = checkEnvironment(ports, location);
+    const plan = planInit(ports, root, options, kitVersion, manifest);
+    for (const [path, text] of plan.files) ports.fs.writeText(join(root, path), text);
+    const install = ports.runner.run("npm", ["install"], root);
+    if (install.exitCode !== 0) {
+      throw new Refusal(
+        `the files were written, but \`npm install\` failed:\n${install.stderr.trim()}`,
+      );
+    }
+    return { exitCode: 0, stdout: summary(plan), stderr: "" };
+  } catch (error) {
+    if (error instanceof Refusal) {
+      return { exitCode: 1, stdout: "", stderr: `numenor init: ${error.message}\n` };
+    }
+    throw error;
+  }
+}

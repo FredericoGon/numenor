@@ -54,9 +54,19 @@ export interface PythonKit {
   readonly standardsLinkBlock: string;
 }
 
+/** The kit's TypeScript presets, as shipped in `kit/typescript/`. */
+export interface TypescriptKit {
+  readonly eslintConfig: string;
+  readonly tsconfig: string;
+  readonly prettierConfig: string;
+  /** npm package name to exact version. */
+  readonly versions: Readonly<Record<string, string>>;
+}
+
 export interface Ports {
   readonly fs: FileSystem;
   readonly git: Git;
   readonly runner: ProcessRunner;
   readonly pythonKit: () => PythonKit;
+  readonly typescriptKit: () => TypescriptKit;
 }

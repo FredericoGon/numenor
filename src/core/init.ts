@@ -1,4 +1,6 @@
 import { join } from "node:path";
+import { initTypescript, wantsTypescript } from "./init-typescript.ts";
+import { indentOf, jsonObject, Refusal, type InitResult } from "./init-support.ts";
 import { initFolder } from "./project-folder.ts";
 import { adoptionDocs, type WrittenFile } from "./adoption-docs.ts";
 import { readSettings, runCheckSteps, type StepResult } from "./check.ts";
@@ -9,19 +11,12 @@ import { recordBaselines, ToolFailure, type BaselineCounts } from "./ratchet.ts"
 import { serializeSettings, type Settings } from "./settings.ts";
 import { appendTable, getKey, hasTable, hasTableOrChild, insertLine } from "./toml-text.ts";
 
-export interface InitResult {
-  readonly exitCode: 0 | 1;
-  readonly stdout: string;
-  readonly stderr: string;
-}
-
-const REQUIRED_FLAGS = "--python --pattern hexagonal --package <name>";
+const REQUIRED_FLAGS =
+  "--python --pattern hexagonal --package <name>, or --typescript --pattern hexagonal";
 const PACKAGE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const RUFF_EXTEND = '".numenor/ruff.toml"';
 const PYRIGHT_EXTENDS = '".numenor/basedpyright.toml"';
 const REQUIRES_PYTHON = '">=3.12"';
-
-class Refusal extends Error {}
 
 interface InitOptions {
   readonly package: string;
@@ -64,22 +59,6 @@ function parseArgs(args: readonly string[]): InitOptions {
     );
   }
   return { package: name, baseBranch: values.get("--base-branch") ?? "main" };
-}
-
-function indentOf(text: string): string {
-  return /^([ \t]+)"/m.exec(text)?.[1] ?? "  ";
-}
-
-function jsonObject(text: string, file: string): Record<string, unknown> {
-  try {
-    const parsed: unknown = JSON.parse(text);
-    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-  } catch {
-    // reported below with the file name
-  }
-  throw new Refusal(`${file} is not a plain JSON object, so it cannot be edited safely`);
 }
 
 function checkedExtend(current: string | undefined, wanted: string, where: string): boolean {
@@ -343,6 +322,7 @@ export function init(
   kitVersion: string,
   ports: Ports,
 ): InitResult {
+  if (wantsTypescript(args)) return initTypescript(args, cwd, kitVersion, ports);
   try {
     const options = parseArgs(args);
     const location = initFolder(ports, cwd);
