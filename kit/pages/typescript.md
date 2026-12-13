@@ -19,7 +19,7 @@ Only what the presets (ESLint with typescript-eslint, Prettier, `tsc`, dependenc
 
 - Pass collaborators in through the constructor or function arguments. A module-level singleton or global state is a hidden dependency.
 - Prefer composition over inheritance. Inherit only to implement an `interface` or an error hierarchy.
-- Export a small, deliberate public surface. Importers use a folder's `index.ts`, not its internal modules.
+- Export a small, deliberate public surface: only what other modules use.
 - A function takes plain values, not the whole config object or request when it uses one field.
 
 ## Tests
