@@ -1,0 +1,504 @@
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { debtReport } from "../src/core/debt-report.ts";
+import type { FileSystem, Ports, ProcessRunner, RunResult } from "../src/core/ports.ts";
+import type { TypescriptSettings } from "../src/core/settings.ts";
+import {
+  findStaleTypescript,
+  parseTscOutput,
+  recordTypescriptBaselines,
+  shrinkTypescriptBaselines,
+  uncoveredErrors,
+} from "../src/core/typescript-baselines.ts";
+import { main } from "../src/entrypoints/main.ts";
+
+/** Output of the real tools (eslint 10.17, prettier 3.10, tsc 6.0) on a throwaway project. */
+const TSC_OUTPUT = [
+  "src/core/bad.ts(1,14): error TS2322: Type 'string' is not assignable to type 'number'.",
+  "src/core/bad.ts(2,14): error TS2322: Type 'string' is not assignable to type 'number'.",
+  "src/core/bad.ts(3,14): error TS2322: Type 'number' is not assignable to type 'string'.",
+  "",
+].join("\n");
+const ESLINT_SUPPRESSIONS =
+  '{\n  "src/core/bad.ts": {\n    "@typescript-eslint/no-unused-vars": {\n      "count": 1\n    },\n    "no-var": {\n      "count": 1\n    }\n  }\n}';
+
+const ROOT = "/repo";
+type Counts = Record<string, Record<string, { count: number }>>;
+
+function memoryFs(files: Record<string, string>): FileSystem & { files: Map<string, string> } {
+  const map = new Map(Object.entries(files).map(([path, text]) => [`${ROOT}/${path}`, text]));
+  const isDir = (p: string) => [...map.keys()].some((key) => key.startsWith(`${p}/`));
+  return {
+    files: map,
+    exists: (p) => map.has(p) || isDir(p),
+    isDirectory: isDir,
+    readDirectory: (p) => [
+      ...new Set(
+        [...map.keys()]
+          .filter((key) => key.startsWith(`${p}/`))
+          .map((key) => key.slice(p.length + 1).split("/")[0] ?? ""),
+      ),
+    ],
+    readText(p) {
+      const text = map.get(p);
+      if (text === undefined) throw new Error(`no such file: ${p}`);
+      return text;
+    },
+    writeText: (p, text) => void map.set(p, text),
+    realPath: (p) => p,
+    remove: (p) => void map.delete(p),
+  };
+}
+
+/** The tools' answers by command, in the order of the calls; every call is recorded. */
+function scripted(
+  answers: Record<string, RunResult | ((fs: FileSystem) => RunResult)>,
+  fs: FileSystem,
+) {
+  const calls: string[] = [];
+  const runner: ProcessRunner = {
+    run(command, args) {
+      const line = `${command} ${args.join(" ")}`;
+      calls.push(line);
+      const key = Object.keys(answers).find((name) => line.includes(name));
+      const answer = key === undefined ? undefined : answers[key];
+      if (answer === undefined) return { exitCode: 0, stdout: "", stderr: "" };
+      return typeof answer === "function" ? answer(fs) : answer;
+    },
+  };
+  return { runner, calls };
+}
+
+const SETTINGS: TypescriptSettings = {
+  version: 1,
+  language: "typescript",
+  pattern: "hexagonal",
+  baseBranch: "main",
+  legacyModules: ["src/old.ts"],
+};
+
+function portsOf(fs: FileSystem, runner: ProcessRunner): Ports {
+  const unused = () => {
+    throw new Error("not used");
+  };
+  return {
+    fs,
+    runner,
+    git: {} as Ports["git"],
+    pythonKit: unused,
+    typescriptKit: () => ({
+      eslintConfig: "",
+      tsconfig: "",
+      prettierConfig: "",
+      pages: {},
+      guidanceSection: "",
+      standardsLinkBlock: "",
+      versions: {},
+    }),
+  };
+}
+
+describe("TypeScript baselines (core, in-memory)", () => {
+  it("counts tsc error codes per file", () => {
+    expect(parseTscOutput(TSC_OUTPUT)).toEqual({
+      "src/core/bad.ts": { TS2322: 3 },
+    });
+    expect(parseTscOutput("error TS5083: Cannot read file 'tsconfig.json'.\n")).toEqual({
+      "": { TS5083: 1 },
+    });
+  });
+
+  it("lists only the errors the baseline does not cover", () => {
+    const baseline = { "src/a.ts": { TS2322: 2 } };
+    expect(uncoveredErrors(baseline, { "src/a.ts": { TS2322: 2 } })).toEqual([]);
+    expect(uncoveredErrors(baseline, { "src/a.ts": { TS2322: 3, TS2345: 1 } })).toEqual([
+      { file: "src/a.ts", code: "TS2322", extra: 1 },
+      { file: "src/a.ts", code: "TS2345", extra: 1 },
+    ]);
+    expect(uncoveredErrors(baseline, { "src/b.ts": { TS2322: 1 } })).toEqual([
+      { file: "src/b.ts", code: "TS2322", extra: 1 },
+    ]);
+  });
+
+  it("records the three baselines from the tools' output", () => {
+    const fs = memoryFs({ ".prettierignore": "dist/\n" });
+    const { runner, calls } = scripted(
+      {
+        "--suppress-all": (f) => {
+          f.writeText(`${ROOT}/eslint-suppressions.json`, ESLINT_SUPPRESSIONS);
+          return { exitCode: 0, stdout: "", stderr: "" };
+        },
+        "--list-different": { exitCode: 1, stdout: "src/core/ugly.ts\npackage.json\n", stderr: "" },
+        "tsc --noEmit": { exitCode: 2, stdout: TSC_OUTPUT, stderr: "" },
+      },
+      fs,
+    );
+
+    const counts = recordTypescriptBaselines(portsOf(fs, runner), ROOT);
+
+    expect(counts).toEqual({ lint: 2, format: 2, types: 3 });
+    expect(fs.readText(`${ROOT}/.prettierignore`)).toBe(
+      [
+        "dist/",
+        "# >>> numenor baseline (managed by numenor: `numenor baseline --shrink`)",
+        "package.json",
+        "src/core/ugly.ts",
+        "# <<< numenor baseline",
+        "",
+      ].join("\n"),
+    );
+    expect(JSON.parse(fs.readText(`${ROOT}/.numenor-baseline/types.json`))).toEqual({
+      files: { "src/core/bad.ts": { TS2322: 3 } },
+    });
+    expect(fs.readText(`${ROOT}/eslint-suppressions.json`).endsWith("}\n")).toBe(true);
+    expect(calls.find((call) => call.includes("--list-different"))).toContain(
+      "--ignore-path .numenor-prettierignore.tmp",
+    );
+    expect(fs.exists(`${ROOT}/.numenor-prettierignore.tmp`)).toBe(false);
+  });
+
+  it("measures the format baseline without the marked block", () => {
+    const fs = memoryFs({
+      ".prettierignore":
+        "dist/\n# >>> numenor baseline (managed by numenor: `numenor baseline --shrink`)\nsrc/a.ts\n# <<< numenor baseline\n",
+    });
+    let seen = "";
+    const { runner } = scripted(
+      {
+        "--list-different": (f) => {
+          seen = f.readText(`${ROOT}/.numenor-prettierignore.tmp`);
+          return { exitCode: 0, stdout: "", stderr: "" };
+        },
+      },
+      fs,
+    );
+
+    const stale = findStaleTypescript(portsOf(fs, runner), ROOT);
+
+    expect(seen).toBe("dist/\n");
+    expect(stale.format).toEqual([{ kind: "format", file: "src/a.ts" }]);
+  });
+
+  it("finds stale entries in all three baselines and shrinks them", () => {
+    const fs = memoryFs({
+      ".prettierignore":
+        "# >>> numenor baseline (managed by numenor: `numenor baseline --shrink`)\nsrc/a.ts\nsrc/b.ts\n# <<< numenor baseline\n",
+      ".numenor-baseline/types.json": JSON.stringify({
+        files: { "src/a.ts": { TS2322: 3, TS2345: 1 } },
+      }),
+      "eslint-suppressions.json": ESLINT_SUPPRESSIONS,
+    });
+    const { runner } = scripted(
+      {
+        "--prune-suppressions": (f) => {
+          f.writeText(
+            `${ROOT}/eslint-suppressions.pruned.tmp.json`,
+            '{\n  "src/core/bad.ts": {\n    "no-var": {\n      "count": 1\n    }\n  }\n}',
+          );
+          return { exitCode: 0, stdout: "", stderr: "" };
+        },
+        "--list-different": { exitCode: 1, stdout: "src/b.ts\n", stderr: "" },
+        "tsc --noEmit": {
+          exitCode: 2,
+          stdout: "src/a.ts(1,1): error TS2322: x\nsrc/a.ts(2,1): error TS2322: x\n",
+          stderr: "",
+        },
+      },
+      fs,
+    );
+    const ports = portsOf(fs, runner);
+
+    const report = findStaleTypescript(ports, ROOT);
+    expect(report.lint).toEqual([
+      { kind: "lint", file: "src/core/bad.ts", rule: "@typescript-eslint/no-unused-vars" },
+    ]);
+    expect(report.format).toEqual([{ kind: "format", file: "src/a.ts" }]);
+    expect(report.types.map((entry) => entry.rule)).toEqual(["TS2322", "TS2345"]);
+    expect(fs.readText(`${ROOT}/eslint-suppressions.json`)).toBe(ESLINT_SUPPRESSIONS);
+
+    const shrunk = shrinkTypescriptBaselines(ports, ROOT, "0.0.0", SETTINGS);
+
+    expect(shrunk.stale).toHaveLength(5);
+    expect(shrunk.stale.at(-1)).toEqual({ kind: "architecture", file: "src/old.ts" });
+    expect(JSON.parse(fs.readText(`${ROOT}/.numenor-baseline/types.json`))).toEqual({
+      files: { "src/a.ts": { TS2322: 2 } },
+    });
+    expect(fs.readText(`${ROOT}/.prettierignore`)).toContain("src/b.ts");
+    expect(fs.readText(`${ROOT}/.prettierignore`)).not.toContain("src/a.ts");
+    expect(JSON.parse(fs.readText(`${ROOT}/eslint-suppressions.json`))).toEqual({
+      "src/core/bad.ts": { "no-var": { count: 1 } },
+    });
+    expect(
+      (JSON.parse(fs.readText(`${ROOT}/numenor.json`)) as TypescriptSettings).legacyModules,
+    ).toEqual([]);
+  });
+
+  it("reports a tool that cannot run instead of guessing", () => {
+    const fs = memoryFs({ "eslint-suppressions.json": ESLINT_SUPPRESSIONS });
+    const { runner } = scripted({ eslint: { exitCode: 2, stdout: "", stderr: "boom" } }, fs);
+
+    const report = findStaleTypescript(portsOf(fs, runner), ROOT);
+
+    expect(report.error).toContain("boom");
+  });
+
+  it("reports per-file debt and totals", () => {
+    const fs = memoryFs({
+      ".prettierignore":
+        "# >>> numenor baseline (managed by numenor: `numenor baseline --shrink`)\nsrc/a.ts\n# <<< numenor baseline\n",
+      ".numenor-baseline/types.json": JSON.stringify({ files: { "src/a.ts": { TS2322: 2 } } }),
+      "eslint-suppressions.json": ESLINT_SUPPRESSIONS,
+    });
+
+    const report = debtReport(portsOf(fs, scripted({}, fs).runner), ROOT, SETTINGS);
+
+    expect(report).toContain("src/a.ts (3)");
+    expect(report).toContain("  format: not yet formatted");
+    expect(report).toContain("  types: TS2322 (2)");
+    expect(report).toContain("src/core/bad.ts (2)");
+    expect(report).toContain("  lint: @typescript-eslint/no-unused-vars, no-var");
+    expect(report).toContain("src/old.ts (1)");
+    expect(report).toMatch(/lint: 2\n {2}types: 2\n {2}architecture: 1\n {2}overall: 6/);
+  });
+});
+
+const temps: string[] = [];
+afterEach(() => {
+  for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function sh(cwd: string, command: string, ...args: string[]): string {
+  const run = spawnSync(command, args, { cwd, encoding: "utf8" });
+  if (run.status !== 0) throw new Error(`${command} ${args.join(" ")}: ${run.stderr}`);
+  return run.stdout;
+}
+
+function write(dir: string, files: Record<string, string>): void {
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  }
+}
+
+/**
+ * Replays the tools' real output formats. A source file declares its violations in comments:
+ * `// @lint no-var`, `// @type TS2322` and `// @ugly`; the replay finds them the way the tools
+ * would find the real violations.
+ */
+function tools(): ProcessRunner {
+  const sources = (cwd: string): string[] =>
+    sh(cwd, "git", "ls-files", "-co", "--exclude-standard", "src")
+      .trim()
+      .split("\n")
+      .filter(Boolean);
+  const markers = (cwd: string, tag: string): [string, string][] =>
+    sources(cwd).flatMap((file) =>
+      [
+        ...readFileSync(join(cwd, file), "utf8").matchAll(new RegExp(`@${tag}(?: (\\S+))?`, "g")),
+      ].map((match): [string, string] => [file, match[1] ?? ""]),
+    );
+  const counts = (pairs: [string, string][]): Record<string, Record<string, { count: number }>> => {
+    const result: Record<string, Record<string, { count: number }>> = {};
+    for (const [file, rule] of pairs) {
+      const rules = (result[file] ??= {});
+      rules[rule] = { count: (rules[rule]?.count ?? 0) + 1 };
+    }
+    return result;
+  };
+  const read = (path: string): Record<string, Record<string, { count: number }>> =>
+    existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as Counts) : {};
+  const ok: RunResult = { exitCode: 0, stdout: "", stderr: "" };
+
+  return {
+    run(command, args, cwd) {
+      const line = args.join(" ");
+      if (command === "npm") return ok;
+      if (line.includes("eslint") && line.includes("--suppress-all")) {
+        const found = counts(markers(cwd, "lint"));
+        writeFileSync(join(cwd, "eslint-suppressions.json"), JSON.stringify(found, null, 2));
+        return ok;
+      }
+      if (line.includes("eslint") && line.includes("--prune-suppressions")) {
+        const location = join(cwd, args[args.indexOf("--suppressions-location") + 1] ?? "");
+        const found = counts(markers(cwd, "lint"));
+        const kept: Record<string, Record<string, { count: number }>> = {};
+        for (const [file, rules] of Object.entries(read(location))) {
+          for (const [rule, { count }] of Object.entries(rules)) {
+            const n = Math.min(count, found[file]?.[rule]?.count ?? 0);
+            if (n > 0) (kept[file] ??= {})[rule] = { count: n };
+          }
+        }
+        writeFileSync(location, JSON.stringify(kept, null, 2));
+        return ok;
+      }
+      if (line.includes("eslint")) {
+        const found = counts(markers(cwd, "lint"));
+        const recorded = read(join(cwd, "eslint-suppressions.json"));
+        const over = Object.entries(found).flatMap(([file, rules]) =>
+          Object.entries(rules)
+            .filter(([rule, { count }]) => count > (recorded[file]?.[rule]?.count ?? 0))
+            .map(([rule]) => `  1:1  error  Unexpected  ${rule}  (${file})`),
+        );
+        return over.length > 0 ? { exitCode: 1, stdout: `${over.join("\n")}\n`, stderr: "" } : ok;
+      }
+      if (line.includes("prettier")) {
+        const ignoreFile = line.includes("--list-different")
+          ? (args[args.lastIndexOf("--ignore-path") + 1] ?? "")
+          : ".prettierignore";
+        const ignored = existsSync(join(cwd, ignoreFile))
+          ? readFileSync(join(cwd, ignoreFile), "utf8").split("\n")
+          : [];
+        const ugly = markers(cwd, "ugly")
+          .map(([file]) => file)
+          .filter((f) => !ignored.includes(f));
+        if (ugly.length === 0) return ok;
+        const list = line.includes("--list-different");
+        return list
+          ? { exitCode: 1, stdout: `${ugly.join("\n")}\n`, stderr: "" }
+          : {
+              exitCode: 1,
+              stdout: "Checking formatting...\n",
+              stderr: ugly.map((f) => `[warn] ${f}\n`).join(""),
+            };
+      }
+      if (line.includes("tsc")) {
+        const found = markers(cwd, "type").map(
+          ([file, code]) =>
+            `${file}(1,14): error ${code}: Type 'string' is not assignable to type 'number'.\n`,
+        );
+        return found.length > 0 ? { exitCode: 2, stdout: found.join(""), stderr: "" } : ok;
+      }
+      return ok;
+    },
+  };
+}
+
+const MANIFEST = `${JSON.stringify({ name: "myapp", private: true, scripts: { test: "vitest run" }, devDependencies: { typescript: "^6.0.3" } }, null, 2)}\n`;
+
+/** A project with a lint, a format and a type violation, and a file outside the layers. */
+function violating(): string {
+  const dir = mkdtempSync(join(tmpdir(), "numenor-ts-baseline-"));
+  temps.push(dir);
+  sh(dir, "git", "init", "-q", "-b", "main");
+  sh(dir, "git", "config", "user.email", "t@example.com");
+  sh(dir, "git", "config", "user.name", "t");
+  write(dir, {
+    ".gitignore": "node_modules/\n",
+    "package.json": MANIFEST,
+    "node_modules/typescript/package.json": JSON.stringify({ version: "6.0.3" }),
+    "src/index.ts": "export const answer = 42;\n// @lint no-var\n",
+    "src/core/ugly.ts": "export   const a = 1;\n// @ugly\n",
+    "src/core/bad.ts": 'export const b: number = "x";\n// @type TS2322\n// @type TS2322\n',
+  });
+  sh(dir, "git", "add", "-A");
+  sh(dir, "git", "commit", "-q", "-m", "start");
+  return dir;
+}
+
+function run(dir: string, ...args: string[]) {
+  return main(args, { version: "0.0.0", cwd: dir, ports: { runner: tools() } });
+}
+
+function commit(dir: string, message: string): void {
+  sh(dir, "git", "add", "-A");
+  sh(dir, "git", "commit", "-q", "-m", message);
+}
+
+function sourceFiles(dir: string): Record<string, string> {
+  return Object.fromEntries(
+    ["src/index.ts", "src/core/ugly.ts", "src/core/bad.ts"].map((file) => [
+      file,
+      readFileSync(join(dir, file), "utf8"),
+    ]),
+  );
+}
+
+describe("TypeScript baselines (commands end to end)", () => {
+  function adopt(): string {
+    const dir = violating();
+    const before = sourceFiles(dir);
+    const init = run(dir, "init", "--typescript", "--pattern", "hexagonal");
+    expect(init.exitCode).toBe(0);
+    expect(init.stdout).toContain(
+      "Baselines: 1 lint violations, 1 unformatted files, 2 type errors.",
+    );
+    expect(init.stdout).toContain("The check passed");
+    expect(sourceFiles(dir)).toEqual(before);
+    commit(dir, "adopt");
+    return dir;
+  }
+
+  it("init records the baselines and the check passes without changing a source file", () => {
+    const dir = adopt();
+
+    expect(run(dir, "check").exitCode).toBe(0);
+    expect(readFileSync(join(dir, ".prettierignore"), "utf8")).toContain("src/core/ugly.ts");
+    expect(JSON.parse(readFileSync(join(dir, ".numenor-baseline/types.json"), "utf8"))).toEqual({
+      files: { "src/core/bad.ts": { TS2322: 2 } },
+    });
+    expect(
+      (JSON.parse(readFileSync(join(dir, "numenor.json"), "utf8")) as TypescriptSettings)
+        .legacyModules,
+    ).toEqual(["src/index.ts"]);
+  });
+
+  it("fails with stale entries once a baselined violation is fixed, and shrink fixes the check", () => {
+    const dir = adopt();
+    write(dir, {
+      "src/index.ts": "export const answer = 42;\n",
+      "src/core/ugly.ts": "export const a = 1;\n",
+      "src/core/bad.ts": 'export const b: number = "x";\n// @type TS2322\n',
+    });
+
+    const failed = run(dir, "check");
+
+    expect(failed.exitCode).toBe(1);
+    expect(failed.stdout).toContain("lint baseline has no stale entries: FAILED");
+    expect(failed.stdout).toContain("lint baseline: src/index.ts no-var");
+    expect(failed.stdout).toContain("format baseline: src/core/ugly.ts (already formatted)");
+    expect(failed.stdout).toContain("type baseline: src/core/bad.ts TS2322");
+    expect(failed.stdout).toContain("numenor baseline --shrink");
+
+    const shrink = run(dir, "baseline", "--shrink");
+    expect(shrink.exitCode).toBe(0);
+    expect(shrink.stdout).toContain("Removed 3 stale baseline entries");
+
+    const after = run(dir, "check");
+    expect(after.stdout).toContain("All 11 steps passed.");
+    expect(readFileSync(join(dir, ".prettierignore"), "utf8")).not.toContain("ugly");
+  });
+
+  it("fails a new violation in a baselined file", () => {
+    const dir = adopt();
+    write(dir, {
+      "src/core/bad.ts":
+        'export const b: number = "x";\n// @type TS2322\n// @type TS2322\n// @type TS2322\n',
+      "src/core/ugly.ts": "export   const a = 1;\n// @ugly\n// @lint no-var\n",
+    });
+
+    const result = run(dir, "check");
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toContain("src/core/bad.ts TS2322 (1 more than the baseline records)");
+    expect(result.stdout).toMatch(/FAILED {2}tsc --noEmit/);
+    expect(result.stdout).toMatch(/FAILED {2}eslint/);
+    expect(result.stdout).not.toMatch(/FAILED {2}prettier/);
+  });
+
+  it("reports the TypeScript debt per file with totals", () => {
+    const dir = adopt();
+
+    const report = run(dir, "baseline", "--report");
+
+    expect(report.exitCode).toBe(0);
+    expect(report.stdout).toContain("src/core/bad.ts (2)");
+    expect(report.stdout).toContain("  types: TS2322 (2)");
+    expect(report.stdout).toContain("src/core/ugly.ts (1)");
+    expect(report.stdout).toContain("src/index.ts (2)");
+    expect(report.stdout).toContain("  lint: no-var");
+    expect(report.stdout).toContain("overall: 5");
+  });
+});

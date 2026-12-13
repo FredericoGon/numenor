@@ -47,6 +47,10 @@ function replay(failing: readonly Step[], calls: string[] = []): ProcessRunner {
       calls.push(`${command} ${args.join(" ")}`);
       const step = stepOf(command, args);
       if (step === undefined) return { exitCode: 0, stdout: "", stderr: "" };
+      if (args.includes("--list-different")) {
+        const listing = failing.includes(step) ? "src/core/ugly.ts\n" : "";
+        return { exitCode: listing === "" ? 0 : 1, stdout: listing, stderr: "" };
+      }
       const found = TOOLS[step]?.[failing.includes(step) ? "fail" : "pass"];
       if (found === undefined) throw new Error(`no recorded output for ${step}`);
       return {
@@ -102,13 +106,13 @@ describe("numenor check on a TypeScript project", () => {
     expect(result.exitCode).toBe(0);
     expect(calls).toEqual([
       "npx --no-install prettier --check .",
-      "npx --no-install eslint .",
-      "npx --no-install tsc --noEmit",
+      "npx --no-install eslint . --pass-on-unpruned-suppressions",
+      "npx --no-install tsc --noEmit --pretty false",
       "npx --no-install depcruise src",
       "npm test",
     ]);
-    expect(result.stdout).toContain("$ npx --no-install tsc --noEmit");
-    expect(result.stdout).toContain("All 8 steps passed.");
+    expect(result.stdout).toContain("$ npx --no-install tsc --noEmit --pretty false");
+    expect(result.stdout).toContain("All 11 steps passed.");
     expect(result.stdout).toMatch(/passed {2}module placement/);
     expect(result.stdout).not.toMatch(/ruff|basedpyright|lint-imports|pytest|uv /);
   });
@@ -126,7 +130,7 @@ describe("numenor check on a TypeScript project", () => {
 
     expect(result.exitCode).toBe(1);
     expect(result.stdout).toContain(`${name}: FAILED`);
-    expect(result.stdout).toContain("1 of 8 steps failed.");
+    expect(result.stdout).toContain("1 of 11 steps failed.");
     expect(result.stdout).toMatch(new RegExp(`FAILED {2}${name}`));
   });
 
@@ -139,7 +143,7 @@ describe("numenor check on a TypeScript project", () => {
     expect(result.exitCode).toBe(1);
     expect(result.stdout).toContain("New files outside src/{core,adapters,entrypoints}:");
     expect(result.stdout).toContain("  src/new.ts");
-    expect(result.stdout).toContain("1 of 8 steps failed.");
+    expect(result.stdout).toContain("1 of 11 steps failed.");
   });
 
   it("fails module placement for a legacy file that no longer exists", () => {
@@ -198,7 +202,7 @@ describe("numenor check on a TypeScript project", () => {
 
   it("init runs the check at the end: a pass is reported, a failure warns", () => {
     const { init } = adopted();
-    expect(init.stdout).toContain("The check passed: all 8 steps");
+    expect(init.stdout).toContain("The check passed: all 11 steps");
 
     const dir = mkdtempSync(join(tmpdir(), "numenor-check-ts-"));
     temps.push(dir);

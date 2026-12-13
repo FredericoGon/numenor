@@ -15,6 +15,11 @@ import {
   NEW_PRETTIER_CONFIG,
   NEW_TSCONFIG,
 } from "./typescript-configs.ts";
+import {
+  recordTypescriptBaselines,
+  ToolFailure,
+  type TypescriptBaselineCounts,
+} from "./typescript-baselines.ts";
 import { generateTypescriptNumenorDir } from "./typescript-kit-files.ts";
 
 const REQUIRED_FLAGS = "--typescript --pattern hexagonal";
@@ -334,16 +339,29 @@ function checkSection(results: readonly StepResult[]): string[] {
     "WARNING: the check fails right after adoption. Failing steps:",
     ...failed.map((result) => `  ${result.name} (${result.detail})`),
     "Usual causes:",
-    "  - existing lint, format or type violations: the baselines are not available yet for TypeScript",
     "  - dependencies that `npm install` did not install, or a `test` script that fails",
     "  - an ESLint config that does not parse the project's files with the kit's tsconfig",
     "Fix them before you open the adoption's pull request; run `npm run check` to see the details.",
   ];
 }
 
+function recordBaselinesOrRefuse(ports: Ports, root: string): TypescriptBaselineCounts {
+  try {
+    return recordTypescriptBaselines(ports, root);
+  } catch (error) {
+    if (error instanceof ToolFailure) {
+      throw new Refusal(
+        `the files were written, but the baselines could not be recorded: ${error.message}`,
+      );
+    }
+    throw error;
+  }
+}
+
 function summary(
   plan: Plan,
   docs: readonly WrittenFile[],
+  counts: TypescriptBaselineCounts,
   checkResults: readonly StepResult[],
 ): string {
   const lines = [
@@ -352,7 +370,7 @@ function summary(
     "  package-lock.json (npm install)",
     "",
     `Architecture: ${String(plan.legacyModules.length)} legacy modules in numenor.json.`,
-    "Not available yet for TypeScript: the lint, format and type baselines.",
+    `Baselines: ${String(counts.lint)} lint violations, ${String(counts.format)} unformatted files, ${String(counts.types)} type errors.`,
     "",
     ...checkSection(checkResults),
   ];
@@ -387,10 +405,11 @@ export function initTypescript(
         `the files were written, but \`npm install\` failed:\n${install.stderr.trim()}`,
       );
     }
+    const counts = recordBaselinesOrRefuse(ports, root);
     const settings = readProjectSettings(ports, root);
     if (typeof settings === "string") throw new Refusal(`the files were written, but ${settings}`);
     const { results } = runCheckSteps(root, kitVersion, settings, ports);
-    return { exitCode: 0, stdout: summary(plan, docs, results), stderr: "" };
+    return { exitCode: 0, stdout: summary(plan, docs, counts, results), stderr: "" };
   } catch (error) {
     if (error instanceof Refusal) {
       return { exitCode: 1, stdout: "", stderr: `numenor init: ${error.message}\n` };
