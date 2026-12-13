@@ -80,6 +80,7 @@ function memoryFs(root: string, files: Record<string, string>): FileSystem {
     writeText: (p, text) => {
       map.set(normalize(p), text);
     },
+    realPath: (p) => p,
     remove: (p) => {
       map.delete(normalize(p));
     },
