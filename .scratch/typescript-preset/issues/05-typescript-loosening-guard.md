@@ -4,9 +4,16 @@
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] On a feature branch, each kind of loosening fails the check with what loosened; `approve-loosening` makes it pass
-- [ ] Moving or removing a suppression is not a loosening
-- [ ] A rule override that only tightens is not a loosening
-- [ ] Core logic tested with in-memory fakes; commands end to end against throwaway repositories
+- [x] On a feature branch, each kind of loosening fails the check with what loosened; `approve-loosening` makes it pass
+- [x] Moving or removing a suppression is not a loosening
+- [x] A rule override that only tightens is not a loosening
+- [x] Core logic tested with in-memory fakes; commands end to end against throwaway repositories
+
+## Comments
+
+- Kit-owned file changes are compared with the base branch, except `.numenor/dependency-cruiser.cjs`, which is generated from `numenor.json` (whose growth is checked separately and which shrinks legitimately).
+- ESLint config and `tsconfig.json` are read textually: `rules` blocks and `ignores` arrays of `eslint.config.js` (a rule new in the project counts as lowered if set below `error`), and the checking options and `exclude` of `tsconfig.json` (JSONC).
+- An upgrade-only branch (kit version changed, only kit/manifest/baseline files touched) is exempt from kit-file, dependency and baseline-growth findings.
+- `approve-loosening` now accepts TypeScript projects.

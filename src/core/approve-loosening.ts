@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { readSettings } from "./check.ts";
+import { readProjectSettings } from "./check.ts";
 import type { CliResult } from "./cli.ts";
 import { computeBranchLoosenings, looseningFingerprint } from "./loosening.ts";
 import type { Ports } from "./ports.ts";
@@ -80,7 +80,7 @@ export function approveLoosening(args: readonly string[], cwd: string, ports: Po
   const root = findProject(ports, cwd)?.folder;
   if (root === undefined) return fail("not inside a git repository");
 
-  const settings = readSettings(ports, root);
+  const settings = readProjectSettings(ports, root);
   if (typeof settings === "string") return fail(settings);
 
   const branch = computeBranchLoosenings(ports, root, settings);

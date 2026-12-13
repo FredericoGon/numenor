@@ -4,6 +4,10 @@ import { kitVersionFromReadme } from "./kit-files.ts";
 import type { Git, Ports } from "./ports.ts";
 import type { Settings, TypescriptSettings } from "./settings.ts";
 import { addedSuppressions } from "./suppressions.ts";
+import {
+  typescriptLoosenings as findTypescriptLoosenings,
+  type ReadFile,
+} from "./typescript-loosening.ts";
 import { isRecord, parseToml, type TomlTable } from "./toml-parse.ts";
 
 export type LooseningEvaluation =
@@ -58,8 +62,6 @@ interface ProjectSnapshot {
   readonly basedpyright: BasedpyrightSnapshot;
   readonly typeBaseline: ReadonlyMap<string, ReadonlyMap<string, number>>;
 }
-
-type ReadFile = (relPath: string) => string | undefined;
 
 export function sortStrings(items: Iterable<string>): string[] {
   return [...items].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
@@ -392,6 +394,9 @@ const UPGRADE_FILES = new Set([
   "package-lock.json",
   "pyproject.toml",
   "uv.lock",
+  "eslint-suppressions.json",
+  ".numenor-baseline/types.json",
+  ".prettierignore",
 ]);
 
 /**
@@ -487,8 +492,25 @@ export function computeBranchLoosenings(
   }
 
   if (settings.language === "typescript") {
-    // What counts as a loosening in a TypeScript project is added with the guard's TypeScript rules.
-    return { status: "compared", mergeBase, loosenings: [] };
+    const readBase: ReadFile = (relPath) => ports.git.showFile(root, mergeBase, relPath);
+    const readCurrent: ReadFile = (relPath) => {
+      const abs = join(root, relPath);
+      return ports.fs.exists(abs) && !ports.fs.isDirectory(abs)
+        ? ports.fs.readText(abs)
+        : undefined;
+    };
+    const typescriptLoosenings = sortStrings(
+      new Set([
+        ...findTypescriptLoosenings(
+          readBase,
+          readCurrent,
+          ports.git.changedFiles(root, mergeBase),
+          isUpgradeOnly(ports, root, mergeBase),
+        ),
+        ...addedSuppressions(ports, root, mergeBase, "typescript"),
+      ]),
+    );
+    return withApproval(ports, root, mergeBase, typescriptLoosenings);
   }
 
   const baseSnapshot = readSnapshot((relPath) => ports.git.showFile(root, mergeBase, relPath));
@@ -518,6 +540,15 @@ export function computeBranchLoosenings(
       ...addedSuppressions(ports, root, mergeBase),
     ]),
   );
+  return withApproval(ports, root, mergeBase, loosenings);
+}
+
+function withApproval(
+  ports: Ports,
+  root: string,
+  mergeBase: string,
+  loosenings: readonly string[],
+): BranchComparison {
   if (loosenings.length === 0) {
     return { status: "compared", mergeBase, loosenings };
   }
