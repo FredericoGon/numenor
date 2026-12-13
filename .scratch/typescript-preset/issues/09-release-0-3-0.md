@@ -4,7 +4,7 @@
 
 **Blocked by:** 01, 02, 03, 04, 05, 06, 07, 08
 
-**Status:** ready-for-human
+**Status:** done
 
-- [ ] 0.3.0 is on npm and tagged `v0.3.0`
-- [ ] Fresh installs pass `init` then `check` for both languages
+- [x] 0.3.0 is on npm and tagged `v0.3.0`
+- [x] Fresh installs pass `init` then `check` for both languages
