@@ -113,18 +113,21 @@ function differingFiles(
     .map(([path]) => path);
 }
 
-export function check(cwd: string, kitVersion: string, ports: Ports): CheckResult {
-  const root = ports.git.topLevel(cwd);
-  if (root === undefined) {
-    return { exitCode: 1, stdout: "", stderr: "numenor check: not inside a git repository\n" };
-  }
-  const settings = readSettings(ports, root);
-  if (typeof settings === "string") {
-    return { exitCode: 1, stdout: "", stderr: `numenor check: ${settings}\n` };
-  }
+export interface StepResult {
+  readonly name: string;
+  readonly ok: boolean;
+  readonly detail: string;
+}
 
+/** Runs every step of the check in the project at `root`. */
+export function runCheckSteps(
+  root: string,
+  kitVersion: string,
+  settings: Settings,
+  ports: Ports,
+): { readonly out: string[]; readonly results: StepResult[] } {
   const out: string[] = [];
-  const results: { name: string; ok: boolean; detail: string }[] = [];
+  const results: StepResult[] = [];
 
   const differing = differingFiles(ports, root, kitVersion, settings);
   if (differing.length > 0) {
@@ -235,6 +238,19 @@ export function check(cwd: string, kitVersion: string, ports: Ports): CheckResul
     results.push({ name: LOOSENING_GUARD_NAME, ok: true, detail: "" });
   }
 
+  return { out, results };
+}
+
+export function check(cwd: string, kitVersion: string, ports: Ports): CheckResult {
+  const root = ports.git.topLevel(cwd);
+  if (root === undefined) {
+    return { exitCode: 1, stdout: "", stderr: "numenor check: not inside a git repository\n" };
+  }
+  const settings = readSettings(ports, root);
+  if (typeof settings === "string") {
+    return { exitCode: 1, stdout: "", stderr: `numenor check: ${settings}\n` };
+  }
+  const { out, results } = runCheckSteps(root, kitVersion, settings, ports);
   const failed = results.filter((result) => !result.ok);
   out.push("Summary:");
   for (const result of results) {
