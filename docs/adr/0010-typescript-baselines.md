@@ -2,7 +2,7 @@
 
 The ratchet (ADR 0003) needs a baseline per check. For TypeScript:
 
-- **Lint**: ESLint's own suppressions file, `eslint-suppressions.json` (counts per file and rule), written with `eslint --suppress-all` at adoption. ESLint itself fails when an entry no longer occurs, and `--prune-suppressions` removes stale ones.
+- **Lint**: ESLint's own suppressions file, `eslint-suppressions.json` (counts per file and rule), written with `eslint --suppress-all` at adoption and listed in `.prettierignore`, since ESLint writes it in its own style. ESLint itself fails when an entry no longer occurs, and `--prune-suppressions` removes stale ones.
 - **Format**: the files Prettier would change at adoption, listed in the project's `.prettierignore` between Númenor's markers.
 - **Types**: `tsc` has no baseline, so Númenor keeps one, `.numenor-baseline/types.json`: the count of each error code per file. The check fails when a file has an error not covered by it, and when an entry is stale.
 - **Architecture**: legacy modules (files outside the layers) in `numenor.json`, as for Python.

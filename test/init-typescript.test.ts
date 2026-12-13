@@ -123,6 +123,7 @@ describe("numenor init --typescript on a clean project", () => {
       ".numenor/prettier.config.js",
       ".numenor/tsconfig.json",
       ".numenor/versions.json",
+      ".prettierignore",
       "CLAUDE.md",
       "docs/adr/0001-adopt-numenor.md",
       "docs/coding-standards.md",
