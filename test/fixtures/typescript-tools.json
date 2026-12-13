@@ -1,0 +1,43 @@
+{
+  "note": "Output of the real tools (prettier 3.10, eslint 10, tsc 6.0, dependency-cruiser 18) on throwaway projects, with the project path replaced by <project>.",
+  "prettier": {
+    "pass": { "exitCode": 0, "stdout": "Checking formatting...\nAll matched files use Prettier code style!\n", "stderr": "" },
+    "fail": {
+      "exitCode": 1,
+      "stdout": "Checking formatting...\n",
+      "stderr": "[warn] src/core/ugly.ts\n[warn] Code style issues found in the above file. Run Prettier with --write to fix.\n"
+    }
+  },
+  "eslint": {
+    "pass": { "exitCode": 0, "stdout": "", "stderr": "" },
+    "fail": {
+      "exitCode": 1,
+      "stdout": "\n<project>/src/core/old.js\n  1:1  error  Unexpected var, use let or const instead  no-var\n\n✖ 1 problem (1 error, 0 warnings)\n  1 error and 0 warnings potentially fixable with the `--fix` option.\n",
+      "stderr": ""
+    }
+  },
+  "tsc": {
+    "pass": { "exitCode": 0, "stdout": "", "stderr": "" },
+    "fail": {
+      "exitCode": 2,
+      "stdout": "src/core/bad.ts(1,14): error TS2322: Type 'string' is not assignable to type 'number'.\n",
+      "stderr": ""
+    }
+  },
+  "depcruise": {
+    "pass": {
+      "exitCode": 0,
+      "stdout": "\n✔ no dependency violations found (5 modules, 1 dependencies cruised)\n\n",
+      "stderr": ""
+    },
+    "fail": {
+      "exitCode": 1,
+      "stdout": "\n  error core-not-to-outer-layers: src/core/leak.ts → src/adapters/out.ts\n\nx 1 dependency violations (1 errors, 0 warnings). 5 modules, 1 dependencies cruised.\n\n",
+      "stderr": ""
+    }
+  },
+  "npm test": {
+    "pass": { "exitCode": 0, "stdout": "\n> myapp@1.0.0 test\n> vitest run\n\n Test Files  1 passed (1)\n", "stderr": "" },
+    "fail": { "exitCode": 1, "stdout": "\n> myapp@1.0.0 test\n> vitest run\n\n Test Files  1 failed (1)\n", "stderr": "" }
+  }
+}

@@ -129,7 +129,8 @@ describe("numenor init --typescript on a clean project", () => {
       "src/entrypoints/.gitkeep",
       "tsconfig.json",
     ]);
-    expect(npm.calls).toEqual([`npm install (in ${sh(dir, "pwd").trim()})`]);
+    expect(npm.calls[0]).toBe(`npm install (in ${sh(dir, "pwd").trim()})`);
+    expect(npm.calls.slice(1).join("\n")).toContain("tsc --noEmit");
   });
 
   it("writes numenor.json with the language, the pattern and the legacy modules", () => {
@@ -166,16 +167,6 @@ describe("numenor init --typescript on a clean project", () => {
     );
     init(long);
     expect(read(long, "numenor.json")).toContain('"legacyModules": [\n    "src/alpha_module');
-  });
-
-  it("makes `numenor check` say the TypeScript check is not available yet", () => {
-    const dir = project();
-    init(dir);
-
-    const result = main(["check"], { version: "0.0.0", cwd: dir });
-
-    expect(result.exitCode).toBe(1);
-    expect(result.stderr).toContain("TypeScript is not available yet");
   });
 
   it("pins the tools in devDependencies at the versions of versions.json and adds the script", () => {
