@@ -404,6 +404,54 @@ describe("numenor init guidance, ADR and gitignore", () => {
   });
 });
 
+describe("numenor init runs the check at the end", () => {
+  const PYTEST_FAILURE = [
+    "============================= test session starts ==============================",
+    "==================================== ERRORS ====================================",
+    "_______________________ ERROR collecting tests/test_app.py _______________________",
+    "E   ModuleNotFoundError: No module named 'requests'",
+    "=========================== short test summary info ============================",
+    "ERROR tests/test_app.py",
+    "!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!",
+  ].join("\n");
+
+  function failingPytest(): FakeUv {
+    const base = fakeUv();
+    const runner: ProcessRunner = {
+      run(command, args, cwd) {
+        if (args.includes("pytest")) {
+          return { exitCode: 2, stdout: PYTEST_FAILURE, stderr: "" };
+        }
+        return base.runner.run(command, args, cwd);
+      },
+    };
+    return { runner, calls: base.calls };
+  }
+
+  it("names the pytest step and both usual causes when tests fail, and still exits 0", () => {
+    const dir = repo({ "tests/test_app.py": "import requests\n" });
+
+    const result = init(dir, FLAGS, failingPytest());
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("the check fails");
+    expect(result.stdout).toMatch(/pytest \(exit code 2\)/);
+    expect(result.stdout).toContain("not declared in pyproject.toml `dependencies`");
+    expect(result.stdout).toContain("[tool.pytest.ini_options] pythonpath");
+    expect(existsSync(join(dir, "numenor.json"))).toBe(true);
+  });
+
+  it("says the check passed when every step passes", () => {
+    const dir = repo({ "script.py": "" });
+
+    const result = init(dir);
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("The check passed");
+    expect(result.stdout).not.toContain("pythonpath");
+  });
+});
+
 describe("numenor init refusals", () => {
   function expectRefusal(
     dir: string,

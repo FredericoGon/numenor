@@ -4,8 +4,13 @@
 
 **Blocked by:** None
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] After `init` on a project whose tests fail to import a dependency, the summary names the pytest step and both causes, and the exit code is 0
-- [ ] After `init` on a project whose check passes, the summary says the check passed
-- [ ] Tested end to end through the CLI with replayed tool output
+- [x] After `init` on a project whose tests fail to import a dependency, the summary names the pytest step and both causes, and the exit code is 0
+- [x] After `init` on a project whose check passes, the summary says the check passed
+- [x] Tested end to end through the CLI with replayed tool output
+
+## Comments
+
+- `check` now exposes `runCheckSteps`; `init` calls it after writing everything and `uv lock`/baselines, so `init` and `check` run identical steps.
+- The failing-pytest output in the test is hand-written (no pytest available in the sandbox); a human may want to run `init` once on a real project with an undeclared dependency.
