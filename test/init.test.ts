@@ -333,6 +333,38 @@ describe("numenor init guidance, ADR and gitignore", () => {
     expect(existsSync(join(dir, "CLAUDE.md"))).toBe(false);
   });
 
+  it("replaces an existing Coding standards section, keeping the text around it", () => {
+    const before = "# Mine\n\nIntro.\n\n";
+    const old =
+      "## coding standards\n\nOld rule.\n\n### Sub\n\nMore.\n\n```\n## Not a heading\n```\n\n";
+    const after = "## Other\n\nKeep me.\n";
+    const dir = repo({ "AGENTS.md": `${before}${old}${after}` });
+    const result = init(dir);
+
+    expect(result.exitCode).toBe(0);
+    const text = read(dir, "AGENTS.md");
+    expect(text.startsWith(before)).toBe(true);
+    expect(text.endsWith(`\n${after}`)).toBe(true);
+    expect(text).not.toContain("Old rule.");
+    expect(text.match(/^## coding standards/gim)).toHaveLength(1);
+    expect(text).toContain("## Coding standards\n\nThe project's standards");
+    expect(result.stdout).toContain(
+      'Replaced the existing "Coding standards" section in AGENTS.md',
+    );
+    expect(result.stdout).toContain("docs/coding-standards.md");
+  });
+
+  it("replaces a section that ends the file, and does not mention a replacement otherwise", () => {
+    const dir = repo({ "CLAUDE.md": "# Mine\n\n## Coding standards\n\nOld.\n" });
+    const replaced = init(dir);
+    expect(read(dir, "CLAUDE.md")).toMatch(/^# Mine\n\n## Coding standards\n\nThe project's/);
+    expect(read(dir, "CLAUDE.md")).not.toContain("Old.");
+    expect(replaced.stdout).toContain("Replaced the existing");
+
+    const plain = init(repo({ "CLAUDE.md": "# Mine\n\n### Coding standards\n\nLevel three.\n" }));
+    expect(plain.stdout).not.toContain("Replaced the existing");
+  });
+
   it("adds the section to an existing CLAUDE.md", () => {
     const dir = repo({ "CLAUDE.md": "# Mine\n" });
     init(dir);

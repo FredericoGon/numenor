@@ -6,10 +6,44 @@ import type { BaselineCounts } from "./ratchet.ts";
 export interface WrittenFile {
   readonly path: string;
   readonly text: string;
+  /** Set when the file replaced its existing Coding standards section. */
+  readonly replacedSection?: boolean;
 }
 
 function endWithNewline(text: string): string {
   return text.endsWith("\n") ? text : `${text}\n`;
+}
+
+const STANDARDS_HEADING = /^##[ \t]+coding standards[ \t]*#*[ \t]*$/i;
+const HEADING = /^(#{1,6})[ \t]/;
+
+/** Replaces the first level-2 "Coding standards" section, up to the next heading of level 2 or higher. */
+function replaceSection(existing: string, section: string): string | undefined {
+  const lines = existing.split("\n");
+  let fence: string | undefined;
+  let start = -1;
+  let end = lines.length;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? "";
+    const marker = /^[ \t]{0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (marker !== undefined) {
+      if (fence === undefined) fence = marker.slice(0, 1);
+      else if (fence === marker.slice(0, 1)) fence = undefined;
+      continue;
+    }
+    if (fence !== undefined) continue;
+    if (start < 0) {
+      if (STANDARDS_HEADING.test(line.trimEnd())) start = i;
+    } else if ((HEADING.exec(line)?.[1]?.length ?? 7) <= 2) {
+      end = i;
+      break;
+    }
+  }
+  if (start < 0) return undefined;
+  const before = lines.slice(0, start).join("\n");
+  const after = lines.slice(end).join("\n");
+  const head = before === "" ? "" : `${before}\n`;
+  return after === "" ? `${head}${section}` : `${head}${section}\n${after}`;
 }
 
 /** The guidance section goes in `CLAUDE.md`, else in `AGENTS.md` when that exists, else a new `CLAUDE.md`. */
@@ -19,6 +53,8 @@ function guidanceFile(ports: Ports, root: string): WrittenFile {
   if (path === undefined) return { path: "CLAUDE.md", text: section };
   const existing = ports.fs.readText(join(root, path));
   if (existing.trim() === "") return { path, text: section };
+  const replaced = replaceSection(existing, section);
+  if (replaced !== undefined) return { path, text: replaced, replacedSection: true };
   return { path, text: `${endWithNewline(existing)}\n${section}` };
 }
 

@@ -295,6 +295,14 @@ function summary(plan: Plan, counts: BaselineCounts, docs: readonly WrittenFile[
     lines.push("", "Found and left alone (remove or keep them knowingly):");
     lines.push(...plan.leftAlone.map((item) => `  ${item}`));
   }
+  const replaced = docs.find((doc) => doc.replacedSection === true);
+  if (replaced !== undefined) {
+    lines.push(
+      "",
+      `Replaced the existing "Coding standards" section in ${replaced.path} with the kit's.`,
+      "The old text is in the diff; move anything project-specific into docs/coding-standards.md.",
+    );
+  }
   lines.push(
     "",
     "Next:",
