@@ -4,9 +4,15 @@
 
 **Blocked by:** None
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `init --python` in a subfolder of a throwaway repo writes everything inside the subfolder, and the pointer in the root's `CLAUDE.md` links to the subfolder's standards page
-- [ ] `check` run from the subfolder passes, and the loosening guard ignores changes outside the subfolder but catches a grown baseline inside it
-- [ ] Adoption at the repository root behaves as before (existing tests pass unchanged)
-- [ ] Tested end to end against throwaway git repositories
+- [x] `init --python` in a subfolder of a throwaway repo writes everything inside the subfolder, and the pointer in the root's `CLAUDE.md` links to the subfolder's standards page
+- [x] `check` run from the subfolder passes, and the loosening guard ignores changes outside the subfolder but catches a grown baseline inside it
+- [x] Adoption at the repository root behaves as before (existing tests pass unchanged)
+- [x] Tested end to end against throwaway git repositories
+
+## Comments
+
+- The project folder is the folder `init` runs in; other commands use the nearest folder from where they run, up to the repository root, that holds `numenor.json`.
+- The git adapter now limits `status`, `diff` and `ls-files` to the current folder (`--relative`, `-- .`) and reads files with `rev:./path`, so the guard sees only paths relative to the project folder. At the repository root nothing changes.
+- The real end-to-end test (`NUMENOR_E2E=1`, needs uv) was not run here; the subfolder tests use real git with the fake tool runner.

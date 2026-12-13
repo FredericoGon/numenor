@@ -5,6 +5,7 @@ import { dependencyPins, generateNumenorDir } from "./kit-files.ts";
 import type { FileSystem, Ports } from "./ports.ts";
 import { addNewViolations, ToolFailure } from "./ratchet.ts";
 import { setStringArray } from "./toml-text.ts";
+import { findProject } from "./project-folder.ts";
 
 const KIT_DIR = ".numenor";
 
@@ -63,7 +64,7 @@ export function upgrade(
   ports: Ports,
 ): CliResult {
   if (args.length > 0) return fail(`unknown argument: ${args[0] ?? ""}`);
-  const root = ports.git.topLevel(cwd);
+  const root = findProject(ports, cwd)?.folder;
   if (root === undefined) return fail("not inside a git repository");
   const settings = readSettings(ports, root);
   if (typeof settings === "string") return fail(settings);

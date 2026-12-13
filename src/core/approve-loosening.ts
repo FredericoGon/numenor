@@ -3,6 +3,7 @@ import { readSettings } from "./check.ts";
 import type { CliResult } from "./cli.ts";
 import { computeBranchLoosenings, looseningFingerprint } from "./loosening.ts";
 import type { Ports } from "./ports.ts";
+import { findProject } from "./project-folder.ts";
 
 function fail(message: string): CliResult {
   return { exitCode: 1, stdout: "", stderr: `numenor approve-loosening: ${message}\n` };
@@ -76,7 +77,7 @@ export function approveLoosening(args: readonly string[], cwd: string, ports: Po
   const parsed = parseReason(args);
   if (typeof parsed !== "string") return fail(parsed.error);
 
-  const root = ports.git.topLevel(cwd);
+  const root = findProject(ports, cwd)?.folder;
   if (root === undefined) return fail("not inside a git repository");
 
   const settings = readSettings(ports, root);

@@ -558,3 +558,69 @@ describe("numenor init refusals", () => {
     expectRefusal(dir, init(dir), "already extends", "");
   });
 });
+
+describe("numenor in a subfolder of its repository", () => {
+  function inSubfolder(): { dir: string; sub: string } {
+    const dir = repo({ "README.md": "# repo\n", "pkg/script.py": "print('hi')\n" });
+    return { dir, sub: join(dir, "pkg") };
+  }
+
+  it("writes everything in the subfolder and points the root guidance at its standards page", () => {
+    const { dir, sub } = inSubfolder();
+
+    const result = init(sub);
+
+    expect(result).toMatchObject({ exitCode: 0, stderr: "" });
+    expect(existsSync(join(sub, "numenor.json"))).toBe(true);
+    expect(existsSync(join(sub, "docs/coding-standards.md"))).toBe(true);
+    expect(existsSync(join(dir, "numenor.json"))).toBe(false);
+    expect(existsSync(join(sub, "CLAUDE.md"))).toBe(false);
+    const guidance = readFileSync(join(dir, "CLAUDE.md"), "utf8");
+    expect(guidance).toContain("`pkg/docs/coding-standards.md`");
+    expect(guidance).not.toContain("`docs/coding-standards.md`");
+    expect(guidance).toContain("Run `npm run check` in `pkg/`");
+  });
+
+  it("extends the root's AGENTS.md when that is the guidance file", () => {
+    const dir = repo({ "AGENTS.md": "# Agents\n", "pkg/script.py": "" });
+
+    init(join(dir, "pkg"));
+
+    expect(readFileSync(join(dir, "AGENTS.md"), "utf8")).toContain(
+      "`pkg/docs/coding-standards.md`",
+    );
+  });
+
+  it("ignores uncommitted changes outside the subfolder", () => {
+    const { dir, sub } = inSubfolder();
+    writeFileSync(join(dir, "README.md"), "# changed\n");
+
+    expect(init(sub)).toMatchObject({ exitCode: 0 });
+  });
+
+  it("runs check from the subfolder, and the guard only sees changes inside it", () => {
+    const { dir, sub } = inSubfolder();
+    const uv = fakeUv();
+    expect(init(sub, FLAGS, uv).exitCode).toBe(0);
+    sh(dir, "git", "add", "-A");
+    sh(dir, "git", "commit", "-q", "-m", "adopt");
+    sh(dir, "git", "checkout", "-q", "-b", "feature");
+    writeFileSync(join(dir, "README.md"), "# changed outside\n");
+    writeFileSync(join(dir, "other.py"), "x = 1  # noqa: E501\n");
+
+    const run = () => main(["check"], { version: "0.0.0", cwd: sub, ports: { runner: uv.runner } });
+    const outside = run();
+    expect(outside.stderr).toBe("");
+    expect(outside.stdout).toContain("passed  loosening guard");
+    expect(outside.exitCode).toBe(0);
+
+    const settings = JSON.parse(readFileSync(join(sub, "numenor.json"), "utf8")) as {
+      legacyModules: string[];
+    };
+    settings.legacyModules.push("myapp.extra");
+    writeFileSync(join(sub, "numenor.json"), JSON.stringify(settings, null, 2));
+    const grown = run();
+    expect(grown.exitCode).toBe(1);
+    expect(grown.stdout).toContain("FAILED  loosening guard");
+  });
+});

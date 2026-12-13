@@ -6,6 +6,7 @@ import type { Ports, RunResult } from "./ports.ts";
 import { describeStale, findStale } from "./ratchet.ts";
 import type { Settings } from "./settings.ts";
 import { isRecord } from "./toml-parse.ts";
+import { findProject } from "./project-folder.ts";
 
 export interface CheckResult {
   readonly exitCode: 0 | 1;
@@ -242,7 +243,7 @@ export function runCheckSteps(
 }
 
 export function check(cwd: string, kitVersion: string, ports: Ports): CheckResult {
-  const root = ports.git.topLevel(cwd);
+  const root = findProject(ports, cwd)?.folder;
   if (root === undefined) {
     return { exitCode: 1, stdout: "", stderr: "numenor check: not inside a git repository\n" };
   }
