@@ -4,8 +4,16 @@
 
 **Blocked by:** 14
 
-**Status:** ready-for-human
+**Status:** done
 
-- [ ] The ticket's pull request passes `npm run check` and its baseline is smaller
-- [ ] The run's records show the agent ran the check
-- [ ] What the agent misread in the pages, if anything, is filed here as an idea or fixed in the pages
+- [x] The ticket's pull request passes `npm run check` and its baseline is smaller
+- [x] The run's records show the agent ran the check
+- [x] What the agent misread in the pages, if anything, is filed here as an idea or fixed in the pages
+
+## Comments
+
+- Trial ticket in the pilot: clear the 10 baseline entries of one test file (format, missing annotations, the matching type errors), from `numenor baseline --report`. Isengard ran it on Claude Code; the pull request was reviewed and merged on 2026-12-13.
+- The branch passed `npm run check` (all 11 steps) and the overall debt went from 395 to 385; only the test file and the two baselines changed. The implementer ran `npm run check` and `baseline --report`/`--shrink` itself, and nobody ran `approve-loosening`.
+- The pages were followed: the agent annotated with the narrowest types the test data allowed, using `dict[str, Any]` only where it mirrors the declared return type of the function under test, which it explained in the ticket.
+- Setup needed in the pilot: Isengard's `setup` runs `npm install` so the sandbox has the `numenor` binary, and `.sandcastle/.env` sets `UV_LINK_MODE=copy`.
+- Finding filed as idea #15 (a symlinked file's debt is counted twice). An Isengard-side finding (a retro lesson committed on the ticket branch, which the reviewer had to revert) went to Isengard's setup-issue inbox.
