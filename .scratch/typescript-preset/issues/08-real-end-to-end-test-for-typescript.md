@@ -4,7 +4,15 @@
 
 **Blocked by:** 01, 06, 07
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [ ] `NUMENOR_E2E=1 npm test` passes with the new test (agents cannot download tools in the sandbox: a human runs it in review)
-- [ ] Without the variable, the test is skipped
+- [x] Without the variable, the test is skipped
+
+## Comments
+
+The first criterion is left unticked: the sandbox cannot download npm tools, so the new test was written but never run against real tools. A human should run `NUMENOR_E2E=1 npm test` in review. Things to check if it fails:
+
+- the messages asserted: `lint baseline: added src/legacy.ts` and `suppression: added src/core/ok.ts`;
+- `upgrade` on the same version exits 0 and leaves `git status` clean;
+- the `typescript: "~6.0.0"` range installs a 6.0.x.

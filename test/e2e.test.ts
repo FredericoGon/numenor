@@ -146,4 +146,103 @@ describe.skipIf(!enabled)("end to end with real uv and tools (NUMENOR_E2E=1)", (
     },
     TEN_MINUTES,
   );
+
+  it(
+    "holds the ratchet on a TypeScript project in a subfolder, with real npm tools",
+    () => {
+      const repo = mkdtempSync(join(tmpdir(), "numenor-e2e-ts-"));
+      temps.push(repo);
+      const dir = join(repo, "app");
+      write(repo, ".gitignore", "node_modules/\n");
+      write(repo, "README.md", "# repo\n");
+      write(
+        dir,
+        "package.json",
+        `${JSON.stringify(
+          {
+            name: "myapp",
+            private: true,
+            type: "module",
+            scripts: { test: "true" },
+            devDependencies: { typescript: "~6.0.0" },
+          },
+          null,
+          2,
+        )}\n`,
+      );
+      write(
+        dir,
+        "tsconfig.json",
+        `${JSON.stringify({ compilerOptions: { target: "es2022", module: "nodenext", strict: true, noEmit: true }, include: ["src"] }, null, 2)}\n`,
+      );
+      write(
+        dir,
+        "src/legacy.ts",
+        "export function total(items: any) {\n  return items.length\n}\nexport const label:   string = 42;\n",
+      );
+      git(repo, "init", "-q", "-b", "main");
+      git(repo, "config", "user.email", "t@example.com");
+      git(repo, "config", "user.name", "t");
+      const install = spawnSync("npm", ["install"], { cwd: dir, encoding: "utf8" });
+      expect(install.status).toBe(0);
+      git(repo, "add", "-A");
+      git(repo, "commit", "-q", "-m", "start");
+
+      const init = numenor(dir, "init", "--typescript", "--pattern", "hexagonal");
+      expect(init.stderr).toBe("");
+      expect(init.exitCode).toBe(0);
+      git(repo, "add", "-A");
+      git(repo, "commit", "-q", "-m", "adopt");
+
+      const adopted = numenor(dir, "check");
+      expect(adopted.stderr).toBe("");
+      expect(adopted.exitCode).toBe(0);
+
+      write(
+        dir,
+        "src/core/fresh.ts",
+        "export const fresh:   number = 'a';\nexport const x: any = 1;\n",
+      );
+      const withNewViolation = numenor(dir, "check");
+      expect(withNewViolation.exitCode).toBe(1);
+      expect(withNewViolation.stdout).toContain("FAILED");
+      rmSync(join(dir, "src/core/fresh.ts"));
+
+      git(repo, "checkout", "-q", "-b", "feature");
+      const legacy = join(dir, "src/legacy.ts");
+      writeFileSync(legacy, `${readFileSync(legacy, "utf8")}export const extra: any = 1;\n`);
+      const suppress = spawnSync("npx", ["eslint", ".", "--suppress-all"], {
+        cwd: dir,
+        encoding: "utf8",
+      });
+      expect(suppress.stderr).not.toContain("Error");
+      write(
+        dir,
+        "src/core/ok.ts",
+        "// eslint-disable-next-line @typescript-eslint/no-explicit-any -- payload is opaque\nexport const payload: any = 1;\n",
+      );
+      const grown = numenor(dir, "check");
+      expect(grown.exitCode).toBe(1);
+      expect(grown.stdout).toContain("lint baseline: added src/legacy.ts");
+      expect(grown.stdout).toContain("suppression: added src/core/ok.ts");
+
+      const approve = numenor(dir, "approve-loosening", "--reason", "legacy code needs it");
+      expect(approve.stderr).toBe("");
+      expect(approve.exitCode).toBe(0);
+      git(repo, "add", "-A");
+      git(repo, "commit", "-q", "-m", "approve loosening");
+
+      const approved = numenor(dir, "check");
+      expect(approved.stdout).toContain("approved in");
+      expect(approved.exitCode).toBe(0);
+
+      git(repo, "checkout", "-q", "-b", "upgrade");
+      const upgrade = numenor(dir, "upgrade");
+      expect(upgrade.stderr).toBe("");
+      expect(upgrade.exitCode).toBe(0);
+      const status = spawnSync("git", ["status", "--porcelain"], { cwd: repo, encoding: "utf8" });
+      expect(status.stdout).toBe("");
+    },
+    TEN_MINUTES,
+  );
 });
