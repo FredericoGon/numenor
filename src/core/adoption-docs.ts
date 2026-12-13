@@ -67,7 +67,8 @@ function guidanceFile(ports: Ports, location: ProjectLocation): WrittenFile {
       ? ports.pythonKit().guidanceSection
       : ports
           .pythonKit()
-          .guidanceSection.replaceAll(`\`${standards}\``, `\`${prefix}/${standards}\``),
+          .guidanceSection.replaceAll(`\`${standards}\``, `\`${prefix}/${standards}\``)
+          .replaceAll("Run `npm run check`", `Run \`npm run check\` in \`${prefix}/\``),
   );
   const exists = (file: string) => ports.fs.exists(join(location.repoRoot, file));
   const name = ["CLAUDE.md", "AGENTS.md"].find(exists);

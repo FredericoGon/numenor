@@ -578,6 +578,7 @@ describe("numenor in a subfolder of its repository", () => {
     const guidance = readFileSync(join(dir, "CLAUDE.md"), "utf8");
     expect(guidance).toContain("`pkg/docs/coding-standards.md`");
     expect(guidance).not.toContain("`docs/coding-standards.md`");
+    expect(guidance).toContain("Run `npm run check` in `pkg/`");
   });
 
   it("extends the root's AGENTS.md when that is the guidance file", () => {
