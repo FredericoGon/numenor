@@ -1,4 +1,5 @@
 import { dirname, join } from "node:path";
+import { typescriptAdoptionDocs, type WrittenFile } from "./adoption-docs.ts";
 import { readProjectSettings, runCheckSteps, type StepResult } from "./check.ts";
 import { indentOf, jsonObject, Refusal, type InitResult } from "./init-support.ts";
 import { initFolder, type ProjectLocation } from "./project-folder.ts";
@@ -340,15 +341,18 @@ function checkSection(results: readonly StepResult[]): string[] {
   ];
 }
 
-function summary(plan: Plan, checkResults: readonly StepResult[]): string {
+function summary(
+  plan: Plan,
+  docs: readonly WrittenFile[],
+  checkResults: readonly StepResult[],
+): string {
   const lines = [
     "Númenor adopted (TypeScript). Wrote or changed:",
-    ...[...plan.files.keys()].map((file) => `  ${file}`),
+    ...[...plan.files.keys(), ...docs.map((doc) => doc.path)].map((file) => `  ${file}`),
     "  package-lock.json (npm install)",
     "",
     `Architecture: ${String(plan.legacyModules.length)} legacy modules in numenor.json.`,
-    "Not available yet for TypeScript: the lint, format and type baselines, the guidance and the",
-    "standards page.",
+    "Not available yet for TypeScript: the lint, format and type baselines.",
     "",
     ...checkSection(checkResults),
   ];
@@ -375,6 +379,8 @@ export function initTypescript(
     const manifest = checkEnvironment(ports, location);
     const plan = planInit(ports, root, options, kitVersion, manifest);
     for (const [path, text] of plan.files) ports.fs.writeText(join(root, path), text);
+    const docs = typescriptAdoptionDocs(ports, location, plan.legacyModules.length);
+    for (const doc of docs) ports.fs.writeText(join(root, doc.path), doc.text);
     const install = ports.runner.run("npm", ["install"], root);
     if (install.exitCode !== 0) {
       throw new Refusal(
@@ -384,7 +390,7 @@ export function initTypescript(
     const settings = readProjectSettings(ports, root);
     if (typeof settings === "string") throw new Refusal(`the files were written, but ${settings}`);
     const { results } = runCheckSteps(root, kitVersion, settings, ports);
-    return { exitCode: 0, stdout: summary(plan, results), stderr: "" };
+    return { exitCode: 0, stdout: summary(plan, docs, results), stderr: "" };
   } catch (error) {
     if (error instanceof Refusal) {
       return { exitCode: 1, stdout: "", stderr: `numenor init: ${error.message}\n` };

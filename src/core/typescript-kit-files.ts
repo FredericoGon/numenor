@@ -67,7 +67,11 @@ export function generateTypescriptNumenorDir(
   kit: TypescriptKit,
   settings: TypescriptSettings,
 ): Readonly<Record<string, string>> {
+  const pages = Object.fromEntries(
+    Object.entries(kit.pages).map(([page, text]) => [`.numenor/pages/${page}`, text] as const),
+  );
   return {
+    ...pages,
     ".numenor/README.md": readme(kitVersion, "ESLint, TypeScript, Prettier and dependency-cruiser"),
     ".numenor/eslint.config.js": kit.eslintConfig,
     ".numenor/tsconfig.json": kit.tsconfig,
