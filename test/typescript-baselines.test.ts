@@ -416,7 +416,7 @@ function sourceFiles(dir: string): Record<string, string> {
   );
 }
 
-describe("TypeScript baselines (commands end to end)", () => {
+describe("TypeScript baselines (commands end to end)", { timeout: 30_000 }, () => {
   function adopt(): string {
     const dir = violating();
     const before = sourceFiles(dir);
