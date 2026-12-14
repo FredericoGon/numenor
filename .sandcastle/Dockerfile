@@ -10,6 +10,10 @@ ARG AGENT_UID=1000
 ARG AGENT_GID=1000
 
 RUN groupmod -o -g $AGENT_GID node && usermod -o -u $AGENT_UID -g $AGENT_GID -d /home/agent -m -l agent node
+COPY .sandcastle/ca-certs/ /usr/local/share/ca-certificates/extra/
+RUN update-ca-certificates
+ENV NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
+
 USER ${AGENT_UID}:${AGENT_GID}
 
 RUN curl -fsSL https://claude.ai/install.sh | bash
