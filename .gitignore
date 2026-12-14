@@ -3,3 +3,4 @@ dist/
 .sandcastle/.env
 .sandcastle/logs/
 .sandcastle/worktrees/
+.isengard/config.local.json

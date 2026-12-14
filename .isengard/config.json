@@ -1,6 +1,16 @@
 {
   "baseBranch": "main",
-  "sandbox": "docker",
-  "providers": [{ "name": "claude-code" }],
-  "setup": ["npm install"]
+  "providers": [
+    { "name": "claude-code" },
+    {
+      "name": "antigravity",
+      "agents": {
+        "implementer": { "model": "gemini-4-carbon-high" },
+        "reviewer": { "model": "gemini-4-carbon-high" }
+      }
+    }
+  ],
+  "setup": [
+    "npm install"
+  ]
 }
