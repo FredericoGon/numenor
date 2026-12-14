@@ -1,4 +1,4 @@
-import { Refusal } from "./init-support.ts";
+import { Refusal } from "../../init-support.ts";
 
 const ESLINT_KIT = "./.numenor/eslint.config.js";
 const PRETTIER_KIT = "./.numenor/prettier.config.js";

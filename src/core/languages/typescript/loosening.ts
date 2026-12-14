@@ -1,7 +1,10 @@
-import { isRecord } from "./toml-parse.ts";
+import { isRecord } from "../../toml-parse.ts";
+import type { LooseningFindings, ReadFile } from "../language.ts";
+import type { Ports } from "../../ports.ts";
+import { addedSuppressions, type SuppressionRules } from "../../suppressions.ts";
+import { join } from "node:path";
 
 /** Reads a project file at one revision; undefined when it does not exist there. */
-export type ReadFile = (relPath: string) => string | undefined;
 
 const BLOCK_START = "# >>> numenor baseline";
 const BLOCK_END = "# <<< numenor baseline";
@@ -264,4 +267,46 @@ export function typescriptLoosenings(
   }
   out.push(...eslintConfigLoosenings(base, current), ...tsconfigLoosenings(base, current));
   return out;
+}
+
+const TYPESCRIPT_SUPPRESSION =
+  /\/\/\s*eslint-disable(?:-next-line|-line)?\b[^\n]*|\/\*\s*eslint-disable(?:-next-line|-line)?\b[\s\S]*?\*\/|(?:\/\/|\/\*+)\s*@ts-(?:expect-error|ignore|nocheck)\b[^\n]*/g;
+
+/** Suppression comments in TypeScript source: the whole comment, with its description. */
+export function findTypescriptSuppressions(source: string): string[] {
+  return [...source.matchAll(TYPESCRIPT_SUPPRESSION)].map((match) =>
+    match[0].replaceAll(/\s+/g, " ").trim(),
+  );
+}
+
+/** TypeScript's suppression comments: `eslint-disable` and `@ts-` comments. */
+const TYPESCRIPT_SUPPRESSIONS: SuppressionRules = {
+  isSource: (file) => /\.(?:ts|tsx|mts|cts)$/.test(file),
+  find: findTypescriptSuppressions,
+};
+
+/** What the branch loosened in the project's TypeScript, ESLint and layer settings. */
+export function typescriptLooseningFindings(
+  ports: Ports,
+  root: string,
+  mergeBase: string,
+  upgradeOnly: boolean,
+): LooseningFindings {
+  const readBase: ReadFile = (relPath) => ports.git.showFile(root, mergeBase, relPath);
+  const readCurrent: ReadFile = (relPath) => {
+    const abs = join(root, relPath);
+    return ports.fs.exists(abs) && !ports.fs.isDirectory(abs) ? ports.fs.readText(abs) : undefined;
+  };
+  return {
+    status: "found",
+    loosenings: [
+      ...typescriptLoosenings(
+        readBase,
+        readCurrent,
+        ports.git.changedFiles(root, mergeBase),
+        upgradeOnly,
+      ),
+      ...addedSuppressions(ports, root, mergeBase, TYPESCRIPT_SUPPRESSIONS),
+    ],
+  };
 }

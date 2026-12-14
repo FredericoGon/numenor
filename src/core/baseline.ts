@@ -3,8 +3,8 @@ import { debtReport } from "./debt-report.ts";
 import type { CliResult } from "./cli.ts";
 import type { Ports } from "./ports.ts";
 import { findProject } from "./project-folder.ts";
-import { describeStale, shrinkBaselines } from "./ratchet.ts";
-import { shrinkTypescriptBaselines } from "./typescript-baselines.ts";
+import { languageOf } from "./languages/language.ts";
+import { describeStale } from "./stale-entry.ts";
 
 function fail(message: string): CliResult {
   return { exitCode: 1, stdout: "", stderr: `numenor baseline: ${message}\n` };
@@ -27,10 +27,12 @@ export function baseline(
     return { exitCode: 0, stdout: debtReport(ports, root, settings), stderr: "" };
   }
 
-  const result =
-    settings.language === "typescript"
-      ? shrinkTypescriptBaselines(ports, root, kitVersion, settings)
-      : shrinkBaselines(ports, root, kitVersion, settings);
+  const result = languageOf(ports.languages, settings).shrinkBaselines(
+    ports,
+    root,
+    kitVersion,
+    settings,
+  );
   if (result.error !== undefined) return fail(result.error);
   if (result.stale.length === 0) {
     return { exitCode: 0, stdout: "Nothing to remove: no baseline entry is stale.\n", stderr: "" };

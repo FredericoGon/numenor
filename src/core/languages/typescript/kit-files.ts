@@ -1,5 +1,5 @@
-import { readme } from "./kit-files.ts";
-import type { TypescriptKit } from "./ports.ts";
+import { readme } from "../../kit-readme.ts";
+import type { TypescriptKit } from "./kit.ts";
 import type { TypescriptSettings } from "./settings.ts";
 
 const IO_MODULES = "^(node:)?(fs|fs/promises|child_process|net|http|https)$";
