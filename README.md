@@ -8,33 +8,61 @@ A project adopts Númenor once. Everything the kit brings is committed into the 
 - **Short written standards** for the judgement calls no tool can make: the principles, the language's rules, and the project's chosen architecture pattern.
 - **A ratchet** for existing code: today's violations are recorded as a baseline that can only shrink, so new code meets the standard from day one.
 
-Version 0.1.0 supports Python projects, with the hexagonal pattern as the target layout. TypeScript projects come later. The design lives in `CONTEXT.md` and `docs/adr/`.
+It supports TypeScript and Python projects, with the hexagonal pattern as the target layout. A project can live in a subfolder of its repository. The design lives in `CONTEXT.md` and `docs/adr/`.
 
-## Using Númenor in a Python project
+## Adopting Númenor
 
-You need Node 22 or later, [uv](https://docs.astral.sh/uv/), and a git repository with a `pyproject.toml`. Start from a clean working tree on a branch of its own.
+You need Node 22 or later and a git repository. Start from a clean working tree on a branch of its own, and run the commands in the project's folder.
+
+### In a TypeScript project
+
+The project needs a `package.json` and TypeScript 6.0 (typescript-eslint does not support TypeScript 7 yet, ADR 0009).
+
+```bash
+npm install -D --save-exact @fredericogon/numenor
+npx --no numenor init --typescript --pattern hexagonal
+```
+
+The checks are Prettier, ESLint with typescript-eslint (`strictTypeChecked` and `stylisticTypeChecked`), `tsc` with stricter options, dependency-cruiser for the layers, and the project's `npm test`. `init` pins these tools in `devDependencies` and adds a `check` script. It extends the project's own `eslint.config.js`, Prettier and dependency-cruiser configs, or creates them. The stricter type options live in `.numenor/tsconfig.json`, which extends the project's `tsconfig.json`, and only the check uses them: the project's own `tsc`, build and editor keep its settings. The layers are `src/core`, `src/adapters` and `src/entrypoints`. Today's violations go into the baselines: `eslint-suppressions.json`, a marked block in `.prettierignore`, `.numenor-baseline/types.json`, and the legacy modules in `numenor.json`.
+
+### In a Python project
+
+The project needs a `pyproject.toml` and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 npm install -D --save-exact @fredericogon/numenor
 npx --no numenor init --python --pattern hexagonal --package myapp
 ```
 
-`init` writes `.numenor/` (the tool presets and the kit pages; never edit it by hand), `numenor.json`, a `numenor` dependency group in `pyproject.toml`, the `myapp/core`, `myapp/adapters` and `myapp/entrypoints` packages, the baselines for today's violations, a "Coding standards" section in `CLAUDE.md` (or `AGENTS.md`), `docs/coding-standards.md` and an adoption decision record in `docs/adr/`. It moves no existing code. Review the changes, then commit them.
+The checks are `ruff format --check`, `ruff check`, basedpyright, import-linter for the layers, and pytest. `init` adds a `numenor` dependency group to `pyproject.toml` and the `myapp/core`, `myapp/adapters` and `myapp/entrypoints` packages.
 
-Commands:
+### What `init` writes
 
-- `npm run check` (or `npx --no numenor check`): runs `ruff format --check`, `ruff check`, basedpyright, import-linter and pytest, then fails on stale baseline entries, on a new module outside the layers, and on any loosening compared with the base branch.
+In both languages, `init` writes:
+
+- `.numenor/`: the tool presets and the kit pages. Never edit it by hand.
+- `numenor.json`.
+- The baselines for today's violations.
+- A "Coding standards" section in `CLAUDE.md` (or `AGENTS.md`), at the repository root.
+- `docs/coding-standards.md`.
+- An adoption decision record in `docs/adr/`.
+
+It moves no existing code. It runs the check at the end and says whether it passes. Review the changes, then commit them.
+
+## Commands
+
+- `npm run check` (or `npx --no numenor check`): checks that `.numenor/` is up to date, then runs the language's tools. It fails on stale baseline entries, on a new module outside the layers, and on any loosening compared with the base branch: a grown baseline, a relaxed rule, an added ignore or suppression comment.
 - `numenor baseline --report`: lists the remaining debt per file, biggest first, with totals.
 - `numenor baseline --shrink`: removes baseline entries for violations that were fixed.
 - `numenor approve-loosening --reason "<why>"`: records a deliberate loosening in a decision record, which the check then accepts. Only a person should run it.
-- `numenor upgrade`: after installing a newer kit version, rewrites `.numenor/` and the dependency group, and adds what the new version finds to the baselines. Commit it on a branch that changes nothing else.
+- `numenor upgrade`: after installing a newer kit version, rewrites `.numenor/` and the pinned tools, and adds what the new version finds to the baselines. Commit it on a branch that changes nothing else.
 
 ## Developing Númenor
 
 Númenor is TypeScript 6.0 on Node 22 or later, laid out in the hexagonal pattern: `src/core/` (no I/O), `src/adapters/` (filesystem, git, processes) and `src/entrypoints/cli.ts` (argument parsing and wiring). dependency-cruiser enforces the layers.
 
 - `npm install`, then `npm run check` before finishing. It runs `tsc --noEmit`, ESLint with typescript-eslint (type-checked configs), a Prettier check, dependency-cruiser and Vitest.
-- `NUMENOR_E2E=1 npm test` also runs the end-to-end test (`test/e2e.test.ts`): real uv and the pinned tools on a throwaway Python project in a temporary git repository (`init`, `check`, a new violation, a grown baseline, `approve-loosening`). It needs `uv` and network access for the first downloads, and takes a minute or more. Without the variable the test is skipped, so `npm run check` stays fast.
+- `NUMENOR_E2E=1 npm test` also runs the end-to-end tests (`test/e2e.test.ts`): the real pinned tools on throwaway Python and TypeScript projects in temporary git repositories (`init`, `check`, a new violation, a grown baseline, `approve-loosening`, `upgrade`). They need `uv` and network access for the first downloads, and take a few minutes. Without the variable the test is skipped, so `npm run check` stays fast.
 - `npm run build` compiles to `dist/`, which the `numenor` binary runs.
 - Releasing: see `docs/releasing.md`.
 
