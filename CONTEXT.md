@@ -83,5 +83,8 @@ _Avoid_: client, wrapper, service
 **Entrypoint**:
 A way in (the CLI, for example) that wires adapters into the core and holds no logic.
 
+**Base package**:
+The Java package under which the layers sit (`com.myapp`, giving `com.myapp.core`, `com.myapp.adapters.<system>` and `com.myapp.entrypoints`). Recorded in `numenor.json` at adoption, as the package is in a Python project.
+
 **Legacy module**:
 A module that existed before adoption and sits outside the pattern's layers. Listed in the baseline; a new module outside the layers fails the check.
