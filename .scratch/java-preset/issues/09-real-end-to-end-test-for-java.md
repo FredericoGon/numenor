@@ -1,0 +1,11 @@
+# 09: Real end-to-end test for Java
+
+**What to build:** Extend the opt-in `NUMENOR_E2E=1` test with a Java project (Maven wrapper, JDK 21): `init`, `check`, a new formatting violation, a core class importing `java.io.File`, a grown baseline, an added `@SuppressWarnings`, `approve-loosening`, then `upgrade`. Document the JDK and network needs in `docs/releasing.md`.
+
+**Blocked by:** 06, 07, 08
+
+**Status:** ready-for-agent
+
+- [ ] `NUMENOR_E2E=1 npm test` passes on a machine with JDK 21 and Maven
+- [ ] Without the variable the test is skipped, as now
+
