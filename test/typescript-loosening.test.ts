@@ -135,17 +135,22 @@ describe("the loosening guard on a TypeScript project", { timeout: 30_000 }, () 
         "export default [...numenor]",
         'export default [...numenor, { rules: { complexity: ["error", 5] } }]',
       ),
-      "tsconfig.json": `{ "extends": ["./.numenor/tsconfig.json"], "compilerOptions": { "noUnusedLocals": true, "strict": true } }\n`,
+      "tsconfig.json": `{ "include": ["**/*"], "compilerOptions": { "noUnusedLocals": true } }\n`,
     });
     expect(run(dir, "check").stdout).not.toContain("loosening guard: FAILED");
   });
 
-  it("catches a relaxed tsconfig option", () => {
+  it("catches a file excluded in the project's tsconfig, but not a relaxed option", () => {
     const dir = adoptedOnBranch();
     write(dir, {
-      "tsconfig.json": `{\n  // comment\n  "extends": "./.numenor/tsconfig.json",\n  "compilerOptions": { "strictNullChecks": false, },\n}\n`,
+      "tsconfig.json": `{\n  // comment\n  "include": ["**/*"],\n  "compilerOptions": { "strictNullChecks": false, },\n}\n`,
     });
-    expectLoosening(dir, "tsconfig.json: turned off strictNullChecks");
+    // The kit's check config sets its options after the project's, so this relaxes nothing.
+    expect(run(dir, "check").stdout).not.toContain("loosening guard: FAILED");
+    write(dir, {
+      "tsconfig.json": `{\n  "include": ["**/*"],\n  "exclude": ["src/core/hard.ts"]\n}\n`,
+    });
+    expectLoosening(dir, 'tsconfig.json: added exclude "src/core/hard.ts"');
   });
 
   it.each([

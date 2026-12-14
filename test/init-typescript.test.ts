@@ -8,7 +8,8 @@ import {
   extendDependencyCruiserConfig,
   extendEslintConfig,
   extendPrettierConfig,
-  extendTsconfig,
+  spellOutInclude,
+  unextendTsconfig,
 } from "../src/core/typescript-configs.ts";
 import { main } from "../src/entrypoints/main.ts";
 
@@ -227,7 +228,8 @@ describe("numenor init --typescript on a clean project", () => {
     init(dir);
 
     expect(read(dir, "eslint.config.js")).toContain('from "./.numenor/eslint.config.js"');
-    expect(read(dir, "tsconfig.json")).toContain('"extends": "./.numenor/tsconfig.json"');
+    expect(read(dir, "tsconfig.json")).toBe('{\n  "include": ["**/*"]\n}\n');
+    expect(read(dir, ".numenor/tsconfig.json")).toContain('"extends": "../tsconfig.json"');
     expect(read(dir, "prettier.config.js")).toContain("./.numenor/prettier.config.js");
   });
 
@@ -394,7 +396,7 @@ export default tseslint.config(
     expect(changed(dir)).not.toContain("eslint.config.js.new");
   });
 
-  it("extends a tsconfig and keeps its options and comments", () => {
+  it("leaves a tsconfig that sets its own include untouched", () => {
     const own = `{
   // the project's own
   "compilerOptions": { "module": "nodenext", "strict": false },
@@ -404,10 +406,7 @@ export default tseslint.config(
     const dir = project({ "tsconfig.json": own });
     init(dir);
 
-    const text = read(dir, "tsconfig.json");
-    expect(text).toContain("// the project's own");
-    expect(text).toContain('"module": "nodenext", "strict": false');
-    expect(text).toContain('"extends": "./.numenor/tsconfig.json",');
+    expect(read(dir, "tsconfig.json")).toBe(own);
   });
 
   it("extends an existing Prettier config and dependency-cruiser config", () => {
@@ -449,7 +448,7 @@ export default tseslint.config(
     init(dir);
     const before = read(dir, "tsconfig.json");
 
-    expect(extendTsconfig(before, "tsconfig.json")).toBe(before);
+    expect(spellOutInclude(before, "tsconfig.json")).toBe(before);
     expect(extendEslintConfig(read(dir, "eslint.config.js"), "eslint.config.js")).toBe(
       read(dir, "eslint.config.js"),
     );
@@ -457,21 +456,32 @@ export default tseslint.config(
 });
 
 describe("config editing", () => {
-  it("adds the kit to a tsconfig's extends, whatever its form", () => {
-    expect(extendTsconfig('{ "extends": "@tsconfig/node22" }', "t")).toBe(
-      '{ "extends": ["@tsconfig/node22", "./.numenor/tsconfig.json"] }',
+  it("spells out the default include only when the tsconfig sets none", () => {
+    expect(spellOutInclude("{}", "t")).toBe('{\n  "include": ["**/*"]\n}');
+    expect(spellOutInclude('{\n  "compilerOptions": {}\n}', "t")).toBe(
+      '{\n  "include": ["**/*"],\n  "compilerOptions": {}\n}',
     );
-    expect(extendTsconfig('{ "extends": ["a", "b"] }', "t")).toBe(
-      '{ "extends": ["a", "b", "./.numenor/tsconfig.json"] }',
+    for (const kept of [
+      '{ "include": ["src"] }',
+      '{ "files": ["a.ts"] }',
+      '{ "extends": "base" }',
+    ]) {
+      expect(spellOutInclude(kept, "t")).toBe(kept);
+    }
+    expect(() => spellOutInclude("[]", "t")).toThrow(/not a JSON object/);
+  });
+
+  it("removes the kit's tsconfig that 0.3.0 put in extends", () => {
+    expect(
+      unextendTsconfig('{\n  "extends": "./.numenor/tsconfig.json",\n  "include": ["src"]\n}'),
+    ).toBe('{\n  "include": ["src"]\n}');
+    expect(unextendTsconfig('{ "extends": ["base", "./.numenor/tsconfig.json"] }')).toBe(
+      '{ "extends": ["base"] }',
     );
-    expect(extendTsconfig('{ "extends": ["a",\n] }', "t")).toBe(
-      '{ "extends": ["a", "./.numenor/tsconfig.json",\n] }',
+    expect(unextendTsconfig('{ "extends": ["./.numenor/tsconfig.json", "base"] }')).toBe(
+      '{ "extends": ["base"] }',
     );
-    expect(extendTsconfig("{}", "t")).toBe('{\n  "extends": "./.numenor/tsconfig.json"\n}');
-    expect(extendTsconfig('{ "compilerOptions": { "extends": "no" } }', "t")).toContain(
-      '"extends": "./.numenor/tsconfig.json",',
-    );
-    expect(() => extendTsconfig("[]", "t")).toThrow(/not a JSON object/);
+    expect(unextendTsconfig('{ "include": ["src"] }')).toBe('{ "include": ["src"] }');
   });
 
   it("puts the kit's ESLint config first in each supported form", () => {

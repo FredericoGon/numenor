@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { generateNumenorDir } from "./kit-files.ts";
 import { generateTypescriptNumenorDir } from "./typescript-kit-files.ts";
+import { ancestorGitignores } from "./typescript-baselines.ts";
 import { evaluateLooseningGuard } from "./loosening.ts";
 import {
   checkModulePlacement,
@@ -65,6 +66,19 @@ export const PYTHON_STEPS: readonly Step[] = [
 const NPX = ["--no-install"];
 
 /** The tool steps of the check for a TypeScript project, in the order they run. */
+/**
+ * The TypeScript steps for the project at `root`. Naming any ignore file stops Prettier reading
+ * its defaults, so the project's own `.gitignore` and `.prettierignore` are named too.
+ */
+function typescriptSteps(ports: Ports, root: string): readonly Step[] {
+  const ancestors = ancestorGitignores(ports, root);
+  if (ancestors.length === 0) return TYPESCRIPT_STEPS;
+  const ignores = ["--ignore-path", ".gitignore", "--ignore-path", ".prettierignore", ...ancestors];
+  return TYPESCRIPT_STEPS.map((item) =>
+    item.name === "prettier --check" ? { ...item, args: [...item.args, ...ignores] } : item,
+  );
+}
+
 export const TYPESCRIPT_STEPS: readonly Step[] = [
   { name: "prettier --check", tool: "npx", args: [...NPX, "prettier", "--check", "."] },
   {
@@ -73,7 +87,11 @@ export const TYPESCRIPT_STEPS: readonly Step[] = [
     tool: "npx",
     args: [...NPX, "eslint", ".", "--pass-on-unpruned-suppressions"],
   },
-  { name: "tsc --noEmit", tool: "npx", args: [...NPX, "tsc", "--noEmit", "--pretty", "false"] },
+  {
+    name: "tsc --noEmit",
+    tool: "npx",
+    args: [...NPX, "tsc", "--noEmit", "--pretty", "false", "-p", ".numenor/tsconfig.json"],
+  },
   { name: "depcruise", tool: "npx", args: [...NPX, "depcruise", "src"] },
   { name: "npm test", tool: "npm", args: ["test"] },
 ];
@@ -223,7 +241,7 @@ export function runCheckSteps(
   });
 
   let tscRun: RunResult | undefined;
-  const steps = settings.language === "typescript" ? TYPESCRIPT_STEPS : PYTHON_STEPS;
+  const steps = settings.language === "typescript" ? typescriptSteps(ports, root) : PYTHON_STEPS;
   for (const item of steps) {
     const command = commandLine(item);
     out.push(`$ ${command}`);

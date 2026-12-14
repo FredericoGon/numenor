@@ -107,7 +107,7 @@ describe("numenor check on a TypeScript project", () => {
     expect(calls).toEqual([
       "npx --no-install prettier --check .",
       "npx --no-install eslint . --pass-on-unpruned-suppressions",
-      "npx --no-install tsc --noEmit --pretty false",
+      "npx --no-install tsc --noEmit --pretty false -p .numenor/tsconfig.json",
       "npx --no-install depcruise src",
       "npm test",
     ]);

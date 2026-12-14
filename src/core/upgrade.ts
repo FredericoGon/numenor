@@ -7,6 +7,7 @@ import {
   ToolFailure as TypescriptToolFailure,
 } from "./typescript-baselines.ts";
 import { generateTypescriptNumenorDir } from "./typescript-kit-files.ts";
+import { spellOutInclude, unextendTsconfig } from "./typescript-configs.ts";
 import type { CliResult } from "./cli.ts";
 import { dependencyPins, generateNumenorDir } from "./kit-files.ts";
 import type { FileSystem, Ports } from "./ports.ts";
@@ -111,6 +112,20 @@ function report(
   return { exitCode: 0, stdout: lines.join("\n"), stderr: "" };
 }
 
+/**
+ * Númenor 0.3.0 made the project's tsconfig extend the kit's. The kit's now extends the project's
+ * and is used only by the check, so the old link is removed. True when the file changed.
+ */
+function repairTsconfig(ports: Ports, root: string): boolean {
+  const path = join(root, "tsconfig.json");
+  if (!ports.fs.exists(path)) return false;
+  const text = ports.fs.readText(path);
+  const next = spellOutInclude(unextendTsconfig(text), "tsconfig.json");
+  if (next === text) return false;
+  ports.fs.writeText(path, next);
+  return true;
+}
+
 function upgradeTypescript(
   root: string,
   kitVersion: string,
@@ -123,6 +138,7 @@ function upgradeTypescript(
     root,
     generateTypescriptNumenorDir(kitVersion, ports.typescriptKit(), settings),
   );
+  if (repairTsconfig(ports, root)) changed.push("tsconfig.json (no longer extends the kit's)");
   try {
     if (rewriteDevDependencies(ports, root)) changed.push("package.json (kit devDependencies)");
   } catch (error) {
