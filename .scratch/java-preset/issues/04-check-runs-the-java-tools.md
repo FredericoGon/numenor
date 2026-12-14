@@ -1,6 +1,6 @@
 # 04: `numenor check` runs the Java tools
 
-**What to build:** The check steps for Java (spec "Check steps (Java)"; stories 4, 7, 9; ADRs 0013, 0015): integrity of `.numenor/` and the marked pom region, `spotless:check`, the Error Prone and NullAway compile, `checkstyle:check`, the layer rules as their own step, the project's tests, module placement (a new `.java` file outside the layers fails, a deleted legacy file is stale). Every step runs as `./mvnw -B -ntp -Pnumenor …` through the process runner. Reporting is as for the other languages: each failure is attributable to one step.
+**What to build:** The check steps for Java (spec "Check steps (Java)"; stories 4, 7, 9; ADRs 0013, 0015): integrity of `.numenor/` and the marked pom region, `spotless:check`, the Error Prone and NullAway compile, `checkstyle:check`, the layer rules as their own step, the project's tests, module placement (a new `.java` file outside the layers fails, a deleted legacy file is stale). Every step runs as `mvn -B -ntp -Pnumenor …` (the project's own `mvnw` when it has one) through the process runner. Reporting is as for the other languages: each failure is attributable to one step.
 
 Baselines are not read yet: this ticket's check passes on a clean project and fails on any violation.
 

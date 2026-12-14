@@ -30,7 +30,7 @@ Númenor adopts Python and TypeScript projects. A Java project gets none of its 
 4. As a maintainer, I want `npm run check` to run the format check, the compile with Error Prone and NullAway, Checkstyle, the layer rules and my own tests, so that one command says whether a change is done.
 5. As a maintainer, I want existing format and lint violations baselined at adoption, so that adoption changes no code and the check passes at once.
 6. As a maintainer, I want a stale baseline entry to fail the check, so that a fixed file cannot regress unnoticed.
-7. As an architect, I want the layer rules enforced on every new class, so that the core cannot reach a framework, the filesystem, the clock or an adapter.
+7. As an architect, I want the layer rules enforced on every new class, so that the core cannot reach a framework, the filesystem or an adapter.
 8. As a maintainer, I want a new `@SuppressWarnings` or a removed `@NullMarked` to fail the check until I approve it, so that an agent cannot silence a violation on its own.
 9. As a maintainer, I want existing classes outside the layers listed as legacy modules, so that only new files must sit in a layer.
 10. As a maintainer, I want `numenor upgrade` to move a Java project to a new kit version and baseline what the new version finds, so that upgrading never turns the check red.
@@ -71,7 +71,7 @@ New behaviour, so by `docs/releasing.md` this is 0.4.0.
 
 ## Testing Decisions
 
-As before: core logic through the core's interface with in-memory fakes; commands end to end against throwaway git repositories with replayed tool output (fixtures captured from the real tools in ticket 02, added to `test/fixtures/projects/`, built from generic projects that cover the shapes the kit must support: a root project and a subfolder project, tab and space indentation, Lombok with MapStruct, a generated-sources folder, an existing ArchUnit dependency); the opt-in real end-to-end test (`NUMENOR_E2E=1`) gains a Java project with a real JDK 21 and Maven: `init`, `check`, a new violation, a layer violation, a grown baseline, a suppression, `approve-loosening`.
+As before: core logic through the core's interface with in-memory fakes; commands end to end against throwaway git repositories with replayed tool output (fixtures captured from the real tools in ticket 02, added to `test/fixtures/java/`, built from generic projects that cover the shapes the kit must support: a root project and a subfolder project, tab and space indentation, Lombok with MapStruct, a generated-sources folder, an existing ArchUnit dependency); the opt-in real end-to-end test (`NUMENOR_E2E=1`) gains a Java project with a real JDK 21 and Maven: `init`, `check`, a new violation, a layer violation, a grown baseline, a suppression, `approve-loosening`.
 
 ## Out of Scope
 

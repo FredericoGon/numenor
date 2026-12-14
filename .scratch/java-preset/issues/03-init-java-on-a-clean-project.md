@@ -14,7 +14,7 @@ Baselines, the check steps, the loosening guard, upgrade and the kit page are la
 
 - [ ] On a throwaway Maven repo with one clean class, `init --java` writes the expected files and `git status` shows only those
 - [ ] Each refusal gives its reason and leaves the tree unchanged
-- [ ] `./mvnw package` is unchanged by the profile (profile inactive); `./mvnw -Pnumenor …` accepts the written configs (checked by hand or in the opt-in e2e test)
+- [ ] `mvn package` is unchanged by the profile (profile inactive); `mvn -Pnumenor …` accepts the written configs (checked by hand or in the opt-in e2e test)
 - [ ] A tab-indented pom and a four-space pom both get a profile in their own style, and every existing comment is unchanged
 - [ ] `--base-branch <name>` is recorded in `numenor.json`
 - [ ] Tested through the CLI entry against temporary git repos, with the process runner faked
