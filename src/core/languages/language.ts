@@ -1,0 +1,117 @@
+import type { CliResult } from "../cli.ts";
+import type { InitResult } from "../init-support.ts";
+import type { Ports, RunResult } from "../ports.ts";
+import type { LanguageSettings } from "../settings.ts";
+import type { StaleEntry } from "../stale-entry.ts";
+
+/** One tool run of the check. */
+export interface Step {
+  readonly name: string;
+  readonly tool: string;
+  readonly args: readonly string[];
+  /** Exit codes that count as passed; only 0 when absent. */
+  readonly passCodes?: readonly number[];
+}
+
+export interface ModulePlacement {
+  /** Code outside the layers that is not in `legacyModules`. */
+  readonly unlisted: readonly string[];
+  /** Entries in `legacyModules` that no longer exist on disk. */
+  readonly stale: readonly string[];
+}
+
+/** Baseline entries that no longer match a violation. */
+export interface StaleReport {
+  readonly stale: readonly StaleEntry[];
+  /** Set when a tool could not be run; the stale entries are then unknown. */
+  readonly error?: string;
+}
+
+/** Where a language reports what its baselines still hold; the engine lays the report out. */
+export interface DebtSink {
+  format(file: string): void;
+  lint(file: string, rule: string, count: number): void;
+  types(file: string, code: string, count: number): void;
+  architecture(file: string): void;
+}
+
+/** The text of a file of the project, or undefined when it is absent. */
+export type ReadFile = (relPath: string) => string | undefined;
+
+export type LooseningFindings =
+  | { readonly status: "found"; readonly loosenings: readonly string[] }
+  | { readonly status: "error"; readonly message: string; readonly summary: string };
+
+/** The code of the language's `numenor.json` text, the check's steps and the kit's files. */
+export interface Language<S extends LanguageSettings = LanguageSettings> {
+  /** The key in the registry and the value of `settings.language`. */
+  readonly id: string;
+  /** The flag that asks `numenor init` for this language. */
+  readonly initFlag: string;
+
+  /** The settings in a parsed `numenor.json`, or the reason they cannot be used. */
+  parseSettings(parsed: Record<string, unknown>): S | string;
+  serializeSettings(settings: S): string;
+  /** The kit-owned files, by path relative to the project folder. */
+  kitFiles(ports: Ports, kitVersion: string, settings: S): Readonly<Record<string, string>>;
+
+  /** The tool steps of the check, in the order they run. */
+  steps(ports: Ports, root: string): readonly Step[];
+  /** Why a step counts as passed without running, or undefined to run it. */
+  skipStep(
+    ports: Ports,
+    root: string,
+    step: Step,
+  ): { readonly reason: string; readonly detail: string } | undefined;
+  /** Whether a finished step passed; may add explanatory lines to `out`. */
+  judgeStep(ports: Ports, root: string, step: Step, run: RunResult, out: string[]): boolean;
+  /** What the output of a failed step adds to "exit code N", or undefined when it adds nothing. */
+  failureNote(step: Step, run: RunResult): string | undefined;
+
+  /** Baseline entries that no longer match a violation; `runs` are the steps' results by name. */
+  staleEntries(
+    ports: Ports,
+    root: string,
+    settings: S,
+    runs: ReadonlyMap<string, RunResult>,
+  ): StaleReport;
+  shrinkBaselines(ports: Ports, root: string, kitVersion: string, settings: S): StaleReport;
+  /** Reports everything the baselines and `legacyModules` still hold. */
+  debt(ports: Ports, root: string, settings: S, sink: DebtSink): void;
+
+  placement(ports: Ports, root: string, settings: S): ModulePlacement;
+  /** The nouns of the placement message: what is placed, and where the layers are. */
+  describePlacement(settings: S): { readonly noun: string; readonly layersDir: string };
+
+  /** Files, besides `.numenor/`, that an upgrade of the kit alone may change. */
+  upgradeFiles(ports: Ports, root: string): readonly string[];
+  /** What the branch loosened since `mergeBase`, as lines the guard sorts and fingerprints. */
+  looseningFindings(
+    ports: Ports,
+    root: string,
+    settings: S,
+    mergeBase: string,
+    upgradeOnly: boolean,
+  ): LooseningFindings;
+
+  init(args: readonly string[], cwd: string, kitVersion: string, ports: Ports): InitResult;
+  upgrade(root: string, kitVersion: string, settings: S, ports: Ports): CliResult;
+}
+
+/** The languages by `settings.language`; there is no default. */
+export type LanguageRegistry = Readonly<Record<string, Language>>;
+
+/** The language for `id`, or undefined when the registry has none. */
+export function findLanguage(registry: LanguageRegistry, id: unknown): Language | undefined {
+  return typeof id === "string" && Object.hasOwn(registry, id) ? registry[id] : undefined;
+}
+
+/**
+ * The language of settings that `readProjectSettings` returned, which has already checked that the
+ * registry holds it.
+ */
+export function languageOf(registry: LanguageRegistry, settings: LanguageSettings): Language {
+  const language = findLanguage(registry, settings.language);
+  if (language === undefined) throw new Error(`no language "${settings.language}" is registered`);
+  return language;
+}

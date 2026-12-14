@@ -1,8 +1,12 @@
 import { isAbsolute, join, relative } from "node:path";
+import type { Ports } from "../../ports.ts";
+import { serializeSettings } from "../../settings.ts";
+import type { StaleEntry } from "../../stale-entry.ts";
+import type { StaleReport } from "../language.ts";
 import { generateNumenorDir } from "./kit-files.ts";
-import { checkModulePlacement } from "./module-placement.ts";
-import type { Ports } from "./ports.ts";
-import { serializeSettings, type Settings } from "./settings.ts";
+import { pythonKit } from "./kit.ts";
+import { checkModulePlacement } from "./placement.ts";
+import type { PythonSettings } from "./settings.ts";
 import {
   isFileEntry,
   readRuffBaselines,
@@ -31,15 +35,6 @@ export const TYPES_UNBASELINED = [
   ...["basedpyright", "--outputjson", "--baselinefile", NO_TYPE_BASELINE],
 ];
 export const TYPES_WRITE_BASELINE = [...UV_RUN, "basedpyright", "--writebaseline"];
-
-export type BaselineKind = "lint" | "format" | "types" | "architecture";
-
-export interface StaleEntry {
-  readonly kind: BaselineKind;
-  readonly file: string;
-  /** A rule code; absent for the format baseline. */
-  readonly rule?: string;
-}
 
 export interface BaselineCounts {
   readonly lint: number;
@@ -219,12 +214,6 @@ function staleFrom(baselines: RuffBaselines, types: TypeBaseline, found: Violati
   return stale;
 }
 
-export interface StaleReport {
-  readonly stale: readonly StaleEntry[];
-  /** Set when a tool could not be run; the stale entries are then unknown. */
-  readonly error?: string;
-}
-
 /** Entries in the three baselines that no longer match a violation. */
 export function findStale(ports: Ports, root: string): StaleReport {
   try {
@@ -242,7 +231,7 @@ export function shrinkBaselines(
   ports: Ports,
   root: string,
   kitVersion: string,
-  settings: Settings,
+  settings: PythonSettings,
 ): StaleReport {
   try {
     const found = measure(ports, root);
@@ -278,12 +267,12 @@ export function shrinkBaselines(
     }
     if (staleArch.length > 0) {
       const removed = new Set(staleArch);
-      const next: Settings = {
+      const next: PythonSettings = {
         ...settings,
         legacyModules: settings.legacyModules.filter((mod) => !removed.has(mod)),
       };
       ports.fs.writeText(join(root, "numenor.json"), serializeSettings(next));
-      const importLinter = generateNumenorDir(kitVersion, ports.pythonKit(), next)[
+      const importLinter = generateNumenorDir(kitVersion, pythonKit(ports), next)[
         ".numenor/importlinter.toml"
       ];
       if (importLinter !== undefined) {
@@ -378,15 +367,6 @@ function typeCounts(baseline: TypeBaseline): Map<string, number> {
     }
   }
   return counts;
-}
-
-export function describeStale(entry: StaleEntry): string {
-  if (entry.kind === "lint")
-    return `lint baseline: ${entry.file} ${entry.rule ?? ""} (no violation)`;
-  if (entry.kind === "format") return `format baseline: ${entry.file} (already formatted)`;
-  if (entry.kind === "architecture")
-    return `architecture baseline: ${entry.file} (module no longer exists)`;
-  return `type baseline: ${entry.file} ${entry.rule ?? ""} (no matching error)`;
 }
 
 export { ToolFailure };

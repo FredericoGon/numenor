@@ -1,3 +1,5 @@
+import type { LanguageRegistry } from "./languages/language.ts";
+
 export interface FileSystem {
   exists(path: string): boolean;
   isDirectory(path: string): boolean;
@@ -40,32 +42,15 @@ export interface ProcessRunner {
   run(command: string, args: readonly string[], cwd: string): RunResult;
 }
 
-/** The kit's Python presets, as shipped in `kit/python/`. */
-export interface PythonKit {
-  readonly ruffToml: string;
-  readonly basedpyrightToml: string;
-  /** Tool name to exact version. */
-  readonly versions: Readonly<Record<string, string>>;
+/** What every language's kit holds; a language narrows it to its own presets. */
+export interface Kit {
   /** Page path under `.numenor/pages/` (for example `architecture/hexagonal.md`) to content. */
   readonly pages: Readonly<Record<string, string>>;
   /** The "Coding standards" section added to `CLAUDE.md` or `AGENTS.md`. */
   readonly guidanceSection: string;
   /** The link block at the top of `docs/coding-standards.md`. */
   readonly standardsLinkBlock: string;
-}
-
-/** The kit's TypeScript presets, as shipped in `kit/typescript/`. */
-export interface TypescriptKit {
-  readonly eslintConfig: string;
-  readonly tsconfig: string;
-  readonly prettierConfig: string;
-  /** Page path under `.numenor/pages/` to content. */
-  readonly pages: Readonly<Record<string, string>>;
-  /** The "Coding standards" section added to `CLAUDE.md` or `AGENTS.md`. */
-  readonly guidanceSection: string;
-  /** The link block at the top of `docs/coding-standards.md`. */
-  readonly standardsLinkBlock: string;
-  /** npm package name to exact version. */
+  /** Tool name to exact version. */
   readonly versions: Readonly<Record<string, string>>;
 }
 
@@ -73,6 +58,8 @@ export interface Ports {
   readonly fs: FileSystem;
   readonly git: Git;
   readonly runner: ProcessRunner;
-  readonly pythonKit: () => PythonKit;
-  readonly typescriptKit: () => TypescriptKit;
+  /** The kit's presets for the language with this registry key, as shipped in `kit/<language>/`. */
+  readonly kit: (language: string) => Kit;
+  /** The languages the kit supports, by `settings.language`. */
+  readonly languages: LanguageRegistry;
 }

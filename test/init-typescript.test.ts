@@ -10,7 +10,7 @@ import {
   extendPrettierConfig,
   spellOutInclude,
   unextendTsconfig,
-} from "../src/core/typescript-configs.ts";
+} from "../src/core/languages/typescript/configs.ts";
 import { main } from "../src/entrypoints/main.ts";
 
 const FLAGS = ["init", "--typescript", "--pattern", "hexagonal"];

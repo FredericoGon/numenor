@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
-import type { PythonKit, TypescriptKit } from "../core/ports.ts";
+import type { Kit } from "../core/ports.ts";
+import type { PythonKit } from "../core/languages/python/kit.ts";
+import type { TypescriptKit } from "../core/languages/typescript/kit.ts";
 
 const PYTHON_PAGES = ["principles.md", "python.md", "architecture/hexagonal.md"];
 const TYPESCRIPT_PAGES = ["principles.md", "typescript.md", "architecture/hexagonal.md"];
@@ -35,4 +37,16 @@ export function readTypescriptKit(): TypescriptKit {
     standardsLinkBlock: kitText("typescript/standards-link-block.md"),
     versions,
   };
+}
+
+const KIT_READERS: Readonly<Record<string, () => Kit>> = {
+  python: readPythonKit,
+  typescript: readTypescriptKit,
+};
+
+/** The kit of the language with this registry key. */
+export function readKit(language: string): Kit {
+  const read = Object.hasOwn(KIT_READERS, language) ? KIT_READERS[language] : undefined;
+  if (read === undefined) throw new Error(`the kit has no presets for "${language}"`);
+  return read();
 }

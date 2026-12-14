@@ -1,13 +1,7 @@
 import { isAbsolute, join, relative } from "node:path";
-import { ruffConfigFor, readRuffBaselines } from "./ruff-config.ts";
+import { languageOf } from "./languages/language.ts";
 import type { Ports } from "./ports.ts";
-import { readTypeBaseline, typeKey } from "./ratchet.ts";
-import type { Settings, TypescriptSettings } from "./settings.ts";
-import {
-  readTypescriptFormatBaseline,
-  readTypescriptLintBaseline,
-  readTypescriptTypeBaseline,
-} from "./typescript-baselines.ts";
+import type { LanguageSettings } from "./settings.ts";
 
 interface FileDebt {
   readonly file: string;
@@ -22,17 +16,6 @@ interface FileDebt {
 
 function compare(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
-}
-
-/** The file a dotted module name stands for, so its architecture entry sits with its other debt. */
-function moduleFile(ports: Ports, root: string, settings: Settings, module: string): string {
-  const base = [settings.packageRoot === "src" ? "src" : "", ...module.split(".")]
-    .filter((part) => part !== "")
-    .join("/");
-  for (const candidate of [`${base}.py`, `${base}/__init__.py`]) {
-    if (ports.fs.exists(join(root, candidate))) return candidate;
-  }
-  return module;
 }
 
 /**
@@ -53,11 +36,7 @@ function countedRules(rules: ReadonlyMap<string, number>): string {
 }
 
 /** Everything the baselines still record, grouped by file, biggest debts first, with totals. */
-export function debtReport(
-  ports: Ports,
-  root: string,
-  settings: Settings | TypescriptSettings,
-): string {
+export function debtReport(ports: Ports, root: string, settings: LanguageSettings): string {
   const files = new Map<string, FileDebt>();
   const entry = (file: string): FileDebt => {
     let debt = files.get(file);
@@ -95,32 +74,17 @@ export function debtReport(
     debt.total += count;
     totals.types += count;
   };
-  if (settings.language === "typescript") {
-    for (const file of readTypescriptFormatBaseline(ports, root)) addFormat(file);
-    for (const [file, rules] of Object.entries(readTypescriptLintBaseline(ports, root))) {
-      for (const [rule, count] of Object.entries(rules)) addLint(file, rule, count);
-    }
-    for (const [file, codes] of Object.entries(readTypescriptTypeBaseline(ports, root))) {
-      for (const [code, count] of Object.entries(codes)) addTypes(file, code, count);
-    }
-  } else {
-    const ruff = readRuffBaselines(ports, root, ruffConfigFor(ports, root));
-    for (const file of ruff.format) addFormat(file);
-    for (const [file, rules] of ruff.lint) {
-      for (const rule of rules) addLint(file, rule, 1);
-    }
-    for (const [key, entries] of Object.entries(readTypeBaseline(ports, root).files)) {
-      for (const item of entries) addTypes(typeKey(key), item.code, 1);
-    }
-  }
-  for (const module of settings.legacyModules) {
-    const debt = entry(
-      settings.language === "typescript" ? module : moduleFile(ports, root, settings, module),
-    );
-    debt.architecture = true;
-    debt.total += 1;
-    totals.architecture += 1;
-  }
+  languageOf(ports.languages, settings).debt(ports, root, settings, {
+    format: addFormat,
+    lint: addLint,
+    types: addTypes,
+    architecture: (file) => {
+      const debt = entry(file);
+      debt.architecture = true;
+      debt.total += 1;
+      totals.architecture += 1;
+    },
+  });
 
   for (const debt of [...files.values()]) {
     const target = linkTarget(ports, root, debt.file);

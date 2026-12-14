@@ -1,36 +1,32 @@
-export interface Settings {
+/** What every language's `numenor.json` holds; each language adds its own fields. */
+export interface LanguageSettings {
   readonly version: 1;
-  readonly language: "python";
+  /** The key of the language in the registry. */
+  readonly language: string;
   readonly pattern: "hexagonal";
-  readonly package: string;
-  readonly packageRoot: "." | "src";
   readonly baseBranch: string;
-  /** Full dotted names of the modules that sit outside the layers. */
+  /** What sits outside the layers: dotted module names or file paths, as the language defines. */
   readonly legacyModules: readonly string[];
 }
 
-/** `numenor.json` of a TypeScript project: no package; the layers are always under `src/`. */
-export interface TypescriptSettings {
-  readonly version: 1;
-  readonly language: "typescript";
-  readonly pattern: "hexagonal";
-  readonly baseBranch: string;
-  /** Paths, relative to the project folder, of the files that sit outside the layers. */
-  readonly legacyModules: readonly string[];
+/** True when `parsed` is an object with the fields every language's settings share. */
+export function hasCommonSettings(parsed: unknown): parsed is Record<string, unknown> {
+  return (
+    typeof parsed === "object" &&
+    parsed !== null &&
+    !Array.isArray(parsed) &&
+    "baseBranch" in parsed &&
+    typeof parsed.baseBranch === "string" &&
+    parsed.baseBranch.trim() !== "" &&
+    "legacyModules" in parsed &&
+    Array.isArray(parsed.legacyModules)
+  );
 }
 
-const PRETTIER_WIDTH = 100;
+export const INCOMPLETE_SETTINGS =
+  "numenor.json is missing `package`, `baseBranch` or `legacyModules`";
 
-/** Pretty-printed like Prettier does, so `prettier --check` accepts the file: short arrays on one line. */
-function prettierJson(settings: TypescriptSettings): string {
-  const text = JSON.stringify(settings, null, 2);
-  const inline = `  "legacyModules": ${JSON.stringify(settings.legacyModules).replaceAll('","', '", "')}`;
-  const expanded = /^ {2}"legacyModules": \[[^\]]*\]/m;
-  return inline.length < PRETTIER_WIDTH ? text.replace(expanded, inline) : text;
-}
-
-export function serializeSettings(settings: Settings | TypescriptSettings): string {
-  const text =
-    settings.language === "typescript" ? prettierJson(settings) : JSON.stringify(settings, null, 2);
-  return `${text}\n`;
+/** The plain form of `numenor.json`; a language that needs another layout formats it itself. */
+export function serializeSettings(settings: LanguageSettings): string {
+  return `${JSON.stringify(settings, null, 2)}\n`;
 }

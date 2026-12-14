@@ -68,4 +68,33 @@ describe("layer rules", () => {
     expect(result.code).not.toBe(0);
     expect(result.out).toContain("adapters-not-to-entrypoints");
   });
+
+  it("rejects the engine importing a language's directory", () => {
+    const result = cruise({
+      "src/core/engine.ts": 'import { x } from "./languages/a/x.ts"; export { x };',
+      "src/core/languages/a/x.ts": "export const x = 1;",
+    });
+    expect(result.code).not.toBe(0);
+    expect(result.out).toContain("engine-not-to-a-language");
+  });
+
+  it("rejects one language importing another", () => {
+    const result = cruise({
+      "src/core/languages/a/x.ts": 'import { y } from "../b/y.ts"; export { y };',
+      "src/core/languages/b/y.ts": "export const y = 1;",
+    });
+    expect(result.code).not.toBe(0);
+    expect(result.out).toContain("languages-independent");
+  });
+
+  it("accepts a language importing the engine and its own files, and the registry the languages", () => {
+    const result = cruise({
+      "src/core/languages/a/x.ts":
+        'import { e } from "../../engine.ts"; import { z } from "./z.ts"; export const x = e + z;',
+      "src/core/languages/a/z.ts": "export const z = 1;",
+      "src/core/engine.ts": "export const e = 1;",
+      "src/core/languages/registry.ts": 'import { x } from "./a/x.ts"; export { x };',
+    });
+    expect(result.code).toBe(0);
+  });
 });

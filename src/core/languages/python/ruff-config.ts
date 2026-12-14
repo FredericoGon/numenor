@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import type { Ports } from "./ports.ts";
+import type { Ports } from "../../ports.ts";
 import { readStringArray, readStringLists, setStringArray, setTableBody } from "./toml-text.ts";
 
 /** Where the project's own Ruff settings live, and what its tables are called there. */

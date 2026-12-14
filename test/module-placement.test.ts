@@ -1,14 +1,15 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { generateNumenorDir } from "../src/core/kit-files.ts";
+import { generateNumenorDir } from "../src/core/languages/python/kit-files.ts";
 import {
   checkModulePlacement,
   findLegacyModules,
   parseImportLinterOutput,
-} from "../src/core/module-placement.ts";
-import type { FileSystem, PythonKit } from "../src/core/ports.ts";
-import type { Settings } from "../src/core/settings.ts";
+} from "../src/core/languages/python/placement.ts";
+import type { PythonKit } from "../src/core/languages/python/kit.ts";
+import type { FileSystem } from "../src/core/ports.ts";
+import type { PythonSettings } from "../src/core/languages/python/settings.ts";
 
 const here = new URL(".", import.meta.url).pathname;
 
@@ -138,7 +139,7 @@ describe("module placement in core", () => {
   });
 
   it("generates importlinter.toml forbidding legacy modules and all seven I/O libraries in core", () => {
-    const settings: Settings = {
+    const settings: PythonSettings = {
       version: 1,
       language: "python",
       pattern: "hexagonal",

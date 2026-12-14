@@ -1,10 +1,11 @@
 import { dirname, join } from "node:path";
-import { checkTypescriptPlacement } from "./module-placement.ts";
-import type { Ports, RunResult } from "./ports.ts";
-import type { StaleEntry } from "./ratchet.ts";
-import { serializeSettings, type TypescriptSettings } from "./settings.ts";
-import { generateTypescriptNumenorDir } from "./typescript-kit-files.ts";
-import { isRecord } from "./toml-parse.ts";
+import { checkTypescriptPlacement } from "./placement.ts";
+import type { Ports, RunResult } from "../../ports.ts";
+import type { StaleEntry } from "../../stale-entry.ts";
+import { serializeTypescriptSettings, type TypescriptSettings } from "./settings.ts";
+import { typescriptKit } from "./kit.ts";
+import { generateTypescriptNumenorDir } from "./kit-files.ts";
+import { isRecord } from "../../toml-parse.ts";
 
 const SUPPRESSIONS_FILE = "eslint-suppressions.json";
 const SUPPRESSIONS_PRUNED_FILE = "eslint-suppressions.pruned.tmp.json";
@@ -386,8 +387,8 @@ function shrinkLegacyModules(
     ...settings,
     legacyModules: settings.legacyModules.filter((file) => !gone.has(file)),
   };
-  ports.fs.writeText(join(root, "numenor.json"), serializeSettings(next));
-  const generated = generateTypescriptNumenorDir(kitVersion, ports.typescriptKit(), next);
+  ports.fs.writeText(join(root, "numenor.json"), serializeTypescriptSettings(next));
+  const generated = generateTypescriptNumenorDir(kitVersion, typescriptKit(ports), next);
   const config = ".numenor/dependency-cruiser.cjs";
   const text = generated[config];
   if (text !== undefined) ports.fs.writeText(join(root, config), text);

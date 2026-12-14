@@ -5,14 +5,15 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { debtReport } from "../src/core/debt-report.ts";
 import type { FileSystem, Ports, ProcessRunner, RunResult } from "../src/core/ports.ts";
-import type { TypescriptSettings } from "../src/core/settings.ts";
+import { LANGUAGES } from "../src/core/languages/registry.ts";
+import type { TypescriptSettings } from "../src/core/languages/typescript/settings.ts";
 import {
   findStaleTypescript,
   parseTscOutput,
   recordTypescriptBaselines,
   shrinkTypescriptBaselines,
   uncoveredErrors,
-} from "../src/core/typescript-baselines.ts";
+} from "../src/core/languages/typescript/baselines.ts";
 import { main } from "../src/entrypoints/main.ts";
 
 /** Output of the real tools (eslint 10.17, prettier 3.10, tsc 6.0) on a throwaway project. */
@@ -81,15 +82,12 @@ const SETTINGS: TypescriptSettings = {
 };
 
 function portsOf(fs: FileSystem, runner: ProcessRunner): Ports {
-  const unused = () => {
-    throw new Error("not used");
-  };
   return {
     fs,
     runner,
     git: { topLevel: (cwd: string) => cwd } as Ports["git"],
-    pythonKit: unused,
-    typescriptKit: () => ({
+    languages: LANGUAGES,
+    kit: () => ({
       eslintConfig: "",
       tsconfig: "",
       prettierConfig: "",

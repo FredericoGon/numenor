@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isFileEntry } from "../src/core/ruff-config.ts";
+import { isFileEntry } from "../src/core/languages/python/ruff-config.ts";
 
 describe("isFileEntry", () => {
   it("accepts every kind of file ruff format checks", () => {

@@ -18,6 +18,21 @@ module.exports = {
       to: { path: IO_MODULES, dependencyTypes: ["core"] },
     },
     {
+      name: "engine-not-to-a-language",
+      comment:
+        "the shared engine reaches a language only through the Language interface; the registry is the one place that names them",
+      severity: "error",
+      from: { path: "^src/core/", pathNot: "^src/core/languages/" },
+      to: { path: "^src/core/languages/[^/]+/" },
+    },
+    {
+      name: "languages-independent",
+      comment: "a language's directory does not import another language's",
+      severity: "error",
+      from: { path: "^src/core/languages/([^/]+)/" },
+      to: { path: "^src/core/languages/[^/]+/", pathNot: "^src/core/languages/$1/" },
+    },
+    {
       name: "adapters-not-to-entrypoints",
       comment: "adapters do not import entrypoints",
       severity: "error",

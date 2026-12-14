@@ -3,8 +3,11 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { runCli } from "../src/core/cli.ts";
 import { evaluateLooseningGuard, looseningFingerprint } from "../src/core/loosening.ts";
-import type { FileSystem, Git, Ports, PythonKit } from "../src/core/ports.ts";
-import { serializeSettings, type Settings } from "../src/core/settings.ts";
+import { LANGUAGES } from "../src/core/languages/registry.ts";
+import type { PythonKit } from "../src/core/languages/python/kit.ts";
+import type { PythonSettings } from "../src/core/languages/python/settings.ts";
+import type { FileSystem, Git, Ports } from "../src/core/ports.ts";
+import { serializeSettings } from "../src/core/settings.ts";
 
 const here = new URL(".", import.meta.url).pathname;
 
@@ -14,7 +17,7 @@ const REAL_TYPE_BASELINE = (
   }
 ).typeBaseline;
 
-const BASE_SETTINGS: Settings = {
+const BASE_SETTINGS: PythonSettings = {
   version: 1,
   language: "python",
   pattern: "hexagonal",
@@ -137,10 +140,8 @@ function fakePorts(
       fs,
       git,
       runner: { run: () => ({ exitCode: 0, stdout: "", stderr: "" }) },
-      pythonKit: () => dummyKit,
-      typescriptKit: () => {
-        throw new Error("not a TypeScript project");
-      },
+      kit: () => dummyKit,
+      languages: LANGUAGES,
     },
   };
 }
@@ -156,7 +157,7 @@ function baseWorkingFiles(overrides: Record<string, string> = {}): Record<string
 
 describe("loosening detection in core", () => {
   it("passes when nothing is looser than the merge-base, including shrunk baselines", () => {
-    const shrunkSettings: Settings = { ...BASE_SETTINGS, legacyModules: [] };
+    const shrunkSettings: PythonSettings = { ...BASE_SETTINGS, legacyModules: [] };
     const shrunkPyproject = [
       "[project]",
       'name = "myapp"',
@@ -185,7 +186,7 @@ describe("loosening detection in core", () => {
   });
 
   it("detects growing each of the four baselines, including multi-line arrays and duplicate type codes", () => {
-    const grownSettings: Settings = {
+    const grownSettings: PythonSettings = {
       ...BASE_SETTINGS,
       legacyModules: ["myapp.legacy", "myapp.extra_old"],
     };
@@ -361,7 +362,7 @@ describe("loosening detection in core", () => {
     const missing = fakePorts(baseWorkingFiles(), {
       refs: { HEAD: "c-feat" },
     });
-    const missingSettings: Settings = { ...BASE_SETTINGS, baseBranch: "develop" };
+    const missingSettings: PythonSettings = { ...BASE_SETTINGS, baseBranch: "develop" };
     const missingResult = evaluateLooseningGuard(missing.ports, "/repo", missingSettings);
     expect(missingResult.status).toBe("error");
     if (missingResult.status === "error") {
@@ -501,7 +502,10 @@ describe("loosening detection in core", () => {
 describe("upgrade-only branches", () => {
   const readme = (version: string) =>
     `# Númenor\n\nThis folder is managed by Númenor ${version}. Do not edit it.\n`;
-  const grown: Settings = { ...BASE_SETTINGS, legacyModules: ["myapp.legacy", "myapp.extra_old"] };
+  const grown: PythonSettings = {
+    ...BASE_SETTINGS,
+    legacyModules: ["myapp.legacy", "myapp.extra_old"],
+  };
   const baseCommit = {
     "numenor.json": serializeSettings(BASE_SETTINGS),
     "pyproject.toml": BASE_PYPROJECT,

@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { readTypescriptKit } from "../src/adapters/kit.ts";
-import type { ProcessRunner, RunResult, TypescriptKit } from "../src/core/ports.ts";
+import type { TypescriptKit } from "../src/core/languages/typescript/kit.ts";
+import type { ProcessRunner, RunResult } from "../src/core/ports.ts";
 import { main } from "../src/entrypoints/main.ts";
 
 const TOOLS = JSON.parse(
@@ -83,7 +84,7 @@ function run(
   runner: ProcessRunner,
   ...args: string[]
 ) {
-  return main(args, { version, cwd: dir, ports: { runner, typescriptKit: () => kit } });
+  return main(args, { version, cwd: dir, ports: { runner, kit: () => kit } });
 }
 
 /** A TypeScript project adopted with kit 0.1.0 on main, with a branch `upgrade` checked out. */

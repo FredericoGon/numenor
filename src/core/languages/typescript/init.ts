@@ -1,11 +1,13 @@
 import { dirname, join } from "node:path";
-import { typescriptAdoptionDocs, type WrittenFile } from "./adoption-docs.ts";
-import { readProjectSettings, runCheckSteps, type StepResult } from "./check.ts";
-import { indentOf, jsonObject, Refusal, type InitResult } from "./init-support.ts";
-import { initFolder, type ProjectLocation } from "./project-folder.ts";
-import { findTypescriptLegacyFiles } from "./module-placement.ts";
-import type { Ports } from "./ports.ts";
-import { serializeSettings, type TypescriptSettings } from "./settings.ts";
+import type { WrittenFile } from "../../adoption-docs.ts";
+import { readProjectSettings, runCheckSteps, type StepResult } from "../../check.ts";
+import { indentOf, jsonObject, Refusal, type InitResult } from "../../init-support.ts";
+import { initFolder, type ProjectLocation } from "../../project-folder.ts";
+import { findTypescriptLegacyFiles } from "./placement.ts";
+import type { Ports } from "../../ports.ts";
+import { serializeTypescriptSettings, type TypescriptSettings } from "./settings.ts";
+import { typescriptAdoptionDocs } from "./docs.ts";
+import { typescriptKit } from "./kit.ts";
 import {
   extendDependencyCruiserConfig,
   extendEslintConfig,
@@ -14,13 +16,13 @@ import {
   NEW_ESLINT_CONFIG,
   NEW_PRETTIER_CONFIG,
   NEW_TSCONFIG,
-} from "./typescript-configs.ts";
+} from "./configs.ts";
 import {
   recordTypescriptBaselines,
   ToolFailure,
   type TypescriptBaselineCounts,
-} from "./typescript-baselines.ts";
-import { generateTypescriptNumenorDir } from "./typescript-kit-files.ts";
+} from "./baselines.ts";
+import { generateTypescriptNumenorDir } from "./kit-files.ts";
 
 const REQUIRED_FLAGS = "--typescript --pattern hexagonal";
 const LAYERS = ["core", "adapters", "entrypoints"];
@@ -72,19 +74,11 @@ interface Plan {
   readonly legacyModules: readonly string[];
 }
 
-/** True when the arguments ask for the TypeScript preset. */
-export function wantsTypescript(args: readonly string[]): boolean {
-  return args.includes("--typescript");
-}
-
 function parseArgs(args: readonly string[]): TypescriptOptions {
   const values = new Map<string, string>();
   for (let i = 0; i < args.length; i++) {
     const arg = args[i] ?? "";
     if (arg === "--typescript") continue;
-    if (arg === "--python") {
-      throw new Refusal("--python and --typescript cannot be used together");
-    }
     const [flag = "", inline] = arg.split(/=(.*)/s, 2);
     if (flag !== "--pattern" && flag !== "--base-branch") {
       throw new Refusal(`unknown argument: ${arg}\nrequired flags: ${REQUIRED_FLAGS}`);
@@ -269,7 +263,7 @@ function planPackageJson(
   manifest: Record<string, unknown>,
 ): void {
   const text = ports.fs.readText(join(root, "package.json"));
-  const kit = ports.typescriptKit();
+  const kit = typescriptKit(ports);
   const dev =
     typeof manifest.devDependencies === "object" && manifest.devDependencies !== null
       ? (manifest.devDependencies as Record<string, unknown>)
@@ -323,9 +317,9 @@ function planInit(
     baseBranch: options.baseBranch,
     legacyModules,
   };
-  const generated = generateTypescriptNumenorDir(kitVersion, ports.typescriptKit(), settings);
+  const generated = generateTypescriptNumenorDir(kitVersion, typescriptKit(ports), settings);
   for (const [path, text] of Object.entries(generated)) plan.files.set(path, text);
-  plan.files.set("numenor.json", serializeSettings(settings));
+  plan.files.set("numenor.json", serializeTypescriptSettings(settings));
   for (const [path, text] of layerFiles(ports, root)) plan.files.set(path, text);
   return plan;
 }

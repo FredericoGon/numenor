@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ProcessRunner, RunResult } from "../src/core/ports.ts";
-import { typescriptLoosenings } from "../src/core/typescript-loosening.ts";
-import { findTypescriptSuppressions } from "../src/core/suppressions.ts";
+import { typescriptLoosenings } from "../src/core/languages/typescript/loosening.ts";
+import { findTypescriptSuppressions } from "../src/core/languages/typescript/loosening.ts";
 import { main } from "../src/entrypoints/main.ts";
 
 const TOOLS = JSON.parse(

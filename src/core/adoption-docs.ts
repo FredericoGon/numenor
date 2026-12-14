@@ -1,7 +1,6 @@
 import { join } from "node:path";
 import { type ProjectLocation, pathFromRoot } from "./project-folder.ts";
-import type { Ports } from "./ports.ts";
-import type { BaselineCounts } from "./ratchet.ts";
+import type { Kit, Ports } from "./ports.ts";
 
 /** A file `init` writes after the baselines are recorded. */
 export interface WrittenFile {
@@ -93,15 +92,6 @@ function standardsFile(ports: Ports, root: string, standardsLinkBlock: string): 
   return { path, text: `${block}\n${ports.fs.readText(join(root, path))}` };
 }
 
-function gitignoreFile(ports: Ports, root: string): WrittenFile | undefined {
-  const path = ".gitignore";
-  const existing = ports.fs.exists(join(root, path)) ? ports.fs.readText(join(root, path)) : "";
-  const covered = existing.split(/\r?\n/).some((line) => /^\/?\.coverage$/.test(line.trim()));
-  if (covered) return undefined;
-  const separator = existing === "" || existing.endsWith("\n") ? "" : "\n";
-  return { path, text: `${existing}${separator}.coverage\n` };
-}
-
 function nextAdrNumber(ports: Ports, root: string): string {
   let max = 0;
   for (const entry of ports.fs.readDirectory(join(root, "docs/adr"))) {
@@ -111,91 +101,19 @@ function nextAdrNumber(ports: Ports, root: string): string {
   return String(max + 1).padStart(4, "0");
 }
 
-function adoptionAdr(packageName: string, legacyModules: number, counts: BaselineCounts): string {
-  return [
-    "# Adopt Númenor, with the hexagonal pattern as the target layout",
-    "",
-    "This project adopts the Númenor coding-standards kit for Python. The kit's pages and tool presets",
-    "are committed under `.numenor/`, and `npm run check` runs the format check, Ruff, basedpyright,",
-    "import-linter and pytest.",
-    "",
-    `The target layout is the hexagonal pattern: \`${packageName}.core\`, \`${packageName}.adapters\` and`,
-    `\`${packageName}.entrypoints\`, with imports pointing inwards. Adoption moved no existing code. Modules`,
-    "outside the layers are legacy modules, listed in `numenor.json`.",
-    "",
-    "Existing violations are held by a ratchet: they are recorded as baselines that can only shrink.",
-    "The check fails on a stale entry, on a new module outside the layers, and on any loosening",
-    "compared with the base branch.",
-    "",
-    "## Starting baseline",
-    "",
-    `- Lint: ${String(counts.lint)} (file, rule) entries`,
-    `- Format: ${String(counts.format)} files not yet formatted`,
-    `- Types: ${String(counts.types)} basedpyright baseline entries`,
-    `- Architecture: ${String(legacyModules)} legacy modules`,
-    "",
-  ].join("\n");
-}
-
-export function adoptionDocs(
+/** The guidance, the standards page and the adoption ADR, then the language's `extra` files. */
+export function adoptionFiles(
   ports: Ports,
   location: ProjectLocation,
-  packageName: string,
-  legacyModules: number,
-  counts: BaselineCounts,
+  kit: Kit,
+  adrText: string,
+  extra: readonly WrittenFile[] = [],
 ): WrittenFile[] {
   const root = location.folder;
-  const kit = ports.pythonKit();
-  const adr = {
-    path: `docs/adr/${nextAdrNumber(ports, root)}-adopt-numenor.md`,
-    text: adoptionAdr(packageName, legacyModules, counts),
-  };
-  const gitignore = gitignoreFile(ports, root);
   return [
     guidanceFile(ports, location, kit.guidanceSection),
     standardsFile(ports, root, kit.standardsLinkBlock),
-    adr,
-    ...(gitignore === undefined ? [] : [gitignore]),
-  ];
-}
-
-function typescriptAdoptionAdr(legacyModules: number): string {
-  return [
-    "# Adopt Númenor, with the hexagonal pattern as the target layout",
-    "",
-    "This project adopts the Númenor coding-standards kit for TypeScript. The kit's pages and tool",
-    "presets are committed under `.numenor/`: ESLint with typescript-eslint, Prettier, `tsc --noEmit`",
-    "and dependency-cruiser, next to the project's own `npm test`. `npm run check` runs them.",
-    "",
-    "The target layout is the hexagonal pattern: `src/core`, `src/adapters` and `src/entrypoints`,",
-    "with imports pointing inwards. Adoption moved no existing code. Files outside the layers are",
-    "legacy modules, listed in `numenor.json`.",
-    "",
-    "Existing violations are held by a ratchet: they are recorded as baselines that can only shrink.",
-    "The check fails on a stale entry, on a new module outside the layers, and on any loosening",
-    "compared with the base branch.",
-    "",
-    "## Starting baseline",
-    "",
-    `- Architecture: ${String(legacyModules)} legacy modules`,
-    "",
-  ].join("\n");
-}
-
-/** The guidance, the standards page and the adoption ADR of a TypeScript project. */
-export function typescriptAdoptionDocs(
-  ports: Ports,
-  location: ProjectLocation,
-  legacyModules: number,
-): WrittenFile[] {
-  const root = location.folder;
-  const kit = ports.typescriptKit();
-  return [
-    guidanceFile(ports, location, kit.guidanceSection),
-    standardsFile(ports, root, kit.standardsLinkBlock),
-    {
-      path: `docs/adr/${nextAdrNumber(ports, root)}-adopt-numenor.md`,
-      text: typescriptAdoptionAdr(legacyModules),
-    },
+    { path: `docs/adr/${nextAdrNumber(ports, root)}-adopt-numenor.md`, text: adrText },
+    ...extra,
   ];
 }

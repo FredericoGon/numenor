@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { readPythonKit } from "../src/adapters/kit.ts";
-import type { ProcessRunner, PythonKit } from "../src/core/ports.ts";
+import type { PythonKit } from "../src/core/languages/python/kit.ts";
+import type { ProcessRunner } from "../src/core/ports.ts";
 import { main } from "../src/entrypoints/main.ts";
 
 const here = new URL(".", import.meta.url).pathname;
@@ -82,7 +83,7 @@ function run(
   runner: ProcessRunner,
   ...args: string[]
 ) {
-  return main(args, { version, cwd: dir, ports: { runner, pythonKit: () => kit } });
+  return main(args, { version, cwd: dir, ports: { runner, kit: () => kit } });
 }
 
 /** The legacy project adopted with kit 0.1.0, committed on main, with a branch `upgrade` checked out. */
