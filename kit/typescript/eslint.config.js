@@ -12,7 +12,7 @@ export default tseslint.config(
   {
     languageOptions: {
       parserOptions: {
-        projectService: { allowDefaultProject: ["*.config.js"] },
+        projectService: { allowDefaultProject: ["*.config.{js,mjs,cjs,ts,mts,cts}"] },
         tsconfigRootDir: join(import.meta.dirname, ".."),
       },
     },

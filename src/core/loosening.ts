@@ -397,6 +397,7 @@ const UPGRADE_FILES = new Set([
   "eslint-suppressions.json",
   ".numenor-baseline/types.json",
   ".prettierignore",
+  "tsconfig.json",
 ]);
 
 /**

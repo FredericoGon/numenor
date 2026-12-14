@@ -7,7 +7,7 @@ const DEPCRUISE_KIT = "./.numenor/dependency-cruiser.cjs";
 
 export const NEW_ESLINT_CONFIG = `import numenor from "${ESLINT_KIT}";\n\nexport default [...numenor];\n`;
 export const NEW_PRETTIER_CONFIG = `export { default } from "${PRETTIER_KIT}";\n`;
-export const NEW_TSCONFIG = `{\n  "extends": "${TSCONFIG_KIT}"\n}\n`;
+export const NEW_TSCONFIG = `{\n  "include": ["**/*"]\n}\n`;
 
 /** Puts `item` first inside the bracket that opens at `open`, keeping the file's own layout. */
 function insertFirst(text: string, open: number, item: string): string {
@@ -125,57 +125,17 @@ function maskJsonc(text: string): string {
   return out.slice(0, text.length);
 }
 
-function matching(masked: string, open: number): number {
-  let depth = 0;
-  for (let i = open; i < masked.length; i++) {
-    const char = masked[i];
-    if (char === "[" || char === "{") depth++;
-    if (char === "]" || char === "}") depth--;
-    if (depth === 0) return i;
-  }
-  return -1;
-}
-
-/** The offsets of the top-level `"extends"` value (start, end exclusive), if there is one. */
-function findExtends(text: string, masked: string): { start: number; end: number } | undefined {
-  let depth = 0;
-  for (let i = 0; i < masked.length; i++) {
-    const char = masked[i];
-    if (char === "{" || char === "[") depth++;
-    else if (char === "}" || char === "]") depth--;
-    else if (char === '"') {
-      const close = masked.indexOf('"', i + 1);
-      const after = /^\s*:\s*/.exec(masked.slice(close + 1));
-      if (depth === 1 && after !== null && text.slice(i, close + 1) === '"extends"') {
-        const start = close + 1 + after[0].length;
-        const end =
-          masked[start] === "[" ? matching(masked, start) + 1 : masked.indexOf('"', start + 1) + 1;
-        return end > start ? { start, end } : undefined;
-      }
-      i = close;
-    }
-  }
-  return undefined;
-}
-
-/** Adds the kit's tsconfig to the project's `extends`, keeping comments and layout. */
-export function extendTsconfig(text: string, file: string): string {
-  if (text.includes(TSCONFIG_KIT)) return text;
+/**
+ * The kit's `.numenor/tsconfig.json` extends the project's, and a base config's default `include`
+ * would be resolved from `.numenor/`. So a project tsconfig with no `include`, `files` or `extends`
+ * gets the default spelled out (`include` of every file), which changes nothing for the project.
+ */
+export function spellOutInclude(text: string, file: string): string {
   const masked = maskJsonc(text);
-  const kit = JSON.stringify(TSCONFIG_KIT);
-  const found = findExtends(text, masked);
-  if (found !== undefined) {
-    const value = text.slice(found.start, found.end);
-    if (value.startsWith('"')) {
-      return `${text.slice(0, found.start)}[${value}, ${kit}]${text.slice(found.end)}`;
-    }
-    const inner = masked.slice(found.start + 1, found.end - 1);
-    const last = inner.trimEnd();
-    if (last === "") return `${text.slice(0, found.start + 1)}${kit}]${text.slice(found.end)}`;
-    const at = found.start + 1 + last.length;
-    const insertion = last.endsWith(",") ? ` ${kit},` : `, ${kit}`;
-    return `${text.slice(0, at)}${insertion}${text.slice(at)}`;
-  }
+  const keys = [...masked.matchAll(/"([^"]*)"\s*:/g)].map((match) =>
+    text.slice(match.index + 1, match.index + 1 + (match[1] ?? "").length),
+  );
+  if (keys.some((key) => ["include", "files", "extends"].includes(key))) return text;
   const open = masked.indexOf("{");
   if (open < 0 || masked.slice(0, open).trim() !== "") {
     throw new Refusal(`${file} is not a JSON object, so it cannot be edited safely`);
@@ -185,6 +145,18 @@ export function extendTsconfig(text: string, file: string): string {
     .trimStart()
     .startsWith("}");
   const indent = /^([ \t]+)"/m.exec(text)?.[1] ?? "  ";
-  const line = `\n${indent}"extends": ${kit}${empty ? "\n" : ","}`;
+  const line = `\n${indent}"include": ["**/*"]${empty ? "\n" : ","}`;
   return `${text.slice(0, open + 1)}${line}${text.slice(open + 1)}`;
+}
+
+/**
+ * Removes the kit's tsconfig from the project's `extends`, as Númenor 0.3.0 added it there. The
+ * kit's tsconfig now extends the project's, so keeping both would be circular.
+ */
+export function unextendTsconfig(text: string): string {
+  if (!text.includes(TSCONFIG_KIT)) return text;
+  const kit = JSON.stringify(TSCONFIG_KIT).replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+  const alone = new RegExp(`\\n[ \\t]*"extends"\\s*:\\s*(\\[\\s*)?${kit}(\\s*\\])?\\s*,?`);
+  if (alone.test(text)) return text.replace(alone, "");
+  return text.replace(new RegExp(`\\s*,\\s*${kit}`), "").replace(new RegExp(`${kit}\\s*,\\s*`), "");
 }

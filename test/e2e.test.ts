@@ -153,7 +153,7 @@ describe.skipIf(!enabled)("end to end with real uv and tools (NUMENOR_E2E=1)", (
       const repo = mkdtempSync(join(tmpdir(), "numenor-e2e-ts-"));
       temps.push(repo);
       const dir = join(repo, "app");
-      write(repo, ".gitignore", "node_modules/\n");
+      write(repo, ".gitignore", "node_modules/\ndist/\n");
       write(repo, "README.md", "# repo\n");
       write(
         dir,
@@ -163,7 +163,7 @@ describe.skipIf(!enabled)("end to end with real uv and tools (NUMENOR_E2E=1)", (
             name: "myapp",
             private: true,
             type: "module",
-            scripts: { test: "true" },
+            scripts: { test: "true", build: "tsc -p tsconfig.build.json" },
             devDependencies: { typescript: "~6.0.0" },
           },
           null,
@@ -175,10 +175,18 @@ describe.skipIf(!enabled)("end to end with real uv and tools (NUMENOR_E2E=1)", (
         "tsconfig.json",
         `${JSON.stringify({ compilerOptions: { target: "es2022", module: "nodenext", strict: true, noEmit: true }, include: ["src"] }, null, 2)}\n`,
       );
+      // A build config of its own, and a config file outside the tsconfig, as real projects have.
+      write(
+        dir,
+        "tsconfig.build.json",
+        `${JSON.stringify({ extends: "./tsconfig.json", compilerOptions: { noEmit: false, outDir: "dist", rootDir: "src" }, include: ["src"] }, null, 2)}\n`,
+      );
+      write(dir, "tool.config.ts", "export default { name: 'tool' };\n");
+      // Type errors only the kit's stricter options find: the project's own build passes.
       write(
         dir,
         "src/legacy.ts",
-        "export function total(items: any) {\n  return items.length\n}\nexport const label:   string = 42;\n",
+        "export function total(items: any) {\n  return items.length\n}\nconst sizes: number[] = [1];\nexport const first: number = sizes[0];\n",
       );
       git(repo, "init", "-q", "-b", "main");
       git(repo, "config", "user.email", "t@example.com");
@@ -197,6 +205,10 @@ describe.skipIf(!enabled)("end to end with real uv and tools (NUMENOR_E2E=1)", (
       const adopted = numenor(dir, "check");
       expect(adopted.stderr).toBe("");
       expect(adopted.exitCode).toBe(0);
+      expect(init.stdout).toMatch(/[1-9]\d* type errors/);
+      const build = spawnSync("npm", ["run", "build"], { cwd: dir, encoding: "utf8" });
+      expect(build.stdout + build.stderr).not.toContain("error TS");
+      expect(build.status).toBe(0);
 
       write(
         dir,

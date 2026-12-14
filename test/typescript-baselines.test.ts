@@ -87,7 +87,7 @@ function portsOf(fs: FileSystem, runner: ProcessRunner): Ports {
   return {
     fs,
     runner,
-    git: {} as Ports["git"],
+    git: { topLevel: (cwd: string) => cwd } as Ports["git"],
     pythonKit: unused,
     typescriptKit: () => ({
       eslintConfig: "",

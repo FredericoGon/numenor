@@ -7,7 +7,7 @@ The ratchet (ADR 0003) needs a baseline per check. For TypeScript:
 - **Types**: `tsc` has no baseline, so Númenor keeps one, `.numenor-baseline/types.json`: the count of each error code per file. The check fails when a file has an error not covered by it, and when an entry is stale.
 - **Architecture**: legacy modules (files outside the layers) in `numenor.json`, as for Python.
 
-The kit's tsconfig turns on checking options only (`strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noImplicitReturns`, `noFallthroughCasesInSwitch`), never module or build options, which differ between projects; the errors they find in existing code go into the type baseline.
+The kit's tsconfig turns on checking options only (`strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noImplicitReturns`, `noFallthroughCasesInSwitch`), never module or build options, which differ between projects; the errors they find in existing code go into the type baseline. It is used only by the check: `.numenor/tsconfig.json` extends the project's `tsconfig.json` and the check runs `tsc -p .numenor/tsconfig.json`. The project's own `tsc`, build and editor keep the project's settings, because they know nothing of the type baseline: in 0.3.0 the project's tsconfig extended the kit's, and a project with existing type errors could no longer build.
 
 A new suppression comment is a loosening, as for Python: `// eslint-disable…` must name its rule and give a reason, `@ts-ignore` and `@ts-nocheck` are banned, and `@ts-expect-error` needs a reason. Unused disable comments fail the check.
 

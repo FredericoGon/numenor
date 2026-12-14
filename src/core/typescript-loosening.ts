@@ -6,26 +6,8 @@ export type ReadFile = (relPath: string) => string | undefined;
 const BLOCK_START = "# >>> numenor baseline";
 const BLOCK_END = "# <<< numenor baseline";
 const KIT_ESLINT = ".numenor/eslint.config.js";
-const KIT_TSCONFIG = ".numenor/tsconfig.json";
 /** Generated from numenor.json, whose growth is checked on its own. */
 const DERIVED_KIT_FILE = ".numenor/dependency-cruiser.cjs";
-
-const CHECKING_OPTIONS = [
-  "strict",
-  "noUncheckedIndexedAccess",
-  "exactOptionalPropertyTypes",
-  "noImplicitOverride",
-  "noImplicitReturns",
-  "noFallthroughCasesInSwitch",
-  "noImplicitAny",
-  "strictNullChecks",
-  "strictFunctionTypes",
-  "strictBindCallApply",
-  "strictPropertyInitialization",
-  "noImplicitThis",
-  "useUnknownInCatchVariables",
-  "alwaysStrict",
-];
 
 function stripJsonc(text: string): string {
   let out = "";
@@ -254,19 +236,6 @@ function tsconfigLoosenings(base: ReadFile, current: ReadFile): string[] {
   if (beforeText === undefined || afterText === undefined) return [];
   const [before, after] = [parseJsonc(beforeText), parseJsonc(afterText)];
   const out: string[] = [];
-  const kitInExtends = (config: Record<string, unknown>) =>
-    strings(config.extends).some((item) => item.replace(/^\.\//, "") === KIT_TSCONFIG);
-  if (kitInExtends(before) && !kitInExtends(after)) {
-    out.push(`tsconfig.json: dropped the kit's tsconfig (${KIT_TSCONFIG}) from extends`);
-  }
-  const options = (config: Record<string, unknown>) =>
-    isRecord(config.compilerOptions) ? config.compilerOptions : {};
-  const [beforeOptions, afterOptions] = [options(before), options(after)];
-  for (const option of CHECKING_OPTIONS) {
-    if (afterOptions[option] === false && beforeOptions[option] !== false) {
-      out.push(`tsconfig.json: turned off ${option}`);
-    }
-  }
   const excluded = new Set(strings(before.exclude));
   for (const pattern of strings(after.exclude)) {
     if (!excluded.has(pattern)) out.push(`tsconfig.json: added exclude ${JSON.stringify(pattern)}`);

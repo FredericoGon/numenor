@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { checkTypescriptPlacement } from "./module-placement.ts";
 import type { Ports, RunResult } from "./ports.ts";
 import type { StaleEntry } from "./ratchet.ts";
@@ -16,16 +16,39 @@ const BLOCK_END = "# <<< numenor baseline";
 const NPX = ["--no-install"];
 
 /** The command that lists the files Prettier would change, ignoring only the given ignore files. */
-function prettierListCommand(ignoreFile: string): string[] {
+/**
+ * `--ignore-path` for the `.gitignore` of every folder above the project, up to the repository
+ * root: Prettier reads only the project folder's own, so in a subfolder it would check files the
+ * repository ignores (`dist/`, for example).
+ */
+export function ancestorGitignores(ports: Ports, root: string): string[] {
+  const top = ports.git.topLevel(root);
+  if (top === undefined) return [];
+  const found: string[] = [];
+  let folder = root;
+  let up = "";
+  while (folder !== top && dirname(folder) !== folder) {
+    folder = dirname(folder);
+    up = `../${up}`;
+    if (ports.fs.exists(join(folder, ".gitignore"))) found.push("--ignore-path", `${up}.gitignore`);
+  }
+  return found;
+}
+
+function prettierListCommand(ports: Ports, root: string, ignoreFile: string): string[] {
   return [
     ...NPX,
     ...["prettier", "--list-different", ".", "--ignore-path", ".gitignore"],
+    ...ancestorGitignores(ports, root),
     ...["--ignore-path", ignoreFile],
   ];
 }
 
 export const ESLINT_SUPPRESS_ALL = [...NPX, "eslint", ".", "--suppress-all"];
-export const TSC_MEASURE = [...NPX, "tsc", "--noEmit", "--pretty", "false"];
+export const TSC_MEASURE = [
+  ...[...NPX, "tsc", "--noEmit", "--pretty", "false"],
+  ...["-p", ".numenor/tsconfig.json"],
+];
 
 /** An error code's count per file: the type baseline, and what `tsc` reports. */
 export type TypeCounts = Record<string, Record<string, number>>;
@@ -172,7 +195,12 @@ function measureFormat(ports: Ports, root: string): string[] {
   const temp = join(root, PRETTIER_UNBASELINED);
   ports.fs.writeText(temp, `${[...before, ...after].join("\n")}\n`);
   try {
-    const run = runOrFail(ports, root, "npx", prettierListCommand(PRETTIER_UNBASELINED));
+    const run = runOrFail(
+      ports,
+      root,
+      "npx",
+      prettierListCommand(ports, root, PRETTIER_UNBASELINED),
+    );
     return run.stdout
       .split(/\r?\n/)
       .map((line) => line.trim().replaceAll("\\", "/").replace(/^\.\//, ""))

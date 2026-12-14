@@ -10,7 +10,7 @@ import {
   extendDependencyCruiserConfig,
   extendEslintConfig,
   extendPrettierConfig,
-  extendTsconfig,
+  spellOutInclude,
   NEW_ESLINT_CONFIG,
   NEW_PRETTIER_CONFIG,
   NEW_TSCONFIG,
@@ -217,11 +217,11 @@ function planTsconfig(ports: Ports, root: string, plan: Plan): void {
   const path = join(root, "tsconfig.json");
   if (!ports.fs.exists(path)) {
     plan.files.set("tsconfig.json", NEW_TSCONFIG);
-    plan.notes.push("created a minimal tsconfig.json that extends the kit's; add your own options");
+    plan.notes.push("created a minimal tsconfig.json; add your own options");
     return;
   }
   const text = ports.fs.readText(path);
-  const next = extendTsconfig(text, "tsconfig.json");
+  const next = spellOutInclude(text, "tsconfig.json");
   if (next !== text) plan.files.set("tsconfig.json", next);
 }
 
