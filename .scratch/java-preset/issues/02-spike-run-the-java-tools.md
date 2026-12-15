@@ -84,7 +84,7 @@ Check, and record the exact command and output for each:
 
 #### 2. Spotless: output parseability, report files, and `ratchetFrom`
 
-- **Not parseable for a full-repo baseline.** Spotless writes **no report file** (only `target/spotless-index`, an internal cache of clean files).
+- **`spotless:check` output is not parseable for a full-repo baseline.** Spotless writes **no report file** (only `target/spotless-index`, an internal cache of clean files).
 - Bytecode inspection (`javap` on `spotless-lib-extra:4.12.0`) confirms `com.diffplug.spotless.extra.integration.DiffMessageFormatter` hardcodes `MAX_FILES_TO_LIST = 10` (after a ~50-line diff budget):
   - With 12 failing files: prints diffs for 5 files and lists the remaining 7 under `Violations also present in:`.
   - With 32 failing files (`timeout 300 mvn -B -ntp -Pnumenor spotless:check`, `EXIT 1`): prints diffs for 5 files and **drops all 27 remaining file paths**:
@@ -97,11 +97,18 @@ Check, and record the exact command and output for each:
     [ERROR] Violations also present in 27 other files.
     [ERROR] Run 'mvn spotless:apply' to fix these violations.
     ```
-  - No `spotless:check` parameter raises this limit or emits a machine-readable file list.
+  - No `spotless:check` parameter was found that raises this limit or emits a machine-readable file list.
+- **A complete list is available from `spotless:apply` on a copy.** On a copy of `boot3-clean` with 32 unformatted files, committed in a throwaway git repository:
+  - `mvn -B -ntp -Pnumenor spotless:check` -> `EXIT 1`, 5 files shown, `Violations also present in 27 other files.`
+  - `mvn -B -ntp -Pnumenor spotless:apply` -> `EXIT 0`, then `git diff --name-only` lists all 32 files.
 - **`ratchetFrom` fallback verified (including in a subfolder repo):**
   - Configured `<ratchetFrom>main</ratchetFrom>` in `subfolder-repo/service/pom.xml` with an unformatted `UntouchedBadFormat.java` committed on `main`:
     - On `main`: `timeout 300 mvn -B -ntp -Pnumenor spotless:check` -> `EXIT 0` (`BUILD SUCCESS`, untouched file skipped).
     - On feature branch with new unformatted `NewBad.java`: `timeout 300 mvn -B -ntp -Pnumenor spotless:check` -> `EXIT 1`, reports only `src/main/java/com/myapp/core/NewBad.java` (`Spotless.Java is keeping 1 files clean - 1 needs changes to be clean`).
+  - **It depends on the checkout** (`mvn -B -ntp -Pnumenor spotless:check` on a feature branch):
+    - `<ratchetFrom>main</ratchetFrom>` in a clone with `origin/main` but no local `main` -> `EXIT 1`, `No such reference 'main'`.
+    - `<ratchetFrom>origin/main</ratchetFrom>` in the same full clone -> `EXIT 0`.
+    - `<ratchetFrom>origin/main</ratchetFrom>` in a `--depth 1` clone of the feature branch -> `EXIT 1`, `No such reference 'origin/main'`.
 
 #### 3. Error Prone and NullAway: diagnostics, limits, incremental builds, `OnlyNullMarked`, `RequireExplicitNullMarking`
 
@@ -302,9 +309,10 @@ Total wall time for the 5 check steps (with `clean test-compile`): **~22.3 s** (
 
 None of the files below were edited in this ticket.
 
-1. **Spotless `ratchetFrom` fallback instead of `.numenor-baseline/format.json`** (affects **ADR 0014**, **spec** "Baselines" & "Check steps", **design.md** §3, **tickets 03, 05, 07**):
-   - *Why:* Spotless writes no report file and truncates stdout once >10 overflow files fail (`Violations also present in 27 other files.`), so a complete per-file format baseline cannot be read from `spotless:check`.
-   - *Proposed edit:* Activate ADR 0014's documented fallback: put `<ratchetFrom>${baseBranch}</ratchetFrom>` (generated from `numenor.json`'s `baseBranch`) in the `numenor` profile's Spotless config; drop `.numenor-baseline/format.json`, the format stale-entry check, and format debt entries; update ADR 0014 with an update note and adjust ticket 05 to baseline only `lint.json` (Checkstyle + Error Prone) while Spotless enforces formatting via `ratchetFrom`.
+1. **Keep `.numenor-baseline/format.json`, and read the file list from `spotless:apply` on a copy** (affects **ADR 0014**, **design.md** §3, **tickets 04, 05**):
+   - *Why:* `spotless:check` writes no report file and drops file paths once >10 overflow files fail (`Violations also present in 27 other files.`), so its output cannot give a complete list. `spotless:apply` on a copy followed by `git diff --name-only` can: it listed all 32 of 32 failing files (item 2).
+   - *Proposed edit:* Keep ADR 0014's format baseline and its stale-entry check. Replace its "not verified" paragraph with this method: copy the project without `target/`, commit the copy in a throwaway git repository, run `spotless:apply` there, and read the changed files. The project's own files are never rewritten.
+   - *Fallback, not recommended:* `<ratchetFrom>`. It has no stale entry and checks nothing on the base branch itself (ADR 0014), and it depends on how CI checks out the project: `main` fails when only `origin/main` exists, and `origin/main` fails in a shallow clone (item 2). If it is chosen anyway, use `origin/<baseBranch>` and require CI to fetch that branch with its history.
 2. **`org.jspecify:jspecify` requirement on Spring Boot 3.5 / non-Boot-4 projects** (affects **ADR 0012**, **ADR 0013**, **spec** "`init --java`", **tickets 03, 09**):
    - *Why:* `init` writes `@NullMarked` `package-info.java` files under `src/main/java`. Boot 4.2 provides `org.jspecify:jspecify:1.0.1` transitively, but Boot 3.5 does not — plain `mvn compile` fails without it.
    - *Proposed edit:* Check `org.jspecify:jspecify:` in `init`'s `dependency:tree` call. Recommended: refuse with the exact dependency snippet to add (preserving ADR 0012's "never touches project dependencies", matching JUnit Jupiter). Alternative: let `init` add `org.jspecify:jspecify:1.0.1` (`compile` or `optional`) to `<dependencies>`.
