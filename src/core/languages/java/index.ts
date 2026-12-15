@@ -19,10 +19,18 @@ import { javaDebt } from "./debt.ts";
 import { initJava } from "./init.ts";
 import { generateJavaNumenorDir } from "./kit-files.ts";
 import { javaKit } from "./kit.ts";
+import { javaLooseningFindings } from "./loosening.ts";
 import { checkJavaPlacement } from "./placement.ts";
 import { javaPackagePath, parseJavaSettings, type JavaSettings } from "./settings.ts";
 
-const UPGRADE_FILES = ["numenor.json", "pom.xml", JAVA_FORMAT_BASELINE, JAVA_LINT_BASELINE];
+const UPGRADE_FILES = [
+  "numenor.json",
+  "package.json",
+  "package-lock.json",
+  "pom.xml",
+  JAVA_FORMAT_BASELINE,
+  JAVA_LINT_BASELINE,
+];
 
 export const javaLanguage: Language<JavaSettings> = {
   id: "java",
@@ -55,11 +63,7 @@ export const javaLanguage: Language<JavaSettings> = {
   }),
 
   upgradeFiles: () => UPGRADE_FILES,
-  looseningFindings: () => ({
-    status: "error",
-    message: "the loosening guard for Java is not available yet",
-    summary: "not available yet",
-  }),
+  looseningFindings: javaLooseningFindings,
 
   init: initJava,
   upgrade: () => ({
