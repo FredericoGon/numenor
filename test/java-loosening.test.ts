@@ -374,6 +374,26 @@ describe("javaLoosenings with in-memory files", () => {
       loosenings: [],
     });
 
+    const selfClosingAndCdataTag = {
+      ...base,
+      "pom.xml": BASE_POM.replace(
+        "<profiles>",
+        [
+          "<description><![CDATA[Never set <compilerArgument>-nowarn</compilerArgument>]]></description>",
+          "<build><plugins>",
+          "<plugin><configuration><compilerArgs /></configuration></plugin>",
+          "<plugin><configuration><arguments><arg>-nowarn</arg></arguments></configuration></plugin>",
+          "<plugin><configuration><compilerArgs><arg>-parameters</arg></compilerArgs></configuration></plugin>",
+          "</plugins></build>",
+          "  <profiles>",
+        ].join("\n"),
+      ),
+    };
+    expect(javaLoosenings(read(base), read(selfClosingAndCdataTag), ["pom.xml"], false)).toEqual({
+      status: "found",
+      loosenings: [],
+    });
+
     const withCdataAndSplitComment = {
       ...base,
       "pom.xml": BASE_POM.replace(
@@ -393,6 +413,25 @@ describe("javaLoosenings with in-memory files", () => {
     expect(javaLoosenings(read(base), read(withCompilerArgs), ["pom.xml"], true)).toEqual({
       status: "found",
       loosenings: ["pom.xml: added -nowarn compiler argument"],
+    });
+  });
+
+  it("reports a changed pattern or base package in numenor.json even during upgradeOnly", () => {
+    const base = { "numenor.json": BASE_SETTINGS, "pom.xml": BASE_POM };
+    const changed = {
+      ...base,
+      "numenor.json": JSON.stringify({
+        ...JSON.parse(BASE_SETTINGS),
+        pattern: "other",
+        package: "com.other",
+      }),
+    };
+    expect(javaLoosenings(read(base), read(changed), ["numenor.json"], true)).toEqual({
+      status: "found",
+      loosenings: [
+        'numenor.json: changed pattern from "hexagonal" to "other"',
+        'numenor.json: changed package from "com.myapp" to "com.other"',
+      ],
     });
   });
 

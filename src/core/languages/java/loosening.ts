@@ -87,7 +87,7 @@ function stripXmlCommentsForValues(xml: string): string {
     if (xml.startsWith("<![CDATA[", i)) {
       const end = xml.indexOf("]]>", i + 9);
       if (end < 0) throw new Refusal("pom.xml contains an unclosed CDATA section");
-      out += xml.slice(i + 9, end);
+      out += xml.slice(i + 9, end).replaceAll("<", "&lt;");
       i = end + 3;
       continue;
     }
@@ -122,21 +122,23 @@ function countNowarnCompilerArgs(pomXml: string | undefined): number | string {
 
   let count = 0;
   for (const match of stripped.matchAll(
-    /<compilerArgument(?:\s[^>]*)?>([\s\S]*?)<\/compilerArgument>/g,
+    /<compilerArgument(?:\s[^>]*)?(?<!\/)>([\s\S]*?)<\/compilerArgument\s*>/g,
   )) {
     count += countNowarnTokens(match[1] ?? "");
   }
-  for (const match of stripped.matchAll(/<compilerArgs(?:\s[^>]*)?>([\s\S]*?)<\/compilerArgs>/g)) {
+  for (const match of stripped.matchAll(
+    /<compilerArgs(?:\s[^>]*)?(?<!\/)>([\s\S]*?)<\/compilerArgs\s*>/g,
+  )) {
     const body = match[1] ?? "";
-    for (const arg of body.matchAll(/<([A-Za-z_][\w:.-]*)(?:\s[^>]*)?>([^<]*)<\/\1>/g)) {
+    for (const arg of body.matchAll(/<([A-Za-z_][\w:.-]*)(?:\s[^>]*)?(?<!\/)>([^<]*)<\/\1\s*>/g)) {
       count += countNowarnTokens(arg[2] ?? "");
     }
   }
   for (const match of stripped.matchAll(
-    /<compilerArguments(?:\s[^>]*)?>([\s\S]*?)<\/compilerArguments>/g,
+    /<compilerArguments(?:\s[^>]*)?(?<!\/)>([\s\S]*?)<\/compilerArguments\s*>/g,
   )) {
     const body = match[1] ?? "";
-    count += [...body.matchAll(/<nowarn(?:\s[^>]*)?(?:\/>|>[\s\S]*?<\/nowarn>)/g)].length;
+    count += [...body.matchAll(/<nowarn(?:\s[^>]*)?(?:\/>|(?<!\/)>[\s\S]*?<\/nowarn\s*>)/g)].length;
   }
   return count;
 }
@@ -228,6 +230,11 @@ export function javaLoosenings(
   }
 
   const out: string[] = [];
+  if ((currentSettings.pattern as string) !== (baseSettings.pattern as string)) {
+    out.push(
+      `numenor.json: changed pattern from ${JSON.stringify(baseSettings.pattern)} to ${JSON.stringify(currentSettings.pattern)}`,
+    );
+  }
   if (currentSettings.package !== baseSettings.package) {
     out.push(
       `numenor.json: changed package from ${JSON.stringify(baseSettings.package)} to ${JSON.stringify(currentSettings.package)}`,
