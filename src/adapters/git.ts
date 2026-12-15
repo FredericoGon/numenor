@@ -14,8 +14,16 @@ export const nodeGit: Git = {
     const run = git(cwd, ["rev-parse", "--show-toplevel"]);
     return run.status === 0 ? run.stdout.trim() : undefined;
   },
-  hasTrackedChanges(root) {
-    const run = git(root, ["status", "--porcelain", "--untracked-files=no", "--", "."]);
+  hasTrackedChanges(root, except = []) {
+    const excluded = except.map((path) => `:(exclude,literal)${path}`);
+    const run = git(root, [
+      "status",
+      "--porcelain",
+      "--untracked-files=no",
+      "--",
+      ".",
+      ...excluded,
+    ]);
     return run.status !== 0 || run.stdout.trim() !== "";
   },
   currentBranch(root) {

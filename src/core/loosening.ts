@@ -5,9 +5,17 @@ import { languageOf } from "./languages/language.ts";
 import type { Git, Ports } from "./ports.ts";
 import type { LanguageSettings } from "./settings.ts";
 
+interface LooseningError {
+  readonly status: "error";
+  readonly message: string;
+  readonly summary: string;
+  /** What is wrong in the repository and how to fix it, when the guard can tell. */
+  readonly cause?: string;
+}
+
 export type LooseningEvaluation =
   | { readonly status: "skipped"; readonly note: string }
-  | { readonly status: "error"; readonly message: string; readonly summary: string }
+  | LooseningError
   | { readonly status: "passed"; readonly approvedBy?: string; readonly count: number }
   | {
       readonly status: "failed";
@@ -17,7 +25,7 @@ export type LooseningEvaluation =
 
 export type BranchComparison =
   | { readonly status: "skipped"; readonly note: string }
-  | { readonly status: "error"; readonly message: string; readonly summary: string }
+  | LooseningError
   | {
       readonly status: "compared";
       readonly mergeBase: string;
@@ -39,6 +47,13 @@ function resolveBaseCommit(git: Git, root: string, baseBranch: string): string |
     git.resolveCommit(root, baseBranch) ??
     git.resolveCommit(root, `refs/remotes/origin/${baseBranch}`)
   );
+}
+
+function missingBaseCause(git: Git, root: string, baseBranch: string): string {
+  if (git.currentBranch(root) === baseBranch) {
+    return `"${baseBranch}" has no commit yet; the loosening guard passes once you commit`;
+  }
+  return `no base branch "${baseBranch}" for the loosening guard to compare with: fetch it (\`git fetch origin ${baseBranch}\`), create it (\`git branch ${baseBranch}\`), or set \`baseBranch\` in numenor.json to the branch you merge into`;
 }
 
 const KIT_README = ".numenor/README.md";
@@ -101,6 +116,7 @@ export function computeBranchLoosenings(
       status: "error",
       message: `Base branch "${baseBranch}" could not be found in git.`,
       summary: `base branch "${baseBranch}" not found`,
+      cause: missingBaseCause(ports.git, root, baseBranch),
     };
   }
 

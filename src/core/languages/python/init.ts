@@ -1,10 +1,12 @@
 import { join } from "node:path";
+import { adoptionCheckSection, type UsualCauses } from "../../adoption-check.ts";
 import type { WrittenFile } from "../../adoption-docs.ts";
 import { readProjectSettings, runCheckSteps, type StepResult } from "../../check.ts";
 import { indentOf, jsonObject, Refusal, type InitResult } from "../../init-support.ts";
 import type { Ports } from "../../ports.ts";
 import { initFolder } from "../../project-folder.ts";
 import { serializeSettings } from "../../settings.ts";
+import { uncommittedChangesProblem } from "../../uncommitted-changes.ts";
 import { pythonAdoptionDocs } from "./docs.ts";
 import { dependencyGroupLine, generateNumenorDir } from "./kit-files.ts";
 import { pythonKit } from "./kit.ts";
@@ -87,11 +89,8 @@ function pythonMinor(version: string): number | undefined {
 }
 
 function checkEnvironment(ports: Ports, root: string): void {
-  if (ports.git.hasTrackedChanges(root)) {
-    throw new Refusal(
-      "the working tree has uncommitted changes to tracked files; commit or stash them first",
-    );
-  }
+  const uncommitted = uncommittedChangesProblem(ports, root);
+  if (uncommitted !== undefined) throw new Refusal(uncommitted);
   if (ports.runner.run("uv", ["--version"], root).exitCode !== 0) {
     throw new Refusal(
       "uv is not installed or not on PATH; install it from https://docs.astral.sh/uv/",
@@ -259,20 +258,15 @@ function planInit(ports: Ports, root: string, options: InitOptions, kitVersion: 
   return plan;
 }
 
-function checkSection(results: readonly StepResult[]): string[] {
-  const failed = results.filter((result) => !result.ok);
-  if (failed.length === 0) {
-    return [`The check passed: all ${String(results.length)} steps of \`numenor check\` pass.`];
-  }
-  return [
-    "WARNING: the check fails right after adoption. Failing steps:",
-    ...failed.map((result) => `  ${result.name} (${result.detail})`),
-    "Usual causes:",
-    "  - dependencies not declared in pyproject.toml `dependencies`, so tests cannot import them",
-    "  - a missing [tool.pytest.ini_options] pythonpath, when tests import modules from folders that are not packages",
-    "Fix them before you open the adoption's pull request; run `npm run check` to see the details.",
-  ];
-}
+const USUAL_CAUSES: UsualCauses = new Map([
+  [
+    "pytest",
+    [
+      "dependencies not declared in pyproject.toml `dependencies`, so tests cannot import them",
+      "a missing [tool.pytest.ini_options] pythonpath, when tests import modules from folders that are not packages",
+    ],
+  ],
+]);
 
 function summary(
   plan: Plan,
@@ -293,7 +287,7 @@ function summary(
     `  types: ${String(counts.types)} entries in .basedpyright/baseline.json`,
     `  architecture: ${String(plan.legacyModules)} legacy modules in numenor.json`,
   );
-  lines.push("", ...checkSection(checkResults));
+  lines.push("", ...adoptionCheckSection(checkResults, USUAL_CAUSES));
   if (plan.notes.length > 0) lines.push("", ...plan.notes);
   if (plan.leftAlone.length > 0) {
     lines.push("", "Found and left alone (remove or keep them knowingly):");

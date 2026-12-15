@@ -17,8 +17,8 @@ export interface FileSystem {
 export interface Git {
   /** The root of the repository that holds `cwd`, or undefined outside a repository. */
   topLevel(cwd: string): string | undefined;
-  /** Whether tracked files under `root` (the project folder) have uncommitted changes. */
-  hasTrackedChanges(root: string): boolean;
+  /** Whether tracked files under `root` (the project folder) have uncommitted changes, other than those in `except` (paths relative to `root`). */
+  hasTrackedChanges(root: string, except?: readonly string[]): boolean;
   /** The checked-out branch name, or undefined when HEAD is detached or unborn. */
   currentBranch(root: string): string | undefined;
   /** The commit SHA for `rev`, or undefined when `rev` does not resolve to a commit. */

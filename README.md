@@ -12,7 +12,7 @@ It supports TypeScript and Python projects, with the hexagonal pattern as the ta
 
 ## Adopting Númenor
 
-You need Node 22 or later and a git repository. Start from a clean working tree on a branch of its own, and run the commands in the project's folder.
+You need Node 22 or later and a git repository. Start from a clean working tree on a branch of its own, and run the commands in the project's folder. The install changes `package.json` and `package-lock.json`; `init` accepts that change uncommitted, and refuses any other change to a tracked file.
 
 ### In a TypeScript project
 
@@ -47,7 +47,7 @@ In both languages, `init` writes:
 - `docs/coding-standards.md`.
 - An adoption decision record in `docs/adr/`.
 
-It moves no existing code. It runs the check at the end and says whether it passes. Review the changes, then commit them.
+It moves no existing code. It runs the check at the end and says whether it passes; when it fails, it lists the failing steps and their likely causes. Review the changes, then commit them.
 
 ## Commands
 
@@ -55,7 +55,7 @@ It moves no existing code. It runs the check at the end and says whether it pass
 - `numenor baseline --report`: lists the remaining debt per file, biggest first, with totals.
 - `numenor baseline --shrink`: removes baseline entries for violations that were fixed.
 - `numenor approve-loosening --reason "<why>"`: records a deliberate loosening in a decision record, which the check then accepts. Only a person should run it.
-- `numenor upgrade`: after installing a newer kit version, rewrites `.numenor/` and the pinned tools, and adds what the new version finds to the baselines. Commit it on a branch that changes nothing else.
+- `numenor upgrade`: after installing a newer kit version (`npm install -D --save-exact @fredericogon/numenor@<version>`), rewrites `.numenor/` and the pinned tools, and adds what the new version finds to the baselines. Like `init`, it accepts the uncommitted install and refuses any other change to a tracked file. Commit the install and the upgrade together, on a branch that changes nothing else.
 
 ## Developing Númenor
 

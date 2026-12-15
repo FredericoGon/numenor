@@ -3,6 +3,7 @@ import { languageOf } from "./languages/language.ts";
 import { readProjectSettings } from "./check.ts";
 import type { Ports } from "./ports.ts";
 import { findProject } from "./project-folder.ts";
+import { uncommittedChangesProblem } from "./uncommitted-changes.ts";
 import { upgradeFailure } from "./upgrade-support.ts";
 
 export function upgrade(
@@ -16,10 +17,7 @@ export function upgrade(
   if (root === undefined) return upgradeFailure("not inside a git repository");
   const settings = readProjectSettings(ports, root);
   if (typeof settings === "string") return upgradeFailure(settings);
-  if (ports.git.hasTrackedChanges(root)) {
-    return upgradeFailure(
-      "the working tree has uncommitted changes to tracked files; commit or stash them first",
-    );
-  }
+  const uncommitted = uncommittedChangesProblem(ports, root);
+  if (uncommitted !== undefined) return upgradeFailure(uncommitted);
   return languageOf(ports.languages, settings).upgrade(root, kitVersion, settings, ports);
 }

@@ -286,6 +286,17 @@ describe("numenor init --typescript refusals", () => {
     expectRefusal(dir, FLAGS, /uncommitted changes/);
   });
 
+  it("allows the kit's own install in a tracked package.json and lockfile", () => {
+    const dir = project({ "package-lock.json": "{}\n" });
+    const devDependencies = { "@fredericogon/numenor": "0.0.0", typescript: "^6.0.3" };
+    write(dir, {
+      "package.json": manifest("^6.0.3", { devDependencies }),
+      "package-lock.json": '{ "packages": {} }\n',
+    });
+
+    expect(init(dir)).toMatchObject({ exitCode: 0, stderr: "" });
+  });
+
   it("refuses a folder without package.json", () => {
     const dir = repo({ "README.md": "x\n" });
 
@@ -509,6 +520,51 @@ describe("config editing", () => {
     expect(() => extendDependencyCruiserConfig("export default {};\n", "d")).toThrow(
       /cannot be extended/,
     );
+  });
+});
+
+describe("numenor init --typescript when the check fails", () => {
+  /** Every command passes, except the one that has `arg` among its arguments. */
+  function failing(arg: string) {
+    const base = fakeNpm();
+    const runner: ProcessRunner = {
+      run: (command, args, cwd) =>
+        args.includes(arg)
+          ? { exitCode: 1, stdout: "", stderr: "" }
+          : base.runner.run(command, args, cwd),
+    };
+    return { runner, calls: base.calls };
+  }
+  const withTests = () =>
+    project({ "package.json": manifest("^6.0.3", { scripts: { test: "vitest run" } }) });
+
+  it("gives the test script's causes when only `npm test` fails", () => {
+    const result = init(withTests(), FLAGS, failing("test"));
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("npm test (exit code 1)");
+    expect(result.stdout).toContain("a `test` script that fails");
+    expect(result.stdout).not.toContain("an ESLint config");
+    expect(result.stdout).not.toContain("base branch");
+  });
+
+  it("says how to fix a missing base branch, and nothing about steps that passed", () => {
+    const dir = withTests();
+    sh(dir, "git", "branch", "-m", "trunk");
+
+    const result = init(dir);
+
+    expect(result.stdout).toContain('loosening guard (base branch "main" not found)');
+    expect(result.stdout).toContain("git branch main");
+    expect(result.stdout).not.toContain("a `test` script that fails");
+    expect(result.stdout).not.toContain("an ESLint config");
+  });
+
+  it("gives the ESLint cause when only ESLint fails", () => {
+    const result = init(withTests(), FLAGS, failing("--pass-on-unpruned-suppressions"));
+
+    expect(result.stdout).toContain("an ESLint config");
+    expect(result.stdout).not.toContain("a `test` script that fails");
   });
 });
 

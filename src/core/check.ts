@@ -73,6 +73,8 @@ export interface StepResult {
   readonly name: string;
   readonly ok: boolean;
   readonly detail: string;
+  /** Why the step failed and how to fix it, when the step itself can tell. */
+  readonly cause?: string;
 }
 
 /** Runs every step of the check in the project at `root`. */
@@ -182,7 +184,12 @@ export function runCheckSteps(
     results.push({ name: LOOSENING_GUARD_NAME, ok: true, detail: "skipped" });
   } else if (loosening.status === "error") {
     out.push(`${LOOSENING_GUARD_NAME}: FAILED. ${loosening.message}`, "");
-    results.push({ name: LOOSENING_GUARD_NAME, ok: false, detail: loosening.summary });
+    results.push({
+      name: LOOSENING_GUARD_NAME,
+      ok: false,
+      detail: loosening.summary,
+      ...(loosening.cause === undefined ? {} : { cause: loosening.cause }),
+    });
   } else if (loosening.status === "failed") {
     out.push(
       `${LOOSENING_GUARD_NAME}: FAILED. Standards were loosened compared with base branch "${loosening.baseBranch}":`,

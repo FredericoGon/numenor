@@ -470,7 +470,63 @@ describe("numenor init runs the check at the end", () => {
     expect(result.stdout).toMatch(/pytest \(exit code 2\)/);
     expect(result.stdout).toContain("not declared in pyproject.toml `dependencies`");
     expect(result.stdout).toContain("[tool.pytest.ini_options] pythonpath");
+    expect(result.stdout).not.toContain("base branch");
     expect(existsSync(join(dir, "numenor.json"))).toBe(true);
+  });
+
+  it("says how to fix a missing base branch, and nothing about steps that passed", () => {
+    const dir = repo({ "script.py": "" });
+    sh(dir, "git", "branch", "-m", "trunk");
+
+    const result = init(dir);
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain('loosening guard (base branch "main" not found)');
+    expect(result.stdout).toContain("git fetch origin main");
+    expect(result.stdout).toContain("git branch main");
+    expect(result.stdout).toContain("`baseBranch` in numenor.json");
+    expect(result.stdout).not.toContain("pyproject.toml `dependencies`");
+    expect(result.stdout).not.toContain("pythonpath");
+  });
+
+  it("lists the causes of every step that failed", () => {
+    const dir = repo({ "tests/test_app.py": "import requests\n" });
+    sh(dir, "git", "branch", "-m", "trunk");
+
+    const result = init(dir, FLAGS, failingPytest());
+
+    expect(result.stdout).toContain("pythonpath");
+    expect(result.stdout).toContain("git branch main");
+  });
+
+  it("asks for a first commit when the repository has none yet", () => {
+    const dir = mkdtempSync(join(tmpdir(), "numenor-init-"));
+    temps.push(dir);
+    sh(dir, "git", "init", "-q", "-b", "main");
+
+    const result = init(dir);
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("loosening guard");
+    expect(result.stdout).toContain('"main" has no commit yet');
+    expect(result.stdout).not.toContain("git branch main");
+  });
+
+  it("lists no causes when it knows none for the failing step", () => {
+    const dir = repo({ "script.py": "" });
+    const base = fakeUv();
+    const runner: ProcessRunner = {
+      run: (command, args, cwd) =>
+        args.includes("lint-imports")
+          ? { exitCode: 1, stdout: "", stderr: "" }
+          : base.runner.run(command, args, cwd),
+    };
+
+    const result = init(dir, FLAGS, { runner, calls: base.calls });
+
+    expect(result.stdout).toMatch(/lint-imports \(exit code 1/);
+    expect(result.stdout).not.toContain("causes");
+    expect(result.stdout).toContain("run `npm run check` to see the details");
   });
 
   it("says the check passed when every step passes", () => {
@@ -512,6 +568,23 @@ describe("numenor init refusals", () => {
     const before = status(dir);
 
     expectRefusal(dir, init(dir), "uncommitted changes", before);
+  });
+
+  it("allows the kit's own install in a tracked package.json and lockfile", () => {
+    const dir = repo({ "package.json": '{ "private": true }\n', "package-lock.json": "{}\n" });
+    const devDependencies = { "@fredericogon/numenor": "0.0.0" };
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ private: true, devDependencies }));
+    writeFileSync(join(dir, "package-lock.json"), JSON.stringify({ packages: {} }));
+
+    expect(init(dir)).toMatchObject({ exitCode: 0, stderr: "" });
+  });
+
+  it("refuses another dependency installed along with the kit", () => {
+    const dir = repo({ "package.json": '{ "private": true }\n' });
+    const devDependencies = { "@fredericogon/numenor": "0.0.0", prettier: "3.0.0" };
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ private: true, devDependencies }));
+
+    expectRefusal(dir, init(dir), "uncommitted changes", status(dir));
   });
 
   it("allows untracked files", () => {
