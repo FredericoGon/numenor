@@ -2,6 +2,8 @@
 
 **Status:** accepted (2026-12-14).
 
+**Update (2026-12-15):** after running the tools (ticket 02 of the Java preset): `init` refuses a project without JSpecify on its compile classpath, or with Lombok or MapStruct's processor only on the classpath; the Error Prone step starts with `clean`; and the check removes its compiled architecture test.
+
 Python pins its tools in the `numenor` dependency group and TypeScript in `devDependencies` (ADR 0002). Java has no such place: plugin versions and compiler flags live in the build file. Error Prone is not a goal at all but `maven-compiler-plugin` configuration, so a command-line flag cannot add it (research §1).
 
 Maven first. `init` adds a `numenor` profile to `pom.xml`, between Númenor markers, never active by default. It holds the pinned plugin versions and their configuration; the config files it points at (`checkstyle.xml`, the Error Prone flags) are in `.numenor/`. `numenor check` runs each step as `mvn -B -ntp -Pnumenor <goal>` in the project folder, using the project's `mvnw` when it has one and `mvn` from the path otherwise; `init` does not create a wrapper. The marked region and `.numenor/` are kit-owned: the check compares them with what the installed kit generates, and `upgrade` rewrites them.
@@ -13,8 +15,13 @@ The preset constrains the tools it runs. It never constrains the project's own d
 Details that follow from how real poms differ:
 
 - The text edit of `pom.xml` must keep the file's own indentation (tabs or spaces) and leave its comments alone.
-- The Error Prone `--add-exports` and `--add-opens` flags go in the profile, as `-J` compiler arguments with the compiler forked, so no `.mvn/jvm.config` is created. This is what the Error Prone installation page describes for a forking compiler; ticket 02 checks it.
-- Error Prone and NullAway join the project's existing `annotationProcessorPaths` list, which holds Lombok, MapStruct and `lombok-mapstruct-binding` in different orders in different projects. The profile adds to the list and never reorders it. Ticket 02 checks that the processors work together.
+- The Error Prone `--add-exports` and `--add-opens` flags go in the profile, as `-J` compiler arguments with the compiler forked, so no `.mvn/jvm.config` is created. Ticket 02 confirmed that this works.
+- Error Prone and NullAway join the project's existing `annotationProcessorPaths` list, which holds Lombok, MapStruct and `lombok-mapstruct-binding` in different orders in different projects. The profile adds to the list and never reorders it. Ticket 02 confirmed that the processors work together in both orders it tried.
+- A project may have no `annotationProcessorPaths` and let `javac` find Lombok or MapStruct's processor on the classpath. The profile's own list switches that discovery off, so the kit's compile would fail. `init` refuses such a project and says to configure `annotationProcessorPaths` first.
+- The layer packages are marked `@NullMarked` in the project's main sources, so plain `mvn package` needs `org.jspecify:jspecify` on the compile classpath; a dependency in the profile does not help. Spring Boot 4 brings it, Spring Boot 3.5 does not. `init` refuses a project without it and prints the dependency to add.
+- The text edit skips XML comments when it looks for `<profiles>`, `</profiles>` and `</project>`, because a commented-out `<profiles>` block would otherwise receive the region.
+- The Error Prone step runs `clean test-compile`: an incremental build reports nothing for files it does not recompile. The check therefore empties the project's `target/`.
+- A leftover `target/test-classes/<base package>/NumenorArchitectureTest.class` can break the project's next plain build, because ArchUnit is only in the profile. Every `numenor` command that runs Maven with the profile deletes it after its last Maven step, whether the command passes or fails.
 - The base branch is a setting (`--base-branch`); a project may branch from something other than the default branch.
 - v1 supports a single-module project. A module in a repository subfolder is fine (ADR 0011).
 
@@ -28,6 +35,8 @@ A project still needs a minimal `package.json` for `npm run check`, as Python pr
 - **Edit the project's plugin configuration in place** (no profile): rejected; the strict compiler would then apply to the project's own build, and the check could not tell the kit's configuration from the project's.
 - **Generate a Maven wrapper at adoption**: rejected; a project without one does not need it, so it would be a build file nobody asked for.
 - **Make the check part of the project's CI build** (bind the plugins to `verify` outside a profile): rejected for now; the baselines and the stricter compiler would then apply to a pipeline the project may not own.
+- **Let `init` add JSpecify to the project's dependencies**: rejected; the kit never edits the project's own dependencies. A missing JUnit Jupiter is refused the same way.
+- **A separate build directory for the profile** (`target/numenor`), so that no class is left behind: rejected; ArchUnit then does not recognise the test classes, and the project's own tests fail the layer rules.
 
 ## Decision
 

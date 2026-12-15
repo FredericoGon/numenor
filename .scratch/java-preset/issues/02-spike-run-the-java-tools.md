@@ -309,6 +309,8 @@ Total wall time for the 5 check steps (with `clean test-compile`): **~22.3 s** (
 
 None of the files below were edited in this ticket.
 
+**Decided (2026-12-15):** all nine are accepted and applied to the ADRs, the spec, the design and tickets 03, 04, 05, 09 and 11. The open choices: `init` refuses a project without JSpecify (2), and the core may use `java.net.URI` and `java.io.Serializable` (5). One change to a proposal: the compiled architecture test is deleted after the last Maven step, not after the architecture step, because the project's tests also run with the profile and can compile it again (7).
+
 1. **Keep `.numenor-baseline/format.json`, and read the file list from `spotless:apply` on a copy** (affects **ADR 0014**, **design.md** §3, **tickets 04, 05**):
    - *Why:* `spotless:check` writes no report file and drops file paths once >10 overflow files fail (`Violations also present in 27 other files.`), so its output cannot give a complete list. `spotless:apply` on a copy followed by `git diff --name-only` can: it listed all 32 of 32 failing files (item 2).
    - *Proposed edit:* Keep ADR 0014's format baseline and its stale-entry check. Replace its "not verified" paragraph with this method: copy the project without `target/`, commit the copy in a throwaway git repository, run `spotless:apply` there, and read the changed files. The project's own files are never rewritten.
