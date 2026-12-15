@@ -1,32 +1,45 @@
 import { join } from "node:path";
-import type { FileSystem, Ports, RunResult } from "../../ports.ts";
-import type { Step, StepResult } from "../language.ts";
+import type { FileSystem, Ports } from "../../ports.ts";
+import type { Step, StepResult, StepRun } from "../language.ts";
+import {
+  CHECKSTYLE_REPORT,
+  cleanupCompiledArchitectureTest,
+  compiledArchitectureTestPath,
+  countErrorProneDiagnostics,
+  ERRORPRONE_PREFIX,
+  JAVA_STEP_NAMES,
+  JavaToolFailure,
+  MAVEN_PREFIX,
+  mavenCommand,
+  parseCompilerDiagnostics,
+  readCheckstyleCounts,
+  readJavaFormatBaseline,
+  readJavaLintBaseline,
+  runSpotlessInCopy,
+  uncoveredFormat,
+  uncoveredLint,
+  type CompilerDiagnostic,
+  type UncoveredViolation,
+} from "./baselines.ts";
 import { javaKit } from "./kit.ts";
 import { JAVA_LAYERS } from "./placement.ts";
 import { pomProfileMatches, renderPomProfile } from "./pom-text.ts";
 import { javaPackagePath, type JavaSettings } from "./settings.ts";
 
-export const JAVA_STEP_NAMES = {
-  format: "spotless:check",
-  compile: "clean test-compile",
-  checkstyle: "checkstyle:check",
-  architecture: "archunit",
-  tests: "mvn test",
-  nullMarked: "layer packages are @NullMarked",
-} as const;
-
-const MAVEN_PREFIX = ["-B", "-ntp", "-Pnumenor"] as const;
-
-/** The Maven executable to run in `root`: `./mvnw` when the project has one, else `mvn`. */
-export function mavenCommand(ports: Ports, root: string): string {
-  return ports.fs.exists(join(root, "mvnw")) ? "./mvnw" : "mvn";
-}
+export {
+  cleanupCompiledArchitectureTest,
+  compiledArchitectureTestPath,
+  JAVA_STEP_NAMES,
+  mavenCommand,
+  parseCompilerDiagnostics,
+  type CompilerDiagnostic,
+};
 
 /** The Maven tool steps of the Java check, in the order they run. */
 export function javaSteps(ports: Ports, root: string): readonly Step[] {
   const mvn = mavenCommand(ports, root);
   return [
-    { name: JAVA_STEP_NAMES.format, tool: mvn, args: [...MAVEN_PREFIX, "spotless:check"] },
+    { name: JAVA_STEP_NAMES.format, tool: mvn, args: [...MAVEN_PREFIX, "spotless:apply"] },
     { name: JAVA_STEP_NAMES.compile, tool: mvn, args: [...MAVEN_PREFIX, "clean", "test-compile"] },
     { name: JAVA_STEP_NAMES.checkstyle, tool: mvn, args: [...MAVEN_PREFIX, "checkstyle:check"] },
     {
@@ -42,38 +55,14 @@ export function javaSteps(ports: Ports, root: string): readonly Step[] {
   ];
 }
 
-export interface CompilerDiagnostic {
-  readonly file: string;
-  readonly line: number;
-  readonly column?: number;
-  readonly check: string;
-  readonly message: string;
-}
-
 /**
- * Error Prone and NullAway print diagnostics as warnings with `[CheckName]` after `:[line,col]` or
- * `:[line]`. Check names start with an uppercase letter, which separates them from `javac` `-Xlint`
- * categories (`[deprecation]`, `[unchecked]`).
+ * Runs one Java check step. Format runs `spotless:apply` in a throwaway copy so the project's
+ * files are never rewritten (ADR 0014); Checkstyle clears any stale XML report before running.
  */
-const DIAGNOSTIC_LINE =
-  /^(?:\[(?:WARNING|ERROR)\]\s+)?(.+?\.java):\[(\d+)(?:,(\d+))?\]\s+\[([A-Z][A-Za-z0-9_]*)\](?:\s+(.*))?$/;
-
-/** Parses Error Prone and NullAway diagnostics from Maven compiler output. */
-export function parseCompilerDiagnostics(output: string): CompilerDiagnostic[] {
-  const found: CompilerDiagnostic[] = [];
-  for (const line of output.split(/\r?\n/)) {
-    const match = DIAGNOSTIC_LINE.exec(line);
-    if (match === null) continue;
-    const [, file = "", lineText = "", columnText, check = "", message = ""] = match;
-    found.push({
-      file,
-      line: Number(lineText),
-      ...(columnText === undefined ? {} : { column: Number(columnText) }),
-      check,
-      message,
-    });
-  }
-  return found;
+export function runJavaStep(ports: Ports, root: string, step: Step): StepRun {
+  if (step.name === JAVA_STEP_NAMES.format) return runSpotlessInCopy(ports, root);
+  if (step.name === JAVA_STEP_NAMES.checkstyle) ports.fs.remove(join(root, CHECKSTYLE_REPORT));
+  return ports.runner.run(step.tool, step.args, root);
 }
 
 const ARCH_FAILURE =
@@ -115,37 +104,150 @@ function judgeArchitecture(item: Step, output: string, out: string[]): boolean {
   return false;
 }
 
-export function judgeJavaStep(
-  _ports: Ports,
-  _root: string,
-  item: Step,
-  run: RunResult,
-  out: string[],
-): boolean {
-  if (run.exitCode !== 0) return false;
-  const output = `${run.stdout}\n${run.stderr}`;
-  if (item.name === JAVA_STEP_NAMES.architecture) return judgeArchitecture(item, output, out);
-  if (item.name !== JAVA_STEP_NAMES.compile) return true;
-  const diagnostics = parseCompilerDiagnostics(output);
-  if (diagnostics.length === 0) return true;
+function judgeFormat(ports: Ports, root: string, item: Step, run: StepRun, out: string[]): boolean {
+  if (run.exitCode !== 0 || run.files === undefined) return false;
+  const baseline = readJavaFormatBaseline(ports, root);
+  const uncovered = uncoveredFormat(baseline, run.files);
+  if (uncovered.length === 0) {
+    if (run.files.length > 0) {
+      out.push(`${item.name}: passed (every unformatted file is in the format baseline)`);
+    }
+    return true;
+  }
   out.push(
-    `${item.name}: ${String(diagnostics.length)} Error Prone / NullAway diagnostic${diagnostics.length === 1 ? "" : "s"} found:`,
-    ...diagnostics.map((d) => {
-      const pos = d.column === undefined ? String(d.line) : `${String(d.line)},${String(d.column)}`;
-      const suffix = d.message === "" ? "" : ` ${d.message}`;
-      return `  ${d.file}:[${pos}] [${d.check}]${suffix}`;
-    }),
+    `${item.name}: unformatted files not in the format baseline:`,
+    ...uncovered.map((file) => `  ${file}`),
+    `Run \`${item.tool} -Pnumenor spotless:apply\` to format them.`,
   );
   return false;
 }
 
-export function javaFailureNote(item: Step, run: RunResult): string | undefined {
-  if (item.name === JAVA_STEP_NAMES.compile) {
-    const diagnostics = parseCompilerDiagnostics(`${run.stdout}\n${run.stderr}`);
-    if (diagnostics.length === 0) return undefined;
-    const checks = [...new Set(diagnostics.map((d) => d.check))];
-    return `${String(diagnostics.length)} diagnostic${diagnostics.length === 1 ? "" : "s"} (${checks.join(", ")})`;
+function judgeCompile(
+  ports: Ports,
+  root: string,
+  item: Step,
+  run: StepRun,
+  out: string[],
+): boolean {
+  if (run.exitCode !== 0) return false;
+  const output = `${run.stdout}\n${run.stderr}`;
+  const { errorProne, nullAway } = countErrorProneDiagnostics(ports.fs, root, output);
+  const baseline = readJavaLintBaseline(ports, root);
+  const uncovered = uncoveredLint(baseline, errorProne);
+  if (nullAway.length === 0 && uncovered.length === 0) {
+    if (Object.keys(errorProne).length > 0) {
+      out.push(`${item.name}: passed (every Error Prone diagnostic is in the lint baseline)`);
+    }
+    return true;
   }
+  if (nullAway.length > 0) {
+    out.push(
+      `${item.name}: ${String(nullAway.length)} [NullAway] diagnostic${nullAway.length === 1 ? "" : "s"} found (never baselined):`,
+      ...nullAway.map((d) => {
+        const pos =
+          d.column === undefined ? String(d.line) : `${String(d.line)},${String(d.column)}`;
+        const suffix = d.message === "" ? "" : ` ${d.message}`;
+        return `  ${d.file}:[${pos}] [${d.check}]${suffix}`;
+      }),
+    );
+  }
+  if (uncovered.length > 0) {
+    out.push(
+      `${item.name}: Error Prone diagnostics not covered by the lint baseline:`,
+      ...uncovered.map(
+        (v) => `  ${v.file} ${v.rule} (${String(v.extra)} more than the baseline records)`,
+      ),
+    );
+  }
+  return false;
+}
+
+function judgeCheckstyle(
+  ports: Ports,
+  root: string,
+  item: Step,
+  run: StepRun,
+  out: string[],
+): boolean {
+  const report = readCheckstyleCounts(ports, root, run);
+  if (report.status === "error") return false;
+  const baseline = readJavaLintBaseline(ports, root);
+  const uncovered = uncoveredLint(baseline, report.counts);
+  if (uncovered.length === 0) {
+    if (Object.keys(report.counts).length > 0) {
+      out.push(`${item.name}: passed (every violation is in the lint baseline)`);
+    }
+    return true;
+  }
+  out.push(
+    `${item.name}: violations not covered by the lint baseline:`,
+    ...uncovered.map(
+      (v) => `  ${v.file} ${v.rule} (${String(v.extra)} more than the baseline records)`,
+    ),
+  );
+  return false;
+}
+
+export function judgeJavaStep(
+  ports: Ports,
+  root: string,
+  item: Step,
+  run: StepRun,
+  out: string[],
+): boolean {
+  try {
+    if (item.name === JAVA_STEP_NAMES.format) return judgeFormat(ports, root, item, run, out);
+    if (item.name === JAVA_STEP_NAMES.compile) return judgeCompile(ports, root, item, run, out);
+    if (item.name === JAVA_STEP_NAMES.checkstyle) {
+      return judgeCheckstyle(ports, root, item, run, out);
+    }
+    if (run.exitCode !== 0) return false;
+    if (item.name === JAVA_STEP_NAMES.architecture) {
+      return judgeArchitecture(item, `${run.stdout}\n${run.stderr}`, out);
+    }
+    return true;
+  } catch (error) {
+    if (error instanceof JavaToolFailure) {
+      out.push(`${item.name}: ${error.message}`);
+      return false;
+    }
+    throw error;
+  }
+}
+
+/** The checks behind the compile step's failure, with how many findings the baseline leaves over. */
+function compileNote(ports: Ports, root: string, run: StepRun): string | undefined {
+  const { errorProne, nullAway } = countErrorProneDiagnostics(
+    ports.fs,
+    root,
+    `${run.stdout}\n${run.stderr}`,
+  );
+  let uncovered: readonly UncoveredViolation[];
+  try {
+    uncovered = uncoveredLint(readJavaLintBaseline(ports, root), errorProne);
+  } catch (error) {
+    if (error instanceof JavaToolFailure) return error.message;
+    throw error;
+  }
+  const count = uncovered.reduce((sum, { extra }) => sum + extra, nullAway.length);
+  if (count === 0) return undefined;
+  const checks = new Set([
+    ...uncovered.map(({ rule }) => rule.slice(ERRORPRONE_PREFIX.length)),
+    ...nullAway.map(({ check }) => check),
+  ]);
+  return `${String(count)} diagnostic${count === 1 ? "" : "s"} (${[...checks].join(", ")})`;
+}
+
+export function javaFailureNote(
+  item: Step,
+  run: StepRun,
+  ports: Ports,
+  root: string,
+): string | undefined {
+  if (item.name === JAVA_STEP_NAMES.format && run.exitCode === 0 && run.files !== undefined) {
+    return "unformatted files not in format baseline";
+  }
+  if (item.name === JAVA_STEP_NAMES.compile) return compileNote(ports, root, run);
   if (item.name === JAVA_STEP_NAMES.architecture) {
     const broken = parseArchUnitFailures(`${run.stdout}\n${run.stderr}`);
     if (broken.length > 0) return `broken — ${broken.join("; ")}`;
@@ -161,24 +263,6 @@ export function pomIntegrityProblems(ports: Ports, root: string): readonly strin
   const pomXml = ports.fs.readText(pomPath);
   const expected = renderPomProfile(javaKit(ports));
   return pomProfileMatches(pomXml, expected) ? [] : ["pom.xml (numenor profile)"];
-}
-
-/** Path to the compiled kit architecture test class that must be removed after Maven runs (ADR 0012). */
-export function compiledArchitectureTestPath(root: string, basePackage: string): string {
-  return join(
-    root,
-    "target/test-classes",
-    javaPackagePath(basePackage),
-    "NumenorArchitectureTest.class",
-  );
-}
-
-export function cleanupCompiledArchitectureTest(
-  fs: FileSystem,
-  root: string,
-  settings: JavaSettings,
-): void {
-  fs.remove(compiledArchitectureTestPath(root, settings.package));
 }
 
 function stripJavaCommentsAndLiterals(source: string): string {

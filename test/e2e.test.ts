@@ -698,7 +698,7 @@ public class CompileIssues {
 
       const multiFail = numenor(dir, "check");
       expect(multiFail.exitCode).toBe(1);
-      expect(multiFail.stdout).toContain("spotless:check: FAILED");
+      expect(multiFail.stdout).toContain("spotless: FAILED");
       expect(multiFail.stdout).toContain("checkstyle:check: FAILED");
       expect(multiFail.stdout).toContain("layer packages are @NullMarked: FAILED");
       expect(multiFail.stdout).toContain("  src/main/java/com/myapp/core/unmarked");

@@ -1,6 +1,8 @@
 import {
+  cpSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -8,7 +10,8 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, join, relative } from "node:path";
 import type { FileSystem } from "../core/ports.ts";
 
 export const nodeFileSystem: FileSystem = {
@@ -30,5 +33,28 @@ export const nodeFileSystem: FileSystem = {
   },
   remove: (path) => {
     rmSync(path, { force: true });
+  },
+  copyToTempDir(src, exclude = [], subfolder = "") {
+    const dest = mkdtempSync(join(tmpdir(), "numenor-copy-"));
+    const excluded = new Set(exclude);
+    try {
+      cpSync(src, join(dest, subfolder), {
+        recursive: true,
+        verbatimSymlinks: true,
+        filter: (source) => {
+          const rel = relative(src, source).replaceAll("\\", "/");
+          if (rel === "") return true;
+          const top = rel.split("/")[0] ?? "";
+          return !excluded.has(top);
+        },
+      });
+    } catch (error) {
+      rmSync(dest, { recursive: true, force: true });
+      throw error;
+    }
+    return dest;
+  },
+  removeDirectory: (path) => {
+    rmSync(path, { recursive: true, force: true });
   },
 };

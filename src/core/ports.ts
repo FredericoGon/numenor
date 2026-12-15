@@ -12,6 +12,13 @@ export interface FileSystem {
   realPath(path: string): string;
   /** Deletes the file; no error when it does not exist. */
   remove(path: string): void;
+  /**
+   * Copies `src` into a fresh temporary directory, or into `subfolder` of it, skipping top-level
+   * entries named in `exclude`. Returns the temporary directory.
+   */
+  copyToTempDir(src: string, exclude?: readonly string[], subfolder?: string): string;
+  /** Recursively deletes a directory; no error when it does not exist. */
+  removeDirectory(path: string): void;
 }
 
 export interface Git {
@@ -29,6 +36,10 @@ export interface Git {
   showFile(root: string, rev: string, path: string): string | undefined;
   /** Paths (relative to `root`) that differ from `rev` in the working tree, untracked files included. */
   changedFiles(root: string, rev: string): readonly string[];
+  /** Initializes a throwaway git repository in `dir` and commits all its files, ignored ones included, with a local identity. */
+  initSnapshot(dir: string): boolean;
+  /** Tracked paths (relative to `dir`) that differ from HEAD, or undefined when git fails. */
+  modifiedFiles(dir: string): readonly string[] | undefined;
 }
 
 export interface RunResult {

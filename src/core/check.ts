@@ -6,9 +6,10 @@ import {
   type Language,
   type Step,
   type StepResult,
+  type StepRun,
 } from "./languages/language.ts";
 export type { StepResult } from "./languages/language.ts";
-import type { Ports, RunResult } from "./ports.ts";
+import type { Ports } from "./ports.ts";
 import { hasCommonSettings, INCOMPLETE_SETTINGS, type LanguageSettings } from "./settings.ts";
 import { describeStale } from "./stale-entry.ts";
 import { findProject } from "./project-folder.ts";
@@ -29,10 +30,16 @@ const INTEGRITY_NAME = ".numenor/ is up to date";
 const MODULE_PLACEMENT_NAME = "module placement";
 const LOOSENING_GUARD_NAME = "loosening guard";
 
-function stepFailureDetail(language: Language, item: Step, run: RunResult): string {
+function stepFailureDetail(
+  language: Language,
+  item: Step,
+  run: StepRun,
+  ports: Ports,
+  root: string,
+): string {
   if (run.exitCode === null) return "could not be started";
   const base = `exit code ${String(run.exitCode)}`;
-  const note = language.failureNote(item, run);
+  const note = language.failureNote(item, run, ports, root);
   return note === undefined ? base : `${base}: ${note}`;
 }
 
@@ -105,7 +112,7 @@ export function runCheckSteps(
     detail: differing.join(", "),
   });
 
-  const runs = new Map<string, RunResult>();
+  const runs = new Map<string, StepRun>();
   try {
     for (const item of language.steps(ports, root)) {
       out.push(`$ ${commandLine(item)}`);
@@ -115,7 +122,8 @@ export function runCheckSteps(
         results.push({ name: item.name, ok: true, detail: skipped.detail });
         continue;
       }
-      const run = ports.runner.run(item.tool, item.args, root);
+      const run =
+        language.runStep?.(ports, root, item) ?? ports.runner.run(item.tool, item.args, root);
       runs.set(item.name, run);
       out.push(...[run.stdout, run.stderr].filter((text) => text !== ""));
       const ok = run.exitCode !== null && language.judgeStep(ports, root, item, run, out);
@@ -123,7 +131,7 @@ export function runCheckSteps(
         out.push(`${item.name}: passed (exit code ${String(run.exitCode)})`);
       const detail = ok
         ? `exit code ${String(run.exitCode)}`
-        : stepFailureDetail(language, item, run);
+        : stepFailureDetail(language, item, run, ports, root);
       if (!ok) out.push(`${item.name}: FAILED (${detail})`);
       out.push("");
       results.push({ name: item.name, ok, detail });

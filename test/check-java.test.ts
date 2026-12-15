@@ -136,7 +136,7 @@ function replay(overrides: ReplayOverrides = {}, calls: string[] = []): ProcessR
       if (args.includes("dependency:tree")) {
         return fillProject(CAPTURED.dependencyTree.boot3, cwd);
       }
-      if (args.includes("spotless:check")) {
+      if (args.includes("spotless:apply")) {
         return fillProject(overrides.spotless ?? CAPTURED.spotless.pass, cwd);
       }
       if (args.includes("test-compile")) {
@@ -273,6 +273,7 @@ describe("Java check parsers and integrity helpers", () => {
     expect(plugin("maven-checkstyle-plugin")).toContain("<skip>false</skip>");
     expect(plugin("spotless-maven-plugin")).toContain("<skip>false</skip>");
     expect(profile).toContain("<spotless.check.skip>false</spotless.check.skip>");
+    expect(profile).toContain("<spotless.apply.skip>false</spotless.apply.skip>");
   });
 
   it("checks marked pom.xml profile integrity and rejects edits or duplicate markers", () => {
@@ -356,13 +357,13 @@ describe("numenor check on a Java project (replayed tool output)", () => {
 
     expect(result.exitCode).toBe(0);
     expect(calls).toEqual([
-      "mvn -B -ntp -Pnumenor spotless:check",
+      "mvn -B -ntp -Pnumenor spotless:apply",
       "mvn -B -ntp -Pnumenor clean test-compile",
       "mvn -B -ntp -Pnumenor checkstyle:check",
       "mvn -B -ntp -Pnumenor test -Dgroups=numenor-architecture",
       "mvn -B -ntp -Pnumenor test -DexcludedGroups=numenor-architecture",
     ]);
-    expect(result.stdout).toContain("$ mvn -B -ntp -Pnumenor spotless:check");
+    expect(result.stdout).toContain("$ mvn -B -ntp -Pnumenor spotless:apply");
     expect(result.stdout).toContain("$ mvn -B -ntp -Pnumenor clean test-compile");
     expect(result.stdout).toContain("$ mvn -B -ntp -Pnumenor checkstyle:check");
     expect(result.stdout).toContain("$ mvn -B -ntp -Pnumenor test -Dgroups=numenor-architecture");
@@ -382,7 +383,7 @@ describe("numenor check on a Java project (replayed tool output)", () => {
 
     expect(result.exitCode).toBe(0);
     expect(calls).toEqual([
-      "./mvnw -B -ntp -Pnumenor spotless:check",
+      "./mvnw -B -ntp -Pnumenor spotless:apply",
       "./mvnw -B -ntp -Pnumenor clean test-compile",
       "./mvnw -B -ntp -Pnumenor checkstyle:check",
       "./mvnw -B -ntp -Pnumenor test -Dgroups=numenor-architecture",
@@ -390,13 +391,26 @@ describe("numenor check on a Java project (replayed tool output)", () => {
     ]);
   });
 
-  it("fails spotless:check alone on formatting violations", () => {
+  it("fails spotless alone on formatting violations without modifying the project's own files", () => {
     const dir = adopted();
-    const result = runCheck(dir, { spotless: CAPTURED.spotless.failTwoFiles });
+    const before = readFileSync(join(dir, "src/main/java/com/myapp/App.java"), "utf8");
+    const result = runCheck(dir, {
+      onCall(_command, args, cwd) {
+        if (args.includes("spotless:apply")) {
+          write(cwd, {
+            "src/main/java/com/myapp/App.java": "package com.myapp;\n\npublic class App {\n}\n",
+          });
+        }
+      },
+    });
 
     expect(result.exitCode).toBe(1);
-    expect(result.stdout).toContain("spotless:check: FAILED (exit code 1)");
+    expect(result.stdout).toContain(
+      "spotless: FAILED (exit code 0: unformatted files not in format baseline)",
+    );
+    expect(result.stdout).toContain("  src/main/java/com/myapp/App.java");
     expect(result.stdout).toContain("1 of 12 steps failed.");
+    expect(readFileSync(join(dir, "src/main/java/com/myapp/App.java"), "utf8")).toBe(before);
   });
 
   it("fails checkstyle:check alone on Checkstyle violations", () => {
@@ -414,7 +428,7 @@ describe("numenor check on a Java project (replayed tool output)", () => {
     const capturedWarnings = runCheck(dir, { compile: CAPTURED.compile.failWarningsMode });
     expect(capturedWarnings.exitCode).toBe(1);
     expect(capturedWarnings.stdout).toContain(
-      "clean test-compile: FAILED (exit code 0: 5 diagnostics (InvalidPatternSyntax, ArrayEquals, NullAway, MissingOverride))",
+      "clean test-compile: FAILED (exit code 0: 5 diagnostics (ArrayEquals, InvalidPatternSyntax, MissingOverride, NullAway))",
     );
     expect(capturedWarnings.stdout).toContain("1 of 12 steps failed.");
 

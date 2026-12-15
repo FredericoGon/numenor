@@ -2,6 +2,7 @@
     <id>numenor</id>
     <properties>
         <spotless.check.skip>false</spotless.check.skip>
+        <spotless.apply.skip>false</spotless.apply.skip>
     </properties>
     <dependencies>
         <dependency>

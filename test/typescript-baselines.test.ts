@@ -51,6 +51,8 @@ function memoryFs(files: Record<string, string>): FileSystem & { files: Map<stri
     writeText: (p, text) => void map.set(p, text),
     realPath: (p) => p,
     remove: (p) => void map.delete(p),
+    copyToTempDir: (src) => `${src}.tmp`,
+    removeDirectory: () => undefined,
   };
 }
 

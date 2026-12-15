@@ -53,6 +53,8 @@ function memoryFs(root: string, files: Record<string, string>): FileSystem {
     remove: (p) => {
       map.delete(normalize(p));
     },
+    copyToTempDir: (src) => `${normalize(src)}.tmp`,
+    removeDirectory: () => undefined,
   };
 }
 

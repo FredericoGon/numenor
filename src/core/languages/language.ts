@@ -13,6 +13,11 @@ export interface Step {
   readonly passCodes?: readonly number[];
 }
 
+/** The result of running a step, optionally carrying files produced by a custom step runner. */
+export interface StepRun extends RunResult {
+  readonly files?: readonly string[];
+}
+
 export interface StepResult {
   readonly name: string;
   readonly ok: boolean;
@@ -78,10 +83,12 @@ export interface Language<S extends LanguageSettings = LanguageSettings> {
     root: string,
     step: Step,
   ): { readonly reason: string; readonly detail: string } | undefined;
+  /** Runs one step when it cannot run directly via `ports.runner.run` in `root`. */
+  runStep?(ports: Ports, root: string, step: Step): StepRun;
   /** Whether a finished step passed; may add explanatory lines to `out`. */
-  judgeStep(ports: Ports, root: string, step: Step, run: RunResult, out: string[]): boolean;
+  judgeStep(ports: Ports, root: string, step: Step, run: StepRun, out: string[]): boolean;
   /** What the output of a failed step adds to "exit code N", or undefined when it adds nothing. */
-  failureNote(step: Step, run: RunResult): string | undefined;
+  failureNote(step: Step, run: StepRun, ports: Ports, root: string): string | undefined;
   /** Runs after the tool steps finish, whether they passed or failed. */
   afterSteps?(ports: Ports, root: string, settings: S): void;
   /** Language-specific checks that run after the tool steps (for example `@NullMarked`). */
@@ -92,7 +99,7 @@ export interface Language<S extends LanguageSettings = LanguageSettings> {
     ports: Ports,
     root: string,
     settings: S,
-    runs: ReadonlyMap<string, RunResult>,
+    runs: ReadonlyMap<string, StepRun>,
   ): StaleReport;
   shrinkBaselines(ports: Ports, root: string, kitVersion: string, settings: S): StaleReport;
   /** Reports everything the baselines and `legacyModules` still hold. */

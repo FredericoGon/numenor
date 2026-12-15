@@ -28,6 +28,8 @@ function memoryFs(files: Map<string, string>): FileSystem {
     writeText: (path, text) => void files.set(path, text),
     realPath: (path) => path,
     remove: (path) => void files.delete(path),
+    copyToTempDir: (src) => `${src}.tmp`,
+    removeDirectory: () => undefined,
   };
 }
 
@@ -39,6 +41,8 @@ const GIT: Git = {
   mergeBase: () => "c1",
   showFile: () => undefined,
   changedFiles: () => [],
+  initSnapshot: () => true,
+  modifiedFiles: () => [],
 };
 
 function portsFor(numenorJson: object, languages: LanguageRegistry, steps: string[] = []): Ports {
