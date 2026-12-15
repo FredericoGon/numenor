@@ -194,6 +194,29 @@ describe("numenor upgrade on a TypeScript project", { timeout: 30_000 }, () => {
     ]);
   });
 
+  it("runs right after the new version was installed, before that is committed", () => {
+    const dir = adoptedOnMain();
+    const install = (version: string) => {
+      const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as {
+        devDependencies: Record<string, string>;
+      };
+      pkg.devDependencies["@fredericogon/numenor"] = version;
+      write(dir, {
+        "package.json": `${JSON.stringify(pkg, null, 2)}\n`,
+        "package-lock.json": `${JSON.stringify({ packages: { "": { version } } })}\n`,
+      });
+    };
+    install("0.1.0");
+    sh(dir, "git", "add", "-A");
+    sh(dir, "git", "commit", "-q", "-m", "install the kit");
+    install("0.2.0");
+
+    const result = run(dir, "0.2.0", KIT_V2, strict, "upgrade");
+
+    expect(result).toMatchObject({ exitCode: 0, stderr: "" });
+    expect(readFileSync(join(dir, ".numenor/README.md"), "utf8")).toContain("Númenor 0.2.0");
+  });
+
   it("refuses with uncommitted changes to tracked files", () => {
     const dir = adoptedOnMain();
     write(dir, { "package.json": "{}\n" });

@@ -103,6 +103,25 @@ function adoptedOnMain(): string {
   return dir;
 }
 
+/** package.json and package-lock.json as `npm install -D --save-exact` of the kit leaves them. */
+function installKit(dir: string, version: string, extra: Record<string, unknown> = {}): void {
+  const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as object;
+  const devDependencies = { "@fredericogon/numenor": version };
+  const text = JSON.stringify({ ...manifest, devDependencies, ...extra }, null, 2);
+  writeFileSync(join(dir, "package.json"), `${text}\n`);
+  const lock = { lockfileVersion: 3, packages: { "": { devDependencies } } };
+  writeFileSync(join(dir, "package-lock.json"), `${JSON.stringify(lock, null, 2)}\n`);
+}
+
+/** `adoptedOnMain`, with kit 0.1.0 installed and committed as a dependency. */
+function adoptedWithKitInstalled(): string {
+  const dir = adoptedOnMain();
+  installKit(dir, "0.1.0");
+  sh(dir, "add", "-A");
+  sh(dir, "commit", "-q", "-m", "install the kit");
+  return dir;
+}
+
 describe("numenor upgrade", () => {
   it("rewrites the kit, adds the new violations to the baselines and lists them", () => {
     const dir = adoptedOnMain();
@@ -183,6 +202,60 @@ describe("numenor upgrade", () => {
   it("refuses with uncommitted changes to tracked files", () => {
     const dir = adoptedOnMain();
     writeFileSync(join(dir, "pyproject.toml"), "# edited\n");
+
+    const result = run(dir, "0.2.0", KIT_V2, strict, "upgrade");
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("uncommitted");
+    expect(readFileSync(join(dir, ".numenor/README.md"), "utf8")).toContain("Númenor 0.1.0");
+  });
+
+  it("runs right after the new version was installed, before that is committed", () => {
+    const dir = adoptedWithKitInstalled();
+    installKit(dir, "0.2.0");
+
+    const result = run(dir, "0.2.0", KIT_V2, strict, "upgrade");
+
+    expect(result).toMatchObject({ exitCode: 0, stderr: "" });
+    expect(readFileSync(join(dir, ".numenor/README.md"), "utf8")).toContain("Númenor 0.2.0");
+    expect(readFileSync(join(dir, "package.json"), "utf8")).toContain('numenor": "0.2.0"');
+  });
+
+  it.each<[string, (dir: string) => void]>([
+    [
+      "another change in package.json",
+      (dir) => {
+        installKit(dir, "0.2.0", { scripts: { check: "true" } });
+      },
+    ],
+    [
+      "a change in another tracked file",
+      (dir) => {
+        installKit(dir, "0.2.0");
+        writeFileSync(join(dir, "myapp/legacy.py"), "x = 1\n");
+      },
+    ],
+    [
+      "a lockfile change without a new kit version",
+      (dir) => {
+        writeFileSync(join(dir, "package-lock.json"), "{}\n");
+      },
+    ],
+    [
+      "the kit removed from package.json",
+      (dir) => {
+        installKit(dir, "0.2.0", { devDependencies: {} });
+      },
+    ],
+    [
+      "a package.json that is not valid JSON",
+      (dir) => {
+        writeFileSync(join(dir, "package.json"), "{\n");
+      },
+    ],
+  ])("refuses %s", (_name, change) => {
+    const dir = adoptedWithKitInstalled();
+    change(dir);
 
     const result = run(dir, "0.2.0", KIT_V2, strict, "upgrade");
 

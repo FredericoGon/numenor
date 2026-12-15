@@ -1,4 +1,5 @@
 import { dirname, join } from "node:path";
+import { adoptionCheckSection, type UsualCauses } from "../../adoption-check.ts";
 import type { WrittenFile } from "../../adoption-docs.ts";
 import { readProjectSettings, runCheckSteps, type StepResult } from "../../check.ts";
 import { indentOf, jsonObject, Refusal, type InitResult } from "../../init-support.ts";
@@ -6,6 +7,7 @@ import { initFolder, type ProjectLocation } from "../../project-folder.ts";
 import { findTypescriptLegacyFiles } from "./placement.ts";
 import type { Ports } from "../../ports.ts";
 import { serializeTypescriptSettings, type TypescriptSettings } from "./settings.ts";
+import { NUMENOR_PACKAGE, uncommittedChangesProblem } from "../../uncommitted-changes.ts";
 import { typescriptAdoptionDocs } from "./docs.ts";
 import { typescriptKit } from "./kit.ts";
 import {
@@ -58,7 +60,6 @@ const DEPCRUISE_FILES = [
   ".dependency-cruiser.mjs",
   ".dependency-cruiser.json",
 ];
-const NUMENOR_PACKAGE = "@fredericogon/numenor";
 
 const TYPESCRIPT_LIMIT =
   "typescript-eslint does not support TypeScript 7 yet (TypeScript 7.0 has no programmatic API, and typescript-eslint declares `typescript <6.1`), so the preset needs TypeScript below 6.1 (ADR 0009)";
@@ -158,11 +159,8 @@ function checkTypescriptVersion(
 
 function checkEnvironment(ports: Ports, location: ProjectLocation): Record<string, unknown> {
   const root = location.folder;
-  if (ports.git.hasTrackedChanges(root)) {
-    throw new Refusal(
-      "the working tree has uncommitted changes to tracked files; commit or stash them first",
-    );
-  }
+  const uncommitted = uncommittedChangesProblem(ports, root);
+  if (uncommitted !== undefined) throw new Refusal(uncommitted);
   const manifestPath = join(root, "package.json");
   if (!ports.fs.exists(manifestPath)) {
     throw new Refusal("there is no package.json in this folder; run `init` in the project folder");
@@ -324,20 +322,10 @@ function planInit(
   return plan;
 }
 
-function checkSection(results: readonly StepResult[]): string[] {
-  const failed = results.filter((result) => !result.ok);
-  if (failed.length === 0) {
-    return [`The check passed: all ${String(results.length)} steps of \`numenor check\` pass.`];
-  }
-  return [
-    "WARNING: the check fails right after adoption. Failing steps:",
-    ...failed.map((result) => `  ${result.name} (${result.detail})`),
-    "Usual causes:",
-    "  - dependencies that `npm install` did not install, or a `test` script that fails",
-    "  - an ESLint config that does not parse the project's files with the kit's tsconfig",
-    "Fix them before you open the adoption's pull request; run `npm run check` to see the details.",
-  ];
-}
+const USUAL_CAUSES: UsualCauses = new Map([
+  ["eslint", ["an ESLint config that does not parse the project's files with the kit's tsconfig"]],
+  ["npm test", ["dependencies that `npm install` did not install, or a `test` script that fails"]],
+]);
 
 function recordBaselinesOrRefuse(ports: Ports, root: string): TypescriptBaselineCounts {
   try {
@@ -366,7 +354,7 @@ function summary(
     `Architecture: ${String(plan.legacyModules.length)} legacy modules in numenor.json.`,
     `Baselines: ${String(counts.lint)} lint violations, ${String(counts.format)} unformatted files, ${String(counts.types)} type errors.`,
     "",
-    ...checkSection(checkResults),
+    ...adoptionCheckSection(checkResults, USUAL_CAUSES),
   ];
   if (plan.notes.length > 0) lines.push("", ...plan.notes);
   if (plan.leftAlone.length > 0) {
