@@ -265,5 +265,30 @@ export function extractMarkedRegion(pomXml: string): string | undefined {
   const start = pomXml.indexOf(NUMENOR_START);
   const end = pomXml.indexOf(NUMENOR_END);
   if (start < 0 || end < 0 || end <= start) return undefined;
+  if (pomXml.includes(NUMENOR_START, start + 1)) return undefined;
+  if (pomXml.includes(NUMENOR_END, end + 1)) return undefined;
   return pomXml.slice(start, end + NUMENOR_END.length);
+}
+
+/** The marked region text expected inside `pomXml` for `renderedProfile`, using its indent and EOL. */
+export function expectedMarkedRegion(pomXml: string, renderedProfile: string): string {
+  const eol = pomXml.includes("\r\n") ? "\r\n" : "\n";
+  const indent = detectPomIndent(pomXml);
+  const pad = indent.repeat(2);
+  return [
+    NUMENOR_START,
+    reindentBlock(renderedProfile, indent, 2, eol),
+    `${pad}${NUMENOR_END}`,
+  ].join(eol);
+}
+
+/** Whether `pomXml`'s marked `numenor` profile matches what the kit generates. */
+export function pomProfileMatches(pomXml: string, renderedProfile: string): boolean {
+  try {
+    const actual = extractMarkedRegion(pomXml);
+    if (actual === undefined) return false;
+    return actual === expectedMarkedRegion(pomXml, renderedProfile);
+  } catch {
+    return false;
+  }
 }

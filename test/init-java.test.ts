@@ -10,7 +10,7 @@ import {
   insertMarkedProfile,
   renderPomProfile,
 } from "../src/core/languages/java/pom-text.ts";
-import type { ProcessRunner } from "../src/core/ports.ts";
+import type { ProcessRunner, RunResult } from "../src/core/ports.ts";
 import { main } from "../src/entrypoints/main.ts";
 
 const FLAGS = ["init", "--java", "--pattern", "hexagonal", "--package", "com.myapp"];
@@ -20,6 +20,7 @@ const repoRoot = new URL("..", import.meta.url).pathname;
 const CAPTURED = JSON.parse(
   readFileSync(join(repoRoot, "test/fixtures/java/captured/java-tools.json"), "utf8"),
 ) as {
+  archunit: { pass: RunResult };
   dependencyTree: {
     boot3: { stdout: string };
     boot4: { stdout: string };
@@ -124,6 +125,7 @@ function fakeMaven(options: FakeMavenOptions = {}): { runner: ProcessRunner; cal
           stderr: "",
         };
       }
+      if (args.includes("-Dgroups=numenor-architecture")) return CAPTURED.archunit.pass;
       return { exitCode: 0, stdout: "", stderr: "" };
     },
   };
@@ -429,11 +431,19 @@ describe("numenor init --java on a clean project", () => {
     expect(read(dir, "src/main/java/com/myapp/entrypoints/package-info.java")).toBe(
       "@NullMarked\npackage com.myapp.entrypoints;\n\nimport org.jspecify.annotations.NullMarked;\n",
     );
-    expect(maven.calls).toHaveLength(2);
+    expect(maven.calls).toHaveLength(7);
     expect(maven.calls[0]).toMatch(/^mvn --version /);
     expect(maven.calls[1]).toMatch(
       /^mvn -B -ntp dependency:tree -Dincludes=org\.junit\.jupiter:\*,org\.jspecify:\* /,
     );
+    expect(maven.calls[2]).toMatch(/^mvn -B -ntp -Pnumenor spotless:check /);
+    expect(maven.calls[3]).toMatch(/^mvn -B -ntp -Pnumenor clean test-compile /);
+    expect(maven.calls[4]).toMatch(/^mvn -B -ntp -Pnumenor checkstyle:check /);
+    expect(maven.calls[5]).toMatch(/^mvn -B -ntp -Pnumenor test -Dgroups=numenor-architecture /);
+    expect(maven.calls[6]).toMatch(
+      /^mvn -B -ntp -Pnumenor test -DexcludedGroups=numenor-architecture /,
+    );
+    expect(result.stdout).toContain("The check passed: all 12 steps");
   });
 
   it("records --base-branch in numenor.json and omits classes already inside the layers from legacyModules", () => {
@@ -508,12 +518,27 @@ describe("numenor init --java on a clean project", () => {
     });
   });
 
-  it("says `check` is not available yet for Java", () => {
+  it("runs the check at the end of init and warns with causes when a step fails", () => {
     const dir = project();
-    expect(init(dir, FLAGS).exitCode).toBe(0);
-    const check = main(["check"], { version: "0.4.0", cwd: dir });
-    expect(check.exitCode).toBe(1);
-    expect(check.stderr).toMatch(/Java.*not available yet/i);
+    const failingRunner: ProcessRunner = {
+      run(_command, args) {
+        if (args.includes("--version")) {
+          return { exitCode: 0, stdout: MVN_VERSION_21, stderr: "" };
+        }
+        if (args.includes("dependency:tree")) {
+          return { exitCode: 0, stdout: CAPTURED.dependencyTree.boot3.stdout, stderr: "" };
+        }
+        if (args.includes("checkstyle:check")) {
+          return { exitCode: 1, stdout: "", stderr: "" };
+        }
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    };
+    const result = main(FLAGS, { version: "0.4.0", cwd: dir, ports: { runner: failingRunner } });
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("WARNING: the check fails right after adoption");
+    expect(result.stdout).toContain("checkstyle:check (exit code 1)");
+    expect(result.stdout).toContain("Checkstyle violations");
   });
 
   it("works in a repository subfolder and leaves existing layer package-info.java alone", () => {

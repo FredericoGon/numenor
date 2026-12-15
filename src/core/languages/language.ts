@@ -13,6 +13,14 @@ export interface Step {
   readonly passCodes?: readonly number[];
 }
 
+export interface StepResult {
+  readonly name: string;
+  readonly ok: boolean;
+  readonly detail: string;
+  /** Why the step failed and how to fix it, when the step itself can tell. */
+  readonly cause?: string;
+}
+
 export interface ModulePlacement {
   /** Code outside the layers that is not in `legacyModules`. */
   readonly unlisted: readonly string[];
@@ -48,14 +56,19 @@ export interface Language<S extends LanguageSettings = LanguageSettings> {
   readonly id: string;
   /** The flag that asks `numenor init` for this language. */
   readonly initFlag: string;
-  /** When set, `numenor check` stops with this message instead of running steps. */
-  readonly checkUnavailable?: string;
 
   /** The settings in a parsed `numenor.json`, or the reason they cannot be used. */
   parseSettings(parsed: Record<string, unknown>): S | string;
   serializeSettings(settings: S): string;
   /** The kit-owned files, by path relative to the project folder. */
   kitFiles(ports: Ports, kitVersion: string, settings: S): Readonly<Record<string, string>>;
+  /** Kit-owned regions outside `.numenor/` that differ from what the kit generates, if any. */
+  extraIntegrityProblems?(
+    ports: Ports,
+    root: string,
+    kitVersion: string,
+    settings: S,
+  ): readonly string[];
 
   /** The tool steps of the check, in the order they run. */
   steps(ports: Ports, root: string): readonly Step[];
@@ -69,6 +82,10 @@ export interface Language<S extends LanguageSettings = LanguageSettings> {
   judgeStep(ports: Ports, root: string, step: Step, run: RunResult, out: string[]): boolean;
   /** What the output of a failed step adds to "exit code N", or undefined when it adds nothing. */
   failureNote(step: Step, run: RunResult): string | undefined;
+  /** Runs after the tool steps finish, whether they passed or failed. */
+  afterSteps?(ports: Ports, root: string, settings: S): void;
+  /** Language-specific checks that run after the tool steps (for example `@NullMarked`). */
+  extraChecks?(ports: Ports, root: string, settings: S, out: string[]): readonly StepResult[];
 
   /** Baseline entries that no longer match a violation; `runs` are the steps' results by name. */
   staleEntries(

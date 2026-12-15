@@ -1,0 +1,656 @@
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { readJavaKit } from "../src/adapters/kit.ts";
+import {
+  hasNullMarkedAnnotation,
+  parseArchUnitFailures,
+  parseCompilerDiagnostics,
+} from "../src/core/languages/java/check.ts";
+import {
+  insertMarkedProfile,
+  pomProfileMatches,
+  renderPomProfile,
+} from "../src/core/languages/java/pom-text.ts";
+import type { ProcessRunner, RunResult } from "../src/core/ports.ts";
+import { main } from "../src/entrypoints/main.ts";
+
+interface CapturedTool {
+  readonly command: string;
+  readonly exitCode: number;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+interface JavaCaptured {
+  readonly spotless: {
+    readonly pass: CapturedTool;
+    readonly failTwoFiles: CapturedTool;
+    readonly failTruncated32Files: CapturedTool;
+  };
+  readonly compile: {
+    readonly pass: CapturedTool;
+    readonly failWarningsMode: CapturedTool;
+  };
+  readonly checkstyle: {
+    readonly pass: CapturedTool;
+    readonly fail: CapturedTool;
+  };
+  readonly archunit: {
+    readonly pass: CapturedTool;
+    readonly passJunit6: CapturedTool;
+    readonly failCoreUsesFile: CapturedTool;
+    readonly failCoreUsesAdapter: CapturedTool;
+    readonly passFreshAdoption: CapturedTool;
+  };
+  readonly tests: {
+    readonly pass: CapturedTool;
+    readonly passJunit6: CapturedTool;
+    readonly withProjectArchTest: CapturedTool;
+  };
+  readonly dependencyTree: {
+    readonly boot3: CapturedTool;
+    readonly boot4: CapturedTool;
+  };
+  readonly mvnw: CapturedTool;
+}
+
+const repoRoot = new URL("..", import.meta.url).pathname;
+const CAPTURED = JSON.parse(
+  readFileSync(join(repoRoot, "test/fixtures/java/captured/java-tools.json"), "utf8"),
+) as JavaCaptured;
+
+const MVN_VERSION_21 = [
+  "Apache Maven 3.10.0 (c43a36b8d67be7e0805a411bc0898af1a51f5472)",
+  "Java version: 21.0.13.0.3, vendor: Arch Linux, runtime: /usr/lib/jvm/java-21-openjdk",
+  "",
+].join("\n");
+
+const SIMPLE_POM = `<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>com.myapp</groupId>
+    <artifactId>myapp</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <dependencies>
+        <dependency>
+            <groupId>org.jspecify</groupId>
+            <artifactId>jspecify</artifactId>
+            <version>1.0.1</version>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <version>5.12.2</version>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>
+`;
+
+const temps: string[] = [];
+afterEach(() => {
+  for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function sh(cwd: string, command: string, ...args: string[]): string {
+  const run = spawnSync(command, args, { cwd, encoding: "utf8" });
+  if (run.status !== 0) throw new Error(`${command} ${args.join(" ")}: ${run.stderr}`);
+  return run.stdout;
+}
+
+function write(dir: string, files: Record<string, string>): void {
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  }
+}
+
+interface ReplayOverrides {
+  readonly spotless?: RunResult;
+  readonly compile?: RunResult;
+  readonly checkstyle?: RunResult;
+  readonly archunit?: RunResult;
+  readonly tests?: RunResult;
+  readonly onCall?: (command: string, args: readonly string[], cwd: string) => void;
+}
+
+function fillProject(result: RunResult, cwd: string): RunResult {
+  return {
+    exitCode: result.exitCode,
+    stdout: result.stdout.replaceAll("<project>", cwd),
+    stderr: result.stderr.replaceAll("<project>", cwd),
+  };
+}
+
+function replay(overrides: ReplayOverrides = {}, calls: string[] = []): ProcessRunner {
+  return {
+    run(command, args, cwd) {
+      calls.push(`${command} ${args.join(" ")}`);
+      overrides.onCall?.(command, args, cwd);
+      if (args.includes("--version")) {
+        return { exitCode: 0, stdout: MVN_VERSION_21, stderr: "" };
+      }
+      if (args.includes("dependency:tree")) {
+        return fillProject(CAPTURED.dependencyTree.boot3, cwd);
+      }
+      if (args.includes("spotless:check")) {
+        return fillProject(overrides.spotless ?? CAPTURED.spotless.pass, cwd);
+      }
+      if (args.includes("test-compile")) {
+        return fillProject(overrides.compile ?? CAPTURED.compile.pass, cwd);
+      }
+      if (args.includes("checkstyle:check")) {
+        return fillProject(overrides.checkstyle ?? CAPTURED.checkstyle.pass, cwd);
+      }
+      if (args.includes("-Dgroups=numenor-architecture")) {
+        return fillProject(overrides.archunit ?? CAPTURED.archunit.pass, cwd);
+      }
+      if (args.includes("-DexcludedGroups=numenor-architecture")) {
+        return fillProject(overrides.tests ?? CAPTURED.tests.pass, cwd);
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    },
+  };
+}
+
+function adopted(extra: Record<string, string> = {}, subfolder?: string): string {
+  const dir = mkdtempSync(join(tmpdir(), "numenor-check-java-"));
+  temps.push(dir);
+  sh(dir, "git", "init", "-q", "-b", "main");
+  sh(dir, "git", "config", "user.email", "t@example.com");
+  sh(dir, "git", "config", "user.name", "t");
+  const prefix = subfolder === undefined ? "" : `${subfolder}/`;
+  const files: Record<string, string> = {
+    [`${prefix}pom.xml`]: SIMPLE_POM,
+    [`${prefix}src/main/java/com/myapp/App.java`]: "package com.myapp;\n\npublic class App {}\n",
+  };
+  for (const [path, text] of Object.entries(extra)) files[`${prefix}${path}`] = text;
+  write(dir, files);
+  sh(dir, "git", "add", "-A");
+  sh(dir, "git", "commit", "-q", "-m", "start");
+  const projectDir = subfolder === undefined ? dir : join(dir, subfolder);
+  const init = main(["init", "--java", "--pattern", "hexagonal", "--package", "com.myapp"], {
+    version: "0.4.0",
+    cwd: projectDir,
+    ports: { runner: replay() },
+  });
+  expect(init.exitCode).toBe(0);
+  sh(dir, "git", "add", "-A");
+  sh(dir, "git", "commit", "-q", "-m", "adopt");
+  return projectDir;
+}
+
+function runCheck(dir: string, overrides: ReplayOverrides = {}, calls: string[] = []) {
+  return main(["check"], {
+    version: "0.4.0",
+    cwd: dir,
+    ports: { runner: replay(overrides, calls) },
+  });
+}
+
+describe("Java check parsers and integrity helpers", () => {
+  it("parses Error Prone and NullAway diagnostics with and without a column, ignoring plain javac warnings", () => {
+    const parsed = parseCompilerDiagnostics(CAPTURED.compile.failWarningsMode.stdout);
+    expect(parsed).toEqual([
+      {
+        file: "<project>/src/main/java/com/myapp/core/ErrorProneAndNullIssues.java",
+        line: 16,
+        column: 23,
+        check: "InvalidPatternSyntax",
+        message:
+          "Invalid syntax used for a regular expression: Unclosed character class near index 8",
+      },
+      {
+        file: "<project>/src/main/java/com/myapp/core/ErrorProneAndNullIssues.java",
+        line: 28,
+        column: 23,
+        check: "ArrayEquals",
+        message: "Reference equality used to compare arrays",
+      },
+      {
+        file: "<project>/src/main/java/com/myapp/core/ErrorProneAndNullIssues.java",
+        line: 37,
+        column: 8,
+        check: "NullAway",
+        message: "returning @Nullable expression from method with @NonNull return type",
+      },
+      {
+        file: "<project>/src/main/java/com/myapp/core/ErrorProneAndNullIssues.java",
+        line: 47,
+        column: 20,
+        check: "NullAway",
+        message: "dereferenced expression 'maybe' is @Nullable",
+      },
+      {
+        file: "<project>/src/main/java/com/myapp/core/WarnIssues.java",
+        line: 22,
+        column: 18,
+        check: "MissingOverride",
+        message: "toString overrides method in Object; expected @Override",
+      },
+    ]);
+
+    const mixed = [
+      "[WARNING] Unable to autodetect 'javac' path, using 'javac' from the environment.",
+      "[WARNING] /proj/src/main/java/com/myapp/core/Old.java:[10,5] [deprecation] old() is deprecated",
+      "[WARNING] /proj/src/main/java/com/myapp/core/Old.java:[11,5] [unchecked] unchecked cast",
+      "[WARNING] /proj/src/main/java/com/myapp/core/NoCol.java:[14] [MissingOverride] missing override",
+      "[WARNING] /proj/src/main/java/com/myapp/core/NoColNull.java:[27] [NullAway] returning @Nullable expression",
+    ].join("\n");
+    expect(parseCompilerDiagnostics(mixed)).toEqual([
+      {
+        file: "/proj/src/main/java/com/myapp/core/NoCol.java",
+        line: 14,
+        check: "MissingOverride",
+        message: "missing override",
+      },
+      {
+        file: "/proj/src/main/java/com/myapp/core/NoColNull.java",
+        line: 27,
+        check: "NullAway",
+        message: "returning @Nullable expression",
+      },
+    ]);
+  });
+
+  it("extracts failed ArchUnit rule names from Surefire output without duplicates", () => {
+    expect(parseArchUnitFailures(CAPTURED.archunit.failCoreUsesFile.stdout)).toEqual([
+      "coreDoesNotDependOnOutsideWorld",
+    ]);
+    expect(parseArchUnitFailures(CAPTURED.archunit.failCoreUsesAdapter.stdout)).toEqual([
+      "layersRespectDependencyDirection",
+    ]);
+  });
+
+  it("pins the profile settings a project's own pom could use to hide findings", () => {
+    const profile = renderPomProfile(readJavaKit());
+    const plugin = (artifactId: string) =>
+      profile.split("<plugin>").find((part) => part.includes(`<artifactId>${artifactId}<`));
+    expect(plugin("maven-compiler-plugin")).toContain("<showWarnings>true</showWarnings>");
+    expect(plugin("maven-checkstyle-plugin")).toContain("<skip>false</skip>");
+    expect(plugin("spotless-maven-plugin")).toContain("<skip>false</skip>");
+    expect(profile).toContain("<spotless.check.skip>false</spotless.check.skip>");
+  });
+
+  it("checks marked pom.xml profile integrity and rejects edits or duplicate markers", () => {
+    const profile = renderPomProfile(readJavaKit());
+    const adoptedPom = insertMarkedProfile(SIMPLE_POM, profile);
+    expect(pomProfileMatches(adoptedPom, profile)).toBe(true);
+    const tabCrlfPom = insertMarkedProfile(
+      SIMPLE_POM.replaceAll("    ", "\t").replaceAll("\n", "\r\n"),
+      profile,
+    );
+    expect(pomProfileMatches(tabCrlfPom, profile)).toBe(true);
+    expect(
+      pomProfileMatches(
+        adoptedPom.replace("<version>14.5.0</version>", "<version>14.0.0</version>"),
+        profile,
+      ),
+    ).toBe(false);
+    expect(pomProfileMatches(SIMPLE_POM, profile)).toBe(false);
+    expect(pomProfileMatches(`${adoptedPom}<!-- numenor:start -->\n`, profile)).toBe(false);
+  });
+
+  it("recognizes valid @NullMarked package-info.java and rejects commented or unmarked ones", () => {
+    expect(
+      hasNullMarkedAnnotation(
+        "@NullMarked\npackage com.myapp.core;\n\nimport org.jspecify.annotations.NullMarked;\n",
+      ),
+    ).toBe(true);
+    expect(
+      hasNullMarkedAnnotation(
+        "/** Core package. */\n@NullMarked\npackage com.myapp.core;\n\nimport org.jspecify.annotations.*;\n",
+      ),
+    ).toBe(true);
+    expect(
+      hasNullMarkedAnnotation("@org.jspecify.annotations.NullMarked\npackage com.myapp.core;\n"),
+    ).toBe(true);
+    expect(
+      hasNullMarkedAnnotation(
+        '@Doc("Do not use @NullUnmarked here")\n@NullMarked\npackage com.myapp.core;\n\nimport org.jspecify.annotations.NullMarked;\n',
+      ),
+    ).toBe(true);
+    expect(
+      hasNullMarkedAnnotation(
+        '@Doc("""\npackage com.other;\n@NullUnmarked\n""")\n@NullMarked\npackage com.myapp.core;\n\nimport org.jspecify.annotations.NullMarked;\n',
+      ),
+    ).toBe(true);
+    expect(
+      hasNullMarkedAnnotation(
+        '@Doc("@NullMarked")\npackage com.myapp.core;\n\nimport org.jspecify.annotations.NullMarked;\n',
+      ),
+    ).toBe(false);
+    expect(hasNullMarkedAnnotation("package com.myapp.core;\n")).toBe(false);
+    expect(
+      hasNullMarkedAnnotation(
+        "// @NullMarked\npackage com.myapp.core;\n\nimport org.jspecify.annotations.NullMarked;\n",
+      ),
+    ).toBe(false);
+    expect(
+      hasNullMarkedAnnotation(
+        "/* @NullMarked */\npackage com.myapp.core;\n\nimport org.jspecify.annotations.NullMarked;\n",
+      ),
+    ).toBe(false);
+    expect(
+      hasNullMarkedAnnotation(
+        "@NullMarked\npackage com.myapp.core;\n\nimport com.example.NullMarked;\n",
+      ),
+    ).toBe(false);
+    expect(
+      hasNullMarkedAnnotation(
+        "@NullMarked\n@NullUnmarked\npackage com.myapp.core;\n\nimport org.jspecify.annotations.NullMarked;\nimport org.jspecify.annotations.NullUnmarked;\n",
+      ),
+    ).toBe(false);
+  });
+});
+
+describe("numenor check on a Java project (replayed tool output)", () => {
+  it("runs the five Maven steps in order and passes every step on a clean adopted project", () => {
+    const dir = adopted();
+    const calls: string[] = [];
+
+    const result = runCheck(dir, {}, calls);
+
+    expect(result.exitCode).toBe(0);
+    expect(calls).toEqual([
+      "mvn -B -ntp -Pnumenor spotless:check",
+      "mvn -B -ntp -Pnumenor clean test-compile",
+      "mvn -B -ntp -Pnumenor checkstyle:check",
+      "mvn -B -ntp -Pnumenor test -Dgroups=numenor-architecture",
+      "mvn -B -ntp -Pnumenor test -DexcludedGroups=numenor-architecture",
+    ]);
+    expect(result.stdout).toContain("$ mvn -B -ntp -Pnumenor spotless:check");
+    expect(result.stdout).toContain("$ mvn -B -ntp -Pnumenor clean test-compile");
+    expect(result.stdout).toContain("$ mvn -B -ntp -Pnumenor checkstyle:check");
+    expect(result.stdout).toContain("$ mvn -B -ntp -Pnumenor test -Dgroups=numenor-architecture");
+    expect(result.stdout).toContain(
+      "$ mvn -B -ntp -Pnumenor test -DexcludedGroups=numenor-architecture",
+    );
+    expect(result.stdout).toContain("All 12 steps passed.");
+    expect(result.stdout).toMatch(/passed {2}layer packages are @NullMarked/);
+    expect(result.stdout).toMatch(/passed {2}module placement/);
+  });
+
+  it("uses ./mvnw when present, including in a repository subfolder", () => {
+    const dir = adopted({ mvnw: "#!/bin/sh\n" }, "service");
+    const calls: string[] = [];
+
+    const result = runCheck(dir, { spotless: CAPTURED.mvnw }, calls);
+
+    expect(result.exitCode).toBe(0);
+    expect(calls).toEqual([
+      "./mvnw -B -ntp -Pnumenor spotless:check",
+      "./mvnw -B -ntp -Pnumenor clean test-compile",
+      "./mvnw -B -ntp -Pnumenor checkstyle:check",
+      "./mvnw -B -ntp -Pnumenor test -Dgroups=numenor-architecture",
+      "./mvnw -B -ntp -Pnumenor test -DexcludedGroups=numenor-architecture",
+    ]);
+  });
+
+  it("fails spotless:check alone on formatting violations", () => {
+    const dir = adopted();
+    const result = runCheck(dir, { spotless: CAPTURED.spotless.failTwoFiles });
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toContain("spotless:check: FAILED (exit code 1)");
+    expect(result.stdout).toContain("1 of 12 steps failed.");
+  });
+
+  it("fails checkstyle:check alone on Checkstyle violations", () => {
+    const dir = adopted();
+    const result = runCheck(dir, { checkstyle: CAPTURED.checkstyle.fail });
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toContain("checkstyle:check: FAILED (exit code 1)");
+    expect(result.stdout).toContain("1 of 12 steps failed.");
+  });
+
+  it("fails clean test-compile on Error Prone and NullAway diagnostics even when Maven exits 0, with and without column", () => {
+    const dir = adopted();
+
+    const capturedWarnings = runCheck(dir, { compile: CAPTURED.compile.failWarningsMode });
+    expect(capturedWarnings.exitCode).toBe(1);
+    expect(capturedWarnings.stdout).toContain(
+      "clean test-compile: FAILED (exit code 0: 5 diagnostics (InvalidPatternSyntax, ArrayEquals, NullAway, MissingOverride))",
+    );
+    expect(capturedWarnings.stdout).toContain("1 of 12 steps failed.");
+
+    const epWithCol = runCheck(dir, {
+      compile: {
+        exitCode: 0,
+        stdout:
+          "[WARNING] <project>/src/main/java/com/myapp/core/A.java:[12,5] [ArrayEquals] msg\n",
+        stderr: "",
+      },
+    });
+    expect(epWithCol.exitCode).toBe(1);
+    expect(epWithCol.stdout).toContain(
+      "clean test-compile: FAILED (exit code 0: 1 diagnostic (ArrayEquals))",
+    );
+
+    const epNoCol = runCheck(dir, {
+      compile: {
+        exitCode: 0,
+        stdout:
+          "[WARNING] <project>/src/main/java/com/myapp/core/A.java:[12] [MissingOverride] msg\n",
+        stderr: "",
+      },
+    });
+    expect(epNoCol.exitCode).toBe(1);
+    expect(epNoCol.stdout).toContain(
+      "clean test-compile: FAILED (exit code 0: 1 diagnostic (MissingOverride))",
+    );
+
+    const nullAwayWithCol = runCheck(dir, {
+      compile: {
+        exitCode: 0,
+        stdout:
+          "[WARNING] <project>/src/main/java/com/myapp/core/A.java:[37,8] [NullAway] returning @Nullable\n",
+        stderr: "",
+      },
+    });
+    expect(nullAwayWithCol.exitCode).toBe(1);
+    expect(nullAwayWithCol.stdout).toContain(
+      "clean test-compile: FAILED (exit code 0: 1 diagnostic (NullAway))",
+    );
+
+    const nullAwayNoCol = runCheck(dir, {
+      compile: {
+        exitCode: 0,
+        stdout:
+          "[WARNING] <project>/src/main/java/com/myapp/core/A.java:[37] [NullAway] dereferenced @Nullable\n",
+        stderr: "",
+      },
+    });
+    expect(nullAwayNoCol.exitCode).toBe(1);
+    expect(nullAwayNoCol.stdout).toContain(
+      "clean test-compile: FAILED (exit code 0: 1 diagnostic (NullAway))",
+    );
+  });
+
+  it("fails archunit alone with the broken rule named", () => {
+    const dir = adopted();
+
+    const fileViolation = runCheck(dir, { archunit: CAPTURED.archunit.failCoreUsesFile });
+    expect(fileViolation.exitCode).toBe(1);
+    expect(fileViolation.stdout).toContain(
+      "archunit: FAILED (exit code 1: broken — coreDoesNotDependOnOutsideWorld)",
+    );
+    expect(fileViolation.stdout).toContain("1 of 12 steps failed.");
+
+    const adapterViolation = runCheck(dir, { archunit: CAPTURED.archunit.failCoreUsesAdapter });
+    expect(adapterViolation.exitCode).toBe(1);
+    expect(adapterViolation.stdout).toContain(
+      "archunit: FAILED (exit code 1: broken — layersRespectDependencyDirection)",
+    );
+    expect(adapterViolation.stdout).toContain("1 of 12 steps failed.");
+  });
+
+  it("fails archunit when Maven exits 0 without the layer rules having run and passed", () => {
+    const dir = adopted();
+    const unitTestsOnly = CAPTURED.tests.pass.stdout;
+    const total = (run: number) =>
+      `[INFO] Tests run: ${String(run)}, Failures: 0, Errors: 0, Skipped: 0`;
+    const didNotRun: Record<string, string> = {
+      "no output": "",
+      "tests skipped (skipTests)": "[INFO] Tests are skipped.\n",
+      "nothing matched (groups)": `${total(0)}\n`,
+      "only the project's tests ran": unitTestsOnly,
+      "another class with a similar name": `${total(3)}, Time elapsed: 1 s -- in com.myapp.MyNumenorArchitectureTest\n`,
+      "every rule skipped":
+        "[WARNING] Tests run: 6, Failures: 0, Errors: 0, Skipped: 6, Time elapsed: 1 s -- in com.myapp.NumenorArchitectureTest\n",
+    };
+    for (const [name, stdout] of Object.entries(didNotRun)) {
+      const result = runCheck(dir, { archunit: { exitCode: 0, stdout, stderr: "" } });
+      expect(result.exitCode, name).toBe(1);
+      expect(result.stdout, name).toContain(
+        "archunit: FAILED (exit code 0: the layer rules did not run)",
+      );
+      expect(result.stdout, name).toContain("skipTests");
+      expect(result.stdout, name).toContain("1 of 12 steps failed.");
+    }
+
+    // maven.test.failure.ignore: the rules run and fail, and Maven still exits 0.
+    const ignored = runCheck(dir, {
+      archunit: { ...CAPTURED.archunit.failCoreUsesFile, exitCode: 0 },
+    });
+    expect(ignored.exitCode).toBe(1);
+    expect(ignored.stdout).toContain(
+      "archunit: FAILED (exit code 0: broken — coreDoesNotDependOnOutsideWorld)",
+    );
+
+    expect(runCheck(dir, { archunit: CAPTURED.archunit.passJunit6 }).exitCode).toBe(0);
+  });
+
+  it("runs a project's own ArchUnit test in the project's tests step and fails mvn test alone on test failure", () => {
+    const dir = adopted();
+
+    const withProjectArch = runCheck(dir, { tests: CAPTURED.tests.withProjectArchTest });
+    expect(withProjectArch.exitCode).toBe(0);
+    expect(withProjectArch.stdout).toContain("Running com.myapp.ProjectArchTest");
+
+    const failingTests = runCheck(dir, {
+      tests: { exitCode: 1, stdout: "[ERROR] Tests run: 1, Failures: 1\n", stderr: "" },
+    });
+    expect(failingTests.exitCode).toBe(1);
+    expect(failingTests.stdout).toContain("mvn test: FAILED (exit code 1)");
+    expect(failingTests.stdout).toContain("1 of 12 steps failed.");
+  });
+
+  it("deletes target/test-classes/<base>/NumenorArchitectureTest.class after the last Maven step, pass or fail", () => {
+    const dir = adopted();
+    const compiledClass = join(dir, "target/test-classes/com/myapp/NumenorArchitectureTest.class");
+    const seenDuringStep: Record<string, boolean> = {};
+
+    const simulateCompile = (_command: string, args: readonly string[], cwd: string) => {
+      if (args.includes("test-compile") || args.includes("-DexcludedGroups=numenor-architecture")) {
+        write(cwd, { "target/test-classes/com/myapp/NumenorArchitectureTest.class": "bytecode" });
+      }
+      if (args.includes("-Dgroups=numenor-architecture")) {
+        seenDuringStep.archunit = existsSync(compiledClass);
+      }
+      if (args.includes("-DexcludedGroups=numenor-architecture")) {
+        seenDuringStep.tests = existsSync(compiledClass);
+      }
+    };
+
+    const passing = runCheck(dir, { onCall: simulateCompile });
+    expect(passing.exitCode).toBe(0);
+    expect(seenDuringStep.archunit).toBe(true);
+    expect(seenDuringStep.tests).toBe(true);
+    expect(existsSync(compiledClass)).toBe(false);
+
+    const failing = runCheck(dir, {
+      archunit: CAPTURED.archunit.failCoreUsesFile,
+      tests: { exitCode: 1, stdout: "", stderr: "" },
+      onCall: simulateCompile,
+    });
+    expect(failing.exitCode).toBe(1);
+    expect(existsSync(compiledClass)).toBe(false);
+  });
+
+  it("fails the integrity step when .numenor/ or the marked pom.xml profile is edited, but allows edits outside the profile", () => {
+    const dir = adopted();
+
+    const cleanPom = readFileSync(join(dir, "pom.xml"), "utf8");
+    const withExtraDep = cleanPom.replace(
+      "</dependencies>",
+      "        <!-- project edit outside marked region -->\n    </dependencies>",
+    );
+    write(dir, { "pom.xml": withExtraDep });
+    expect(runCheck(dir).exitCode).toBe(0);
+
+    write(dir, {
+      "pom.xml": cleanPom.replace("<version>14.5.0</version>", "<version>14.0.0</version>"),
+    });
+    const editedPom = runCheck(dir);
+    expect(editedPom.exitCode).toBe(1);
+    expect(editedPom.stdout).toContain("pom.xml (numenor profile)");
+    expect(editedPom.stdout).toContain("1 of 12 steps failed.");
+
+    write(dir, { "pom.xml": cleanPom, ".numenor/checkstyle.xml": "<module/>\n" });
+    const editedKit = runCheck(dir);
+    expect(editedKit.exitCode).toBe(1);
+    expect(editedKit.stdout).toContain(".numenor/checkstyle.xml");
+    expect(editedKit.stdout).toContain("1 of 12 steps failed.");
+  });
+
+  it("fails the @NullMarked step for a new unmarked layer package or a removed @NullMarked", () => {
+    const dir = adopted();
+    write(dir, {
+      "src/main/java/com/myapp/core/sub/Thing.java":
+        "package com.myapp.core.sub;\n\npublic class Thing {}\n",
+    });
+
+    const unmarked = runCheck(dir);
+    expect(unmarked.exitCode).toBe(1);
+    expect(unmarked.stdout).toContain("layer packages are @NullMarked: FAILED");
+    expect(unmarked.stdout).toContain("  src/main/java/com/myapp/core/sub");
+    expect(unmarked.stdout).toContain("1 of 12 steps failed.");
+
+    write(dir, {
+      "src/main/java/com/myapp/core/sub/package-info.java":
+        "@NullMarked\npackage com.myapp.core.sub;\n\nimport org.jspecify.annotations.NullMarked;\n",
+      "src/main/java/com/myapp/core/nested/deep/Leaf.java":
+        "package com.myapp.core.nested.deep;\n\npublic class Leaf {}\n",
+      "src/main/java/com/myapp/core/nested/deep/package-info.java":
+        "@org.jspecify.annotations.NullMarked\npackage com.myapp.core.nested.deep;\n",
+    });
+    expect(runCheck(dir).exitCode).toBe(0);
+
+    write(dir, {
+      "src/main/java/com/myapp/core/package-info.java": "package com.myapp.core;\n",
+    });
+    const removed = runCheck(dir);
+    expect(removed.exitCode).toBe(1);
+    expect(removed.stdout).toContain("  src/main/java/com/myapp/core");
+    expect(removed.stdout).toContain("1 of 12 steps failed.");
+  });
+
+  it("fails module placement for a new .java file outside the layers and for a deleted legacy file", () => {
+    const dir = adopted();
+    write(dir, {
+      "src/main/java/com/myapp/Extra.java": "package com.myapp;\n\npublic class Extra {}\n",
+    });
+
+    const unlisted = runCheck(dir);
+    expect(unlisted.exitCode).toBe(1);
+    expect(unlisted.stdout).toContain(
+      "New files outside src/main/java/com/myapp/{core,adapters,entrypoints}:",
+    );
+    expect(unlisted.stdout).toContain("  src/main/java/com/myapp/Extra.java");
+    expect(unlisted.stdout).toContain("1 of 12 steps failed.");
+
+    rmSync(join(dir, "src/main/java/com/myapp/Extra.java"));
+    rmSync(join(dir, "src/main/java/com/myapp/App.java"));
+
+    const stale = runCheck(dir);
+    expect(stale.exitCode).toBe(1);
+    expect(stale.stdout).toContain("These legacy modules no longer exist:");
+    expect(stale.stdout).toContain("src/main/java/com/myapp/App.java");
+    expect(stale.stdout).toContain("1 of 12 steps failed.");
+  });
+});

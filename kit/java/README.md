@@ -8,5 +8,6 @@ Tool presets shipped by Númenor for Maven projects (ADRs 0012, 0013, 0015):
 - `error-prone.args`: `javac` flags for Error Prone and NullAway (`OnlyNullMarked`,
   all Error Prone checks as warnings, 10,000 warning cap, JDK 21 type-annotation flag).
 - `pom-profile.xml`: template for the inactive `numenor` profile inserted between
-  `<!-- numenor:start -->` and `<!-- numenor:end -->` in `pom.xml`.
+  `<!-- numenor:start -->` and `<!-- numenor:end -->` in `pom.xml`. It sets `showWarnings` and
+  the `skip` settings itself, so the project's own pom cannot hide findings from the check.
 - `versions.json`: exact plugin and library versions pinned by the kit.

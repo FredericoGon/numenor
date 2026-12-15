@@ -1,6 +1,13 @@
 import { join } from "node:path";
 import { evaluateLooseningGuard } from "./loosening.ts";
-import { findLanguage, languageOf, type Language, type Step } from "./languages/language.ts";
+import {
+  findLanguage,
+  languageOf,
+  type Language,
+  type Step,
+  type StepResult,
+} from "./languages/language.ts";
+export type { StepResult } from "./languages/language.ts";
 import type { Ports, RunResult } from "./ports.ts";
 import { hasCommonSettings, INCOMPLETE_SETTINGS, type LanguageSettings } from "./settings.ts";
 import { describeStale } from "./stale-entry.ts";
@@ -53,28 +60,23 @@ export function readProjectSettings(ports: Ports, root: string): LanguageSetting
   return language.parseSettings(parsed);
 }
 
-/** The files of `.numenor/` that differ from what the installed kit generates. */
+/** The files of `.numenor/` (and any kit-owned regions) that differ from what the installed kit generates. */
 function differingFiles(
   ports: Ports,
   root: string,
   kitVersion: string,
   settings: LanguageSettings,
 ): string[] {
-  const expected = languageOf(ports.languages, settings).kitFiles(ports, kitVersion, settings);
-  return Object.entries(expected)
+  const language = languageOf(ports.languages, settings);
+  const expected = language.kitFiles(ports, kitVersion, settings);
+  const files = Object.entries(expected)
     .filter(([path, text]) => {
       const file = join(root, path);
       return !ports.fs.exists(file) || ports.fs.readText(file) !== text;
     })
     .map(([path]) => path);
-}
-
-export interface StepResult {
-  readonly name: string;
-  readonly ok: boolean;
-  readonly detail: string;
-  /** Why the step failed and how to fix it, when the step itself can tell. */
-  readonly cause?: string;
+  const extra = language.extraIntegrityProblems?.(ports, root, kitVersion, settings) ?? [];
+  return [...files, ...extra];
 }
 
 /** Runs every step of the check in the project at `root`. */
@@ -104,26 +106,34 @@ export function runCheckSteps(
   });
 
   const runs = new Map<string, RunResult>();
-  for (const item of language.steps(ports, root)) {
-    out.push(`$ ${commandLine(item)}`);
-    const skipped = language.skipStep(ports, root, item);
-    if (skipped !== undefined) {
-      out.push(`${item.name}: passed (${skipped.reason})`, "");
-      results.push({ name: item.name, ok: true, detail: skipped.detail });
-      continue;
+  try {
+    for (const item of language.steps(ports, root)) {
+      out.push(`$ ${commandLine(item)}`);
+      const skipped = language.skipStep(ports, root, item);
+      if (skipped !== undefined) {
+        out.push(`${item.name}: passed (${skipped.reason})`, "");
+        results.push({ name: item.name, ok: true, detail: skipped.detail });
+        continue;
+      }
+      const run = ports.runner.run(item.tool, item.args, root);
+      runs.set(item.name, run);
+      out.push(...[run.stdout, run.stderr].filter((text) => text !== ""));
+      const ok = run.exitCode !== null && language.judgeStep(ports, root, item, run, out);
+      if (ok && run.exitCode !== 0)
+        out.push(`${item.name}: passed (exit code ${String(run.exitCode)})`);
+      const detail = ok
+        ? `exit code ${String(run.exitCode)}`
+        : stepFailureDetail(language, item, run);
+      if (!ok) out.push(`${item.name}: FAILED (${detail})`);
+      out.push("");
+      results.push({ name: item.name, ok, detail });
     }
-    const run = ports.runner.run(item.tool, item.args, root);
-    runs.set(item.name, run);
-    out.push(...[run.stdout, run.stderr].filter((text) => text !== ""));
-    const ok = run.exitCode !== null && language.judgeStep(ports, root, item, run, out);
-    if (ok && run.exitCode !== 0)
-      out.push(`${item.name}: passed (exit code ${String(run.exitCode)})`);
-    const detail = ok
-      ? `exit code ${String(run.exitCode)}`
-      : stepFailureDetail(language, item, run);
-    if (!ok) out.push(`${item.name}: FAILED (${detail})`);
-    out.push("");
-    results.push({ name: item.name, ok, detail });
+  } finally {
+    language.afterSteps?.(ports, root, settings);
+  }
+
+  if (language.extraChecks !== undefined) {
+    results.push(...language.extraChecks(ports, root, settings, out));
   }
 
   const baselines = language.staleEntries(ports, root, settings, runs);
@@ -223,10 +233,6 @@ export function check(cwd: string, kitVersion: string, ports: Ports): CheckResul
   const settings = readProjectSettings(ports, root);
   if (typeof settings === "string") {
     return { exitCode: 1, stdout: "", stderr: `numenor check: ${settings}\n` };
-  }
-  const unavailable = languageOf(ports.languages, settings).checkUnavailable;
-  if (unavailable !== undefined) {
-    return { exitCode: 1, stdout: "", stderr: `numenor check: ${unavailable}\n` };
   }
   const { out, results } = runCheckSteps(root, kitVersion, settings, ports);
   const failed = results.filter((result) => !result.ok);
