@@ -431,18 +431,23 @@ describe("numenor init --java on a clean project", () => {
     expect(read(dir, "src/main/java/com/myapp/entrypoints/package-info.java")).toBe(
       "@NullMarked\npackage com.myapp.entrypoints;\n\nimport org.jspecify.annotations.NullMarked;\n",
     );
-    expect(maven.calls).toHaveLength(7);
+    expect(maven.calls).toHaveLength(10);
     expect(maven.calls[0]).toMatch(/^mvn --version /);
     expect(maven.calls[1]).toMatch(
       /^mvn -B -ntp dependency:tree -Dincludes=org\.junit\.jupiter:\*,org\.jspecify:\* /,
     );
-    expect(maven.calls[2]).toMatch(/^mvn -B -ntp -Pnumenor spotless:check /);
+    expect(maven.calls[2]).toMatch(/^mvn -B -ntp -Pnumenor spotless:apply /);
+    expect(maven.calls[2]).not.toContain(`(in ${dir})`);
     expect(maven.calls[3]).toMatch(/^mvn -B -ntp -Pnumenor clean test-compile /);
     expect(maven.calls[4]).toMatch(/^mvn -B -ntp -Pnumenor checkstyle:check /);
-    expect(maven.calls[5]).toMatch(/^mvn -B -ntp -Pnumenor test -Dgroups=numenor-architecture /);
-    expect(maven.calls[6]).toMatch(
+    expect(maven.calls[5]).toMatch(/^mvn -B -ntp -Pnumenor spotless:apply /);
+    expect(maven.calls[6]).toMatch(/^mvn -B -ntp -Pnumenor clean test-compile /);
+    expect(maven.calls[7]).toMatch(/^mvn -B -ntp -Pnumenor checkstyle:check /);
+    expect(maven.calls[8]).toMatch(/^mvn -B -ntp -Pnumenor test -Dgroups=numenor-architecture /);
+    expect(maven.calls[9]).toMatch(
       /^mvn -B -ntp -Pnumenor test -DexcludedGroups=numenor-architecture /,
     );
+    expect(result.stdout).toContain("Baselines: 0 lint violations, 0 unformatted files.");
     expect(result.stdout).toContain("The check passed: all 12 steps");
   });
 
@@ -528,7 +533,10 @@ describe("numenor init --java on a clean project", () => {
         if (args.includes("dependency:tree")) {
           return { exitCode: 0, stdout: CAPTURED.dependencyTree.boot3.stdout, stderr: "" };
         }
-        if (args.includes("checkstyle:check")) {
+        if (args.includes("-Dgroups=numenor-architecture")) {
+          return CAPTURED.archunit.pass;
+        }
+        if (args.includes("-DexcludedGroups=numenor-architecture")) {
           return { exitCode: 1, stdout: "", stderr: "" };
         }
         return { exitCode: 0, stdout: "", stderr: "" };
@@ -537,8 +545,8 @@ describe("numenor init --java on a clean project", () => {
     const result = main(FLAGS, { version: "0.4.0", cwd: dir, ports: { runner: failingRunner } });
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toContain("WARNING: the check fails right after adoption");
-    expect(result.stdout).toContain("checkstyle:check (exit code 1)");
-    expect(result.stdout).toContain("Checkstyle violations");
+    expect(result.stdout).toContain("mvn test (exit code 1)");
+    expect(result.stdout).toContain("test suite failed");
   });
 
   it("works in a repository subfolder and leaves existing layer package-info.java alone", () => {

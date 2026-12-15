@@ -6,9 +6,10 @@ import {
   type Language,
   type Step,
   type StepResult,
+  type StepRun,
 } from "./languages/language.ts";
 export type { StepResult } from "./languages/language.ts";
-import type { Ports, RunResult } from "./ports.ts";
+import type { Ports } from "./ports.ts";
 import { hasCommonSettings, INCOMPLETE_SETTINGS, type LanguageSettings } from "./settings.ts";
 import { describeStale } from "./stale-entry.ts";
 import { findProject } from "./project-folder.ts";
@@ -29,7 +30,7 @@ const INTEGRITY_NAME = ".numenor/ is up to date";
 const MODULE_PLACEMENT_NAME = "module placement";
 const LOOSENING_GUARD_NAME = "loosening guard";
 
-function stepFailureDetail(language: Language, item: Step, run: RunResult): string {
+function stepFailureDetail(language: Language, item: Step, run: StepRun): string {
   if (run.exitCode === null) return "could not be started";
   const base = `exit code ${String(run.exitCode)}`;
   const note = language.failureNote(item, run);
@@ -105,7 +106,7 @@ export function runCheckSteps(
     detail: differing.join(", "),
   });
 
-  const runs = new Map<string, RunResult>();
+  const runs = new Map<string, StepRun>();
   try {
     for (const item of language.steps(ports, root)) {
       out.push(`$ ${commandLine(item)}`);
@@ -115,7 +116,8 @@ export function runCheckSteps(
         results.push({ name: item.name, ok: true, detail: skipped.detail });
         continue;
       }
-      const run = ports.runner.run(item.tool, item.args, root);
+      const run =
+        language.runStep?.(ports, root, item) ?? ports.runner.run(item.tool, item.args, root);
       runs.set(item.name, run);
       out.push(...[run.stdout, run.stderr].filter((text) => text !== ""));
       const ok = run.exitCode !== null && language.judgeStep(ports, root, item, run, out);

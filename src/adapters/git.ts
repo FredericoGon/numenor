@@ -1,11 +1,19 @@
 import { spawnSync } from "node:child_process";
 import type { Git } from "../core/ports.ts";
 
-function git(cwd: string, args: readonly string[]) {
+function git(cwd: string, args: readonly string[], isolated = false) {
+  let env: NodeJS.ProcessEnv | undefined;
+  if (isolated) {
+    env = { ...process.env };
+    delete env.GIT_DIR;
+    delete env.GIT_WORK_TREE;
+    delete env.GIT_INDEX_FILE;
+  }
   return spawnSync("git", [...args], {
     cwd,
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
+    ...(env === undefined ? {} : { env }),
   });
 }
 
@@ -64,5 +72,50 @@ export const nodeGit: Git = {
       run.status === 0 ? run.stdout.split("\0").filter((name) => name !== "") : [],
     );
     return [...new Set(names)];
+  },
+  initSnapshot(dir) {
+    if (git(dir, ["init", "-q"], true).status !== 0) return false;
+    if (git(dir, ["-c", "core.autocrlf=false", "add", "-A"], true).status !== 0) return false;
+    const commit = git(
+      dir,
+      [
+        "-c",
+        "core.autocrlf=false",
+        "-c",
+        "user.name=numenor",
+        "-c",
+        "user.email=numenor@localhost",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-q",
+        "--no-verify",
+        "--allow-empty",
+        "-m",
+        "numenor snapshot",
+      ],
+      true,
+    );
+    return commit.status === 0;
+  },
+  modifiedFiles(dir) {
+    const run = git(
+      dir,
+      [
+        "-c",
+        "core.autocrlf=false",
+        "diff",
+        "--name-only",
+        "--relative",
+        "-z",
+        "--no-renames",
+        "HEAD",
+        "--",
+        ".",
+      ],
+      true,
+    );
+    if (run.status !== 0) return undefined;
+    return run.stdout.split("\0").filter((name) => name !== "");
   },
 };

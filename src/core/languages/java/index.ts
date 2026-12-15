@@ -1,20 +1,28 @@
 import { serializeSettings } from "../../settings.ts";
 import type { Language } from "../language.ts";
 import {
+  findStaleJava,
+  JAVA_FORMAT_BASELINE,
+  JAVA_LINT_BASELINE,
+  shrinkJavaBaselines,
+} from "./baselines.ts";
+import {
   checkNullMarkedPackages,
   cleanupCompiledArchitectureTest,
   javaFailureNote,
   javaSteps,
   judgeJavaStep,
   pomIntegrityProblems,
+  runJavaStep,
 } from "./check.ts";
+import { javaDebt } from "./debt.ts";
 import { initJava } from "./init.ts";
 import { generateJavaNumenorDir } from "./kit-files.ts";
 import { javaKit } from "./kit.ts";
 import { checkJavaPlacement } from "./placement.ts";
 import { javaPackagePath, parseJavaSettings, type JavaSettings } from "./settings.ts";
 
-const UPGRADE_FILES = ["numenor.json", "pom.xml"];
+const UPGRADE_FILES = ["numenor.json", "pom.xml", JAVA_FORMAT_BASELINE, JAVA_LINT_BASELINE];
 
 export const javaLanguage: Language<JavaSettings> = {
   id: "java",
@@ -28,6 +36,7 @@ export const javaLanguage: Language<JavaSettings> = {
 
   steps: javaSteps,
   skipStep: () => undefined,
+  runStep: runJavaStep,
   judgeStep: judgeJavaStep,
   failureNote: javaFailureNote,
   afterSteps: (ports, root, settings) => {
@@ -35,11 +44,9 @@ export const javaLanguage: Language<JavaSettings> = {
   },
   extraChecks: checkNullMarkedPackages,
 
-  staleEntries: () => ({ stale: [] }),
-  shrinkBaselines: () => ({ stale: [], error: "baselines for Java are not available yet" }),
-  debt(_ports, _root, settings, sink) {
-    for (const file of settings.legacyModules) sink.architecture(file);
-  },
+  staleEntries: (ports, root, _settings, runs) => findStaleJava(ports, root, runs),
+  shrinkBaselines: shrinkJavaBaselines,
+  debt: javaDebt,
 
   placement: (ports, root, settings) => checkJavaPlacement(ports.fs, root, settings),
   describePlacement: (settings) => ({

@@ -87,6 +87,8 @@ function memoryFs(root: string, files: Record<string, string>): FileSystem {
     remove: (p) => {
       map.delete(normalize(p));
     },
+    copyToTempDir: (src) => `${normalize(src)}.tmp`,
+    removeDirectory: () => undefined,
   };
 }
 
@@ -123,6 +125,8 @@ function fakePorts(
     mergeBase: (_root, a, b) => mergeBases[`${a}:${b}`] ?? mergeBases[`${b}:${a}`],
     showFile: (_root, rev, path) => commits[rev]?.[path],
     changedFiles: () => gitOptions.changedFiles ?? [],
+    initSnapshot: () => true,
+    modifiedFiles: () => [],
   };
 
   const dummyKit: PythonKit = {

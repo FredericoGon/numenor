@@ -6,6 +6,7 @@ import type { Ports } from "../../ports.ts";
 import { initFolder } from "../../project-folder.ts";
 import { serializeSettings } from "../../settings.ts";
 import { NUMENOR_PACKAGE, uncommittedChangesProblem } from "../../uncommitted-changes.ts";
+import { JavaToolFailure, recordJavaBaselines, type JavaBaselineCounts } from "./baselines.ts";
 import { JAVA_STEP_NAMES, mavenCommand } from "./check.ts";
 import { generateJavaNumenorDir } from "./kit-files.ts";
 import { javaKit } from "./kit.ts";
@@ -185,26 +186,46 @@ function layerFiles(ports: Ports, root: string, basePackage: string): [string, s
 
 const USUAL_CAUSES: UsualCauses = new Map([
   [
-    JAVA_STEP_NAMES.format,
-    [
-      "existing files that do not yet match google-java-format AOSP style (baselines are not recorded yet)",
-    ],
-  ],
-  [
     JAVA_STEP_NAMES.compile,
-    ["existing Error Prone or NullAway diagnostics in the project's sources"],
+    ["a [NullAway] finding in a @NullMarked package (never baselined; ADR 0014)"],
   ],
-  [JAVA_STEP_NAMES.checkstyle, ["existing Checkstyle violations in the project's sources"]],
+  [JAVA_STEP_NAMES.architecture, ["a class already inside the layers breaks a layer rule"]],
+  [
+    JAVA_STEP_NAMES.nullMarked,
+    ["a package already inside the layers is missing a @NullMarked package-info.java"],
+  ],
   [JAVA_STEP_NAMES.tests, ["the project's own test suite failed"]],
 ]);
 
-function summary(plan: Plan, checkResults: readonly StepResult[]): string {
+function recordBaselinesOrRefuse(
+  ports: Ports,
+  root: string,
+  settings: JavaSettings,
+): JavaBaselineCounts {
+  try {
+    return recordJavaBaselines(ports, root, settings);
+  } catch (error) {
+    if (error instanceof JavaToolFailure) {
+      throw new Refusal(
+        `the files were written, but the baselines could not be recorded: ${error.message}`,
+      );
+    }
+    throw error;
+  }
+}
+
+function summary(
+  plan: Plan,
+  counts: JavaBaselineCounts,
+  checkResults: readonly StepResult[],
+): string {
   const lines = [
     "Númenor adopted (Java). Wrote or changed:",
-    ...[...plan.files.keys()].map((file) => `  ${file}`),
+    ...[...plan.files.keys(), ...counts.filesWritten].map((file) => `  ${file}`),
     "",
     `Architecture: ${String(plan.legacyModules.length)} legacy modules in numenor.json.`,
-    "Not available yet for Java: the format and lint baselines, the guidance and the standards page.",
+    `Baselines: ${String(counts.lint)} lint violations, ${String(counts.format)} unformatted files.`,
+    "Not available yet for Java: the guidance and the standards page.",
     "",
     ...adoptionCheckSection(checkResults, USUAL_CAUSES),
   ];
@@ -284,12 +305,13 @@ export function initJava(
     }
 
     for (const [path, text] of plan.files) ports.fs.writeText(join(root, path), text);
+    const counts = recordBaselinesOrRefuse(ports, root, settings);
     const writtenSettings = readProjectSettings(ports, root);
     if (typeof writtenSettings === "string") {
       throw new Refusal(`the files were written, but ${writtenSettings}`);
     }
     const { results } = runCheckSteps(root, kitVersion, writtenSettings, ports);
-    return { exitCode: 0, stdout: summary(plan, results), stderr: "" };
+    return { exitCode: 0, stdout: summary(plan, counts, results), stderr: "" };
   } catch (error) {
     if (error instanceof Refusal) {
       return { exitCode: 1, stdout: "", stderr: `numenor init: ${error.message}\n` };
