@@ -45,10 +45,12 @@ function escapeXmlText(text: string): string {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
+const MODULES_OPEN = /<modules(?:\s[^>]*)?(?<!\/)>/;
+
 /** Whether `pom.xml` declares `<modules>` outside comments (a multi-module reactor). */
 export function hasModulesElement(xml: string): boolean {
   const masked = maskXmlComments(xml);
-  return /<modules(?:\s[^>]*)?>/.test(masked);
+  return MODULES_OPEN.test(masked);
 }
 
 /**
@@ -160,7 +162,7 @@ export function insertMarkedProfile(pomXml: string, renderedProfile: string): st
     throw new Refusal("pom.xml already contains a Númenor marker region");
   }
   const masked = maskXmlComments(pomXml);
-  if (/<modules(?:\s[^>]*)?>/.test(masked)) {
+  if (MODULES_OPEN.test(masked)) {
     throw new Refusal(
       "pom.xml declares <modules>: v1 supports only single-module Maven projects (ADR 0012)",
     );
@@ -170,7 +172,7 @@ export function insertMarkedProfile(pomXml: string, renderedProfile: string): st
   const indent = detectPomIndent(pomXml);
 
   const selfClosingProfiles = [...masked.matchAll(/<profiles(?:\s[^>]*)?\/>/g)];
-  const openProfiles = [...masked.matchAll(/<profiles(?:\s[^>]*)?>/g)];
+  const openProfiles = [...masked.matchAll(/<profiles(?:\s[^>]*)?(?<!\/)>/g)];
   const closeProfiles = [...masked.matchAll(/<\/profiles>/g)];
 
   if (selfClosingProfiles.length > 0) {
@@ -225,9 +227,11 @@ export function insertMarkedProfile(pomXml: string, renderedProfile: string): st
   const region = markedProfileLines(renderedProfile, indent, 2, eol);
   const block = `${indent}<profiles>${eol}${region}${eol}${indent}</profiles>${eol}`;
   const lineStart = pomXml.lastIndexOf("\n", closeProject.index) + 1;
-  const before = pomXml.slice(0, lineStart);
-  const needsNewline = before.length > 0 && !before.endsWith("\n");
-  return `${before}${needsNewline ? eol : ""}${block}${pomXml.slice(lineStart)}`;
+  const beforeClose = pomXml.slice(lineStart, closeProject.index);
+  if (/^[ \t]*$/.test(beforeClose)) {
+    return `${pomXml.slice(0, lineStart)}${block}${pomXml.slice(lineStart)}`;
+  }
+  return `${pomXml.slice(0, closeProject.index)}${eol}${block}${pomXml.slice(closeProject.index)}`;
 }
 
 /** Extracts the text between (and including) the Númenor markers in `pom.xml`, or undefined. */

@@ -246,6 +246,19 @@ describe("Java pom.xml text editing and kit generation", () => {
     expect(edited).toContain("        <!-- numenor:end -->\n    </profiles>");
   });
 
+  it("expands a self-closing <profiles /> tag with whitespace and handles inline </project>", () => {
+    const withSelfClosing = SIMPLE_POM.replace("</project>", "    <profiles />\n</project>");
+    const expanded = insertMarkedProfile(withSelfClosing, renderPomProfile(kit));
+    expect(expanded).toContain("    <profiles>\n        <!-- numenor:start -->\n");
+    expect(expanded).toContain("        <!-- numenor:end -->\n    </profiles>\n</project>");
+
+    const inlineClose = "<project><modelVersion>4.0.0</modelVersion></project>\n";
+    const inserted = insertMarkedProfile(inlineClose, renderPomProfile(kit));
+    expect(inserted).toMatch(
+      /^<project><modelVersion>4\.0\.0<\/modelVersion>\n {4}<profiles>\n[\s\S]*\n {4}<\/profiles>\n<\/project>\n$/,
+    );
+  });
+
   it("detects Lombok or MapStruct processor in dependencies without <annotationProcessorPaths>", () => {
     const withLombok = SIMPLE_POM.replace(
       "</dependencies>",
@@ -528,6 +541,12 @@ describe("numenor init --java refusals", () => {
       ["init", "--java", "--pattern", "hexagonal", "--package", "com.my-app"],
       /valid Java package/,
     );
+    expectRefusal(
+      dir,
+      ["init", "--java", "--pattern", "hexagonal", "--package", "com._"],
+      /valid Java package/,
+    );
+    expectRefusal(dir, [...FLAGS, "--base-branch", ""], /--base-branch/);
     expectRefusal(dir, ["init", "--java", "--python"], /cannot be used together/);
   });
 

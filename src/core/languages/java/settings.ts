@@ -13,6 +13,7 @@ export interface JavaSettings extends LanguageSettings {
 const JAVA_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 const JAVA_KEYWORDS = new Set([
+  "_",
   "abstract",
   "assert",
   "boolean",

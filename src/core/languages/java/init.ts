@@ -67,7 +67,9 @@ function parseArgs(args: readonly string[]): JavaInitOptions {
       `"${basePackage}" is not a valid Java package name (dot-separated Java identifiers, e.g. com.myapp)`,
     );
   }
-  return { package: basePackage, baseBranch: values.get("--base-branch") ?? "main" };
+  const baseBranch = values.get("--base-branch") ?? "main";
+  if (baseBranch.trim() === "") throw new Refusal("--base-branch must not be empty");
+  return { package: basePackage, baseBranch };
 }
 
 /** The Maven executable to run in `root`: `./mvnw` when the project has one, else `mvn`. */
