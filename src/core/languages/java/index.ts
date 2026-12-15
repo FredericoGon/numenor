@@ -1,5 +1,13 @@
 import { serializeSettings } from "../../settings.ts";
 import type { Language } from "../language.ts";
+import {
+  checkNullMarkedPackages,
+  cleanupCompiledArchitectureTest,
+  javaFailureNote,
+  javaSteps,
+  judgeJavaStep,
+  pomIntegrityProblems,
+} from "./check.ts";
 import { initJava } from "./init.ts";
 import { generateJavaNumenorDir } from "./kit-files.ts";
 import { javaKit } from "./kit.ts";
@@ -11,17 +19,21 @@ const UPGRADE_FILES = ["numenor.json", "pom.xml"];
 export const javaLanguage: Language<JavaSettings> = {
   id: "java",
   initFlag: "--java",
-  checkUnavailable: "this is a Java project, and the check for Java is not available yet",
 
   parseSettings: parseJavaSettings,
   serializeSettings,
   kitFiles: (ports, kitVersion, settings) =>
     generateJavaNumenorDir(kitVersion, javaKit(ports), settings),
+  extraIntegrityProblems: (ports, root) => pomIntegrityProblems(ports, root),
 
-  steps: () => [],
+  steps: javaSteps,
   skipStep: () => undefined,
-  judgeStep: (_ports, _root, _step, run) => run.exitCode === 0,
-  failureNote: () => undefined,
+  judgeStep: judgeJavaStep,
+  failureNote: javaFailureNote,
+  afterSteps: (ports, root, settings) => {
+    cleanupCompiledArchitectureTest(ports.fs, root, settings);
+  },
+  extraChecks: checkNullMarkedPackages,
 
   staleEntries: () => ({ stale: [] }),
   shrinkBaselines: () => ({ stale: [], error: "baselines for Java are not available yet" }),

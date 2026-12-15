@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -254,6 +255,456 @@ describe.skipIf(!enabled)("end to end with real uv and tools (NUMENOR_E2E=1)", (
       expect(upgrade.exitCode).toBe(0);
       const status = spawnSync("git", ["status", "--porcelain"], { cwd: repo, encoding: "utf8" });
       expect(status.stdout).toBe("");
+    },
+    TEN_MINUTES,
+  );
+
+  it(
+    "runs the real Java tools (Spotless, Error Prone, NullAway, Checkstyle, ArchUnit, Surefire) on JDK 21 and Maven",
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), "numenor-e2e-java-"));
+      temps.push(dir);
+      const fixturesDir = new URL("fixtures/java/projects", import.meta.url).pathname;
+
+      const pomXml = `<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.5.16</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>com.myapp</groupId>
+    <artifactId>myapp</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <name>myapp</name>
+
+    <properties>
+        <java.version>21</java.version>
+        <mapstruct.version>1.6.3</mapstruct.version>
+        <lombok-mapstruct-binding.version>0.2.0</lombok-mapstruct-binding.version>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.persistence</groupId>
+            <artifactId>jakarta.persistence-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-tx</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.jspecify</groupId>
+            <artifactId>jspecify</artifactId>
+            <version>1.0.1</version>
+        </dependency>
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>org.mapstruct</groupId>
+            <artifactId>mapstruct</artifactId>
+            <version>\${mapstruct.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.tngtech.archunit</groupId>
+            <artifactId>archunit-junit5</artifactId>
+            <version>1.3.0</version>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>org.projectlombok</groupId>
+                            <artifactId>lombok</artifactId>
+                            <version>\${lombok.version}</version>
+                        </path>
+                        <path>
+                            <groupId>org.projectlombok</groupId>
+                            <artifactId>lombok-mapstruct-binding</artifactId>
+                            <version>\${lombok-mapstruct-binding.version}</version>
+                        </path>
+                        <path>
+                            <groupId>org.mapstruct</groupId>
+                            <artifactId>mapstruct-processor</artifactId>
+                            <version>\${mapstruct.version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-resources-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>copy-generated-fixture</id>
+                        <phase>generate-sources</phase>
+                        <goals>
+                            <goal>copy-resources</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>\${project.build.directory}/generated-sources/openapi/src/main/java</outputDirectory>
+                            <resources>
+                                <resource>
+                                    <directory>openapi-fixture</directory>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>build-helper-maven-plugin</artifactId>
+                <version>3.6.1</version>
+                <executions>
+                    <execution>
+                        <id>add-openapi-source</id>
+                        <phase>generate-sources</phase>
+                        <goals>
+                            <goal>add-source</goal>
+                        </goals>
+                        <configuration>
+                            <sources>
+                                <source>\${project.build.directory}/generated-sources/openapi/src/main/java</source>
+                            </sources>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>
+`;
+
+      write(dir, ".gitignore", "target/\n");
+      write(dir, "pom.xml", pomXml);
+      cpSync(join(fixturesDir, "boot3-clean/src"), join(dir, "src"), { recursive: true });
+      cpSync(
+        join(fixturesDir, "older-archunit/src/test/java/com/myapp/ProjectArchTest.java"),
+        join(dir, "src/test/java/com/myapp/ProjectArchTest.java"),
+      );
+      cpSync(join(fixturesDir, "boot3-violations/openapi-fixture"), join(dir, "openapi-fixture"), {
+        recursive: true,
+      });
+
+      // Core class using @Component, org.slf4j, java.net.URI and java.io.Serializable — all allowed.
+      write(
+        dir,
+        "src/main/java/com/myapp/core/CoreAllowed.java",
+        `package com.myapp.core;
+
+import java.io.Serializable;
+import java.net.URI;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+
+/** Verifies allowed core imports. */
+@Component
+public class CoreAllowed implements Serializable {
+
+    private static final long serialVersionUID = 1L;
+    private static final Logger LOG = LoggerFactory.getLogger(CoreAllowed.class);
+
+    /**
+     * Parses a URI identifier.
+     *
+     * @param raw URI string
+     * @return parsed URI
+     */
+    public URI parse(String raw) {
+        LOG.debug("Parsing {}", raw);
+        return URI.create(raw);
+    }
+}
+`,
+      );
+
+      // Adapter using File, jakarta.persistence, Spring transaction and Spring web — allowed in adapters.
+      write(
+        dir,
+        "src/main/java/com/myapp/adapters/web/package-info.java",
+        "@NullMarked\npackage com.myapp.adapters.web;\n\nimport org.jspecify.annotations.NullMarked;\n",
+      );
+      write(
+        dir,
+        "src/main/java/com/myapp/adapters/web/WebAdapter.java",
+        `package com.myapp.adapters.web;
+
+import jakarta.persistence.Entity;
+import java.io.File;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.RestController;
+
+/** Adapter allowed to touch framework and filesystem APIs. */
+@Entity
+@RestController
+public class WebAdapter {
+
+    @Transactional
+    public boolean exists(String path) {
+        return new File(path).exists();
+    }
+}
+`,
+      );
+
+      // Legacy class outside the layers.
+      write(
+        dir,
+        "src/main/java/com/myapp/legacy/LegacyHelper.java",
+        `package com.myapp.legacy;
+
+/** Pre-adoption legacy helper. */
+public class LegacyHelper {
+
+    public String help() {
+        return "ok";
+    }
+}
+`,
+      );
+
+      git(dir, "init", "-q", "-b", "main");
+      git(dir, "config", "user.email", "t@example.com");
+      git(dir, "config", "user.name", "t");
+      git(dir, "add", "-A");
+      git(dir, "commit", "-q", "-m", "start");
+
+      const init = numenor(
+        dir,
+        ...["init", "--java", "--pattern", "hexagonal", "--package", "com.myapp"],
+      );
+      expect(init.stderr).toBe("");
+      expect(init.exitCode).toBe(0);
+      expect(init.stdout).toContain("The check passed: all 12 steps");
+      git(dir, "add", "-A");
+      git(dir, "commit", "-q", "-m", "adopt");
+
+      const compiledArchClass = join(
+        dir,
+        "target/test-classes/com/myapp/NumenorArchitectureTest.class",
+      );
+
+      const clean = numenor(dir, "check");
+      expect(clean.stderr).toBe("");
+      expect(clean.exitCode).toBe(0);
+      expect(clean.stdout).toContain("All 12 steps passed.");
+      expect(clean.stdout).toContain("Running com.myapp.ProjectArchTest");
+      expect(clean.stdout).not.toContain("GreetingMapperImpl");
+      expect(clean.stdout).not.toContain("bad_openapi_dto");
+      expect(existsSync(compiledArchClass)).toBe(false);
+
+      // Architecture violations in core: outside world (File, IOException, JPA, tx, web), adapter, legacy, cycle.
+      write(
+        dir,
+        "src/main/java/com/myapp/core/CoreViolations.java",
+        `package com.myapp.core;
+
+import com.myapp.adapters.memory.InMemoryGreetingRepository;
+import com.myapp.legacy.LegacyHelper;
+import jakarta.persistence.Entity;
+import java.io.File;
+import java.io.IOException;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.RestController;
+
+/** Deliberate layer violations in core. */
+@Entity
+@RestController
+public class CoreViolations {
+
+    private final InMemoryGreetingRepository repo = new InMemoryGreetingRepository();
+    private final LegacyHelper legacy = new LegacyHelper();
+
+    /**
+     * Triggers outside-world, adapter and legacy violations.
+     *
+     * @param path file path
+     * @return combined status
+     * @throws IOException never thrown
+     */
+    @Transactional
+    public String probe(String path) throws IOException {
+        if (path.isEmpty()) {
+            throw new IOException("empty");
+        }
+        return new File(path).getName()
+                + (repo.findByRecipient(path) == null ? "0" : "1")
+                + legacy.help();
+    }
+}
+`,
+      );
+      write(
+        dir,
+        "src/main/java/com/myapp/core/alpha/package-info.java",
+        "@NullMarked\npackage com.myapp.core.alpha;\n\nimport org.jspecify.annotations.NullMarked;\n",
+      );
+      write(
+        dir,
+        "src/main/java/com/myapp/core/alpha/Alpha.java",
+        `package com.myapp.core.alpha;
+
+import com.myapp.core.beta.Beta;
+
+/** Cycle participant A. */
+public class Alpha {
+
+    /**
+     * References Beta.
+     *
+     * @param beta partner
+     * @return class name
+     */
+    public String call(Beta beta) {
+        return beta.getClass().getSimpleName();
+    }
+}
+`,
+      );
+      write(
+        dir,
+        "src/main/java/com/myapp/core/beta/package-info.java",
+        "@NullMarked\npackage com.myapp.core.beta;\n\nimport org.jspecify.annotations.NullMarked;\n",
+      );
+      write(
+        dir,
+        "src/main/java/com/myapp/core/beta/Beta.java",
+        `package com.myapp.core.beta;
+
+import com.myapp.core.alpha.Alpha;
+
+/** Cycle participant B. */
+public class Beta {
+
+    /**
+     * References Alpha.
+     *
+     * @param alpha partner
+     * @return class name
+     */
+    public String call(Alpha alpha) {
+        return alpha.getClass().getSimpleName();
+    }
+}
+`,
+      );
+
+      const archFail = numenor(dir, "check");
+      expect(archFail.exitCode).toBe(1);
+      expect(archFail.stdout).toContain("archunit: FAILED");
+      expect(archFail.stdout).toContain("coreDoesNotDependOnOutsideWorld");
+      expect(archFail.stdout).toContain("layersRespectDependencyDirection");
+      expect(archFail.stdout).toContain("corePackagesAreFreeOfCycles");
+      expect(archFail.stdout).toContain("coreDoesNotDependOnLegacyCode");
+      expect(archFail.stdout).toContain("java.io.File");
+      expect(archFail.stdout).toContain("java.io.IOException");
+      expect(archFail.stdout).toContain("jakarta.persistence.Entity");
+      expect(archFail.stdout).toContain("org.springframework.transaction.annotation.Transactional");
+      expect(archFail.stdout).toContain("org.springframework.web.bind.annotation.RestController");
+      expect(archFail.stdout).toContain("1 of 12 steps failed.");
+      expect(existsSync(compiledArchClass)).toBe(false);
+
+      rmSync(join(dir, "src/main/java/com/myapp/core/CoreViolations.java"));
+      rmSync(join(dir, "src/main/java/com/myapp/core/alpha"), { recursive: true, force: true });
+      rmSync(join(dir, "src/main/java/com/myapp/core/beta"), { recursive: true, force: true });
+
+      // Error Prone + NullAway diagnostics fail clean test-compile although Maven exits 0.
+      write(
+        dir,
+        "src/main/java/com/myapp/core/CompileIssues.java",
+        `package com.myapp.core;
+
+import org.jspecify.annotations.Nullable;
+
+/** Deliberate Error Prone and NullAway issues. */
+public class CompileIssues {
+
+    /**
+     * Compares arrays by reference (Error Prone ArrayEquals).
+     *
+     * @param a first array
+     * @param b second array
+     * @return equality
+     */
+    public boolean same(int[] a, int[] b) {
+        return a.equals(b);
+    }
+
+    /**
+     * Returns nullable from non-null return type (NullAway).
+     *
+     * @param value nullable input
+     * @return non-null result
+     */
+    public String unwrap(@Nullable String value) {
+        return value;
+    }
+}
+`,
+      );
+
+      const compileFail = numenor(dir, "check");
+      expect(compileFail.exitCode).toBe(1);
+      expect(compileFail.stdout).toContain("clean test-compile: FAILED (exit code 0:");
+      expect(compileFail.stdout).toContain("ArrayEquals");
+      expect(compileFail.stdout).toContain("NullAway");
+      expect(compileFail.stdout).toContain("1 of 12 steps failed.");
+      expect(existsSync(compiledArchClass)).toBe(false);
+      rmSync(join(dir, "src/main/java/com/myapp/core/CompileIssues.java"));
+
+      // Format, Checkstyle, unmarked layer package, and module placement each fail their own step.
+      write(
+        dir,
+        "src/main/java/com/myapp/core/BadFormat.java",
+        "package com.myapp.core;\n/** Bad format. */\npublic class BadFormat{public int x(){return 1;}}\n",
+      );
+      write(
+        dir,
+        "src/main/java/com/myapp/core/unmarked/Unmarked.java",
+        "package com.myapp.core.unmarked;\n\n/** Unmarked package. */\npublic class Unmarked {}\n",
+      );
+      write(
+        dir,
+        "src/main/java/com/myapp/Outside.java",
+        "package com.myapp;\n\n/** Outside the layers. */\npublic class Outside {}\n",
+      );
+
+      const multiFail = numenor(dir, "check");
+      expect(multiFail.exitCode).toBe(1);
+      expect(multiFail.stdout).toContain("spotless:check: FAILED");
+      expect(multiFail.stdout).toContain("checkstyle:check: FAILED");
+      expect(multiFail.stdout).toContain("layer packages are @NullMarked: FAILED");
+      expect(multiFail.stdout).toContain("  src/main/java/com/myapp/core/unmarked");
+      expect(multiFail.stdout).toContain("module placement: FAILED");
+      expect(multiFail.stdout).toContain("  src/main/java/com/myapp/Outside.java");
+      expect(existsSync(compiledArchClass)).toBe(false);
     },
     TEN_MINUTES,
   );

@@ -1,9 +1,12 @@
 import { join } from "node:path";
+import { adoptionCheckSection, type UsualCauses } from "../../adoption-check.ts";
+import { readProjectSettings, runCheckSteps, type StepResult } from "../../check.ts";
 import { indentOf, jsonObject, Refusal, type InitResult } from "../../init-support.ts";
 import type { Ports } from "../../ports.ts";
 import { initFolder } from "../../project-folder.ts";
 import { serializeSettings } from "../../settings.ts";
 import { NUMENOR_PACKAGE, uncommittedChangesProblem } from "../../uncommitted-changes.ts";
+import { JAVA_STEP_NAMES, mavenCommand } from "./check.ts";
 import { generateJavaNumenorDir } from "./kit-files.ts";
 import { javaKit } from "./kit.ts";
 import { findJavaLegacyFiles, JAVA_LAYERS } from "./placement.ts";
@@ -70,11 +73,6 @@ function parseArgs(args: readonly string[]): JavaInitOptions {
   const baseBranch = values.get("--base-branch") ?? "main";
   if (baseBranch.trim() === "") throw new Refusal("--base-branch must not be empty");
   return { package: basePackage, baseBranch };
-}
-
-/** The Maven executable to run in `root`: `./mvnw` when the project has one, else `mvn`. */
-export function mavenCommand(ports: Ports, root: string): string {
-  return ports.fs.exists(join(root, "mvnw")) ? "./mvnw" : "mvn";
 }
 
 function parseJdkVersion(
@@ -185,14 +183,30 @@ function layerFiles(ports: Ports, root: string, basePackage: string): [string, s
   }).filter(([path]) => !ports.fs.exists(join(root, path)));
 }
 
-function summary(plan: Plan): string {
+const USUAL_CAUSES: UsualCauses = new Map([
+  [
+    JAVA_STEP_NAMES.format,
+    [
+      "existing files that do not yet match google-java-format AOSP style (baselines are not recorded yet)",
+    ],
+  ],
+  [
+    JAVA_STEP_NAMES.compile,
+    ["existing Error Prone or NullAway diagnostics in the project's sources"],
+  ],
+  [JAVA_STEP_NAMES.checkstyle, ["existing Checkstyle violations in the project's sources"]],
+  [JAVA_STEP_NAMES.tests, ["the project's own test suite failed"]],
+]);
+
+function summary(plan: Plan, checkResults: readonly StepResult[]): string {
   const lines = [
     "Númenor adopted (Java). Wrote or changed:",
     ...[...plan.files.keys()].map((file) => `  ${file}`),
     "",
     `Architecture: ${String(plan.legacyModules.length)} legacy modules in numenor.json.`,
-    "Not available yet for Java: the format and lint baselines, `numenor check`,",
-    "the guidance and the standards page.",
+    "Not available yet for Java: the format and lint baselines, the guidance and the standards page.",
+    "",
+    ...adoptionCheckSection(checkResults, USUAL_CAUSES),
   ];
   if (plan.notes.length > 0) lines.push("", ...plan.notes);
   if (plan.leftAlone.length > 0) {
@@ -270,7 +284,12 @@ export function initJava(
     }
 
     for (const [path, text] of plan.files) ports.fs.writeText(join(root, path), text);
-    return { exitCode: 0, stdout: summary(plan), stderr: "" };
+    const writtenSettings = readProjectSettings(ports, root);
+    if (typeof writtenSettings === "string") {
+      throw new Refusal(`the files were written, but ${writtenSettings}`);
+    }
+    const { results } = runCheckSteps(root, kitVersion, writtenSettings, ports);
+    return { exitCode: 0, stdout: summary(plan, results), stderr: "" };
   } catch (error) {
     if (error instanceof Refusal) {
       return { exitCode: 1, stdout: "", stderr: `numenor init: ${error.message}\n` };
