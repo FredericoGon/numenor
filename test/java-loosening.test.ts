@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -181,7 +181,7 @@ describe("findJavaSuppressions", () => {
 
     expect(findJavaSuppressions(source)).toEqual([
       '@SuppressWarnings("unchecked")',
-      '@SuppressWarnings({ "rawtypes", "deprecation" })',
+      '@SuppressWarnings({"rawtypes","deprecation"})',
       '@java.lang.SuppressWarnings("NullAway")',
       '@SuppressWarnings("a)b")',
       '@SuppressFBWarnings("EI_EXPOSE_REP")',
@@ -194,6 +194,25 @@ describe("findJavaSuppressions", () => {
       "/* spotless:off */",
       "/* * CHECKSTYLE:OFF */",
     ]);
+  });
+
+  it("finds the same suppression before and after Spotless reformats it", () => {
+    expect(
+      findJavaSuppressions('@SuppressWarnings({"a b","c"})\nclass A {} //NOPMD legacy\n'),
+    ).toEqual(
+      findJavaSuppressions('@SuppressWarnings({\n    "a b", "c"\n})\nclass A {} // NOPMD legacy\n'),
+    );
+    expect(findJavaSuppressions('@SuppressWarnings("a b")')).not.toEqual(
+      findJavaSuppressions('@SuppressWarnings("ab")'),
+    );
+  });
+
+  it("finds @Generated, which makes Error Prone skip the class, but not longer names", () => {
+    expect(
+      findJavaSuppressions(
+        '@Generated("x")\n@javax.annotation.processing.Generated("y")\n@GeneratedValue\nclass A {}',
+      ),
+    ).toEqual(['@Generated("x")', '@javax.annotation.processing.Generated("y")']);
   });
 
   it("ignores suppression text inside comments, string literals, text blocks and longer names", () => {
@@ -416,6 +435,113 @@ describe("javaLoosenings with in-memory files", () => {
     });
   });
 
+  const compilerPlugin = (body: string) =>
+    `<build><plugins><plugin><artifactId>maven-compiler-plugin</artifactId>${body}</plugin></plugins></build>`;
+  const inExecution = (configuration: string) =>
+    compilerPlugin(`<executions><execution>${configuration}</execution></executions>`);
+  const pomWith = (xml: string) => BASE_POM.replace("<profiles>", `${xml}<profiles>`);
+  const found = (
+    base: Record<string, string>,
+    current: Record<string, string>,
+    upgradeOnly = false,
+  ) => {
+    const settings = { "numenor.json": BASE_SETTINGS };
+    const result = javaLoosenings(
+      read({ ...settings, ...base }),
+      read({ ...settings, ...current }),
+      ["pom.xml"],
+      upgradeOnly,
+    );
+    return result.status === "found" ? result.loosenings : result;
+  };
+
+  it.each([
+    [
+      "<showWarnings>false",
+      inExecution("<configuration><showWarnings>false</showWarnings></configuration>"),
+      "pom.xml: added <showWarnings> that hides warnings in a compiler execution",
+    ],
+    [
+      "<showWarnings> through a property",
+      `<properties><loud>false</loud></properties>${inExecution("<configuration><showWarnings>${loud}</showWarnings></configuration>")}`,
+      "pom.xml: added <showWarnings> that hides warnings in a compiler execution",
+    ],
+    [
+      "overridden <compilerArgs>",
+      inExecution(
+        '<configuration><compilerArgs combine.self="override"><arg>-Xlint</arg></compilerArgs></configuration>',
+      ),
+      "pom.xml: added combine.self that drops the kit's flags in a compiler execution",
+    ],
+    [
+      "overridden <configuration>",
+      inExecution("<configuration combine.self='override'><release>21</release></configuration>"),
+      "pom.xml: added combine.self that drops the kit's flags in a compiler execution",
+    ],
+    [
+      "-nowarn through nested properties",
+      `<properties><a>\${b}</a><b>-nowarn</b></properties>${compilerPlugin("<configuration><compilerArgs><arg>${a}</arg></compilerArgs></configuration>")}`,
+      "pom.xml: added -nowarn compiler argument",
+    ],
+  ])("catches %s, also on an upgrade-only branch", (_label, xml, expected) => {
+    expect(found({ "pom.xml": BASE_POM }, { "pom.xml": pomWith(xml) })).toEqual([expected]);
+    expect(found({ "pom.xml": BASE_POM }, { "pom.xml": pomWith(xml) }, true)).toEqual([expected]);
+    expect(found({ "pom.xml": pomWith(xml) }, { "pom.xml": pomWith(xml) })).toEqual([]);
+  });
+
+  it.each([
+    [
+      "plugin-level settings, which the kit's profile overrides",
+      compilerPlugin(
+        '<configuration><showWarnings>false</showWarnings><compilerArgs combine.self="override"><arg>-Xlint</arg></compilerArgs></configuration>',
+      ),
+    ],
+    [
+      "execution arguments that keep the kit's flags",
+      inExecution(
+        "<configuration><showWarnings>true</showWarnings><compilerArgs><arg>-parameters</arg></compilerArgs></configuration>",
+      ),
+    ],
+    [
+      "another plugin's execution",
+      inExecution('<configuration combine.self="override"/>').replace(
+        "maven-compiler-plugin",
+        "maven-jar-plugin",
+      ),
+    ],
+    [
+      "properties that refer to each other",
+      `<properties><a>\${b}</a><b>\${a}</b></properties>${compilerPlugin("<configuration><compilerArgs><arg>${a}</arg></compilerArgs></configuration>")}`,
+    ],
+  ])("allows %s", (_label, xml) => {
+    expect(found({ "pom.xml": BASE_POM }, { "pom.xml": pomWith(xml) })).toEqual([]);
+  });
+
+  it("looks in the parent poms, and resolves properties across them", () => {
+    const child = (xml = "") =>
+      BASE_POM.replace(
+        "<profiles>",
+        `<parent><artifactId>up</artifactId><relativePath>../up</relativePath></parent>${xml}<profiles>`,
+      );
+    const nowarn = compilerPlugin(
+      "<configuration><compilerArgs><arg>-nowarn</arg></compilerArgs></configuration>",
+    );
+    const quiet = nowarn.replace("-nowarn", "${quiet}");
+    const base = { "pom.xml": child(), "../up/pom.xml": "<project></project>" };
+    expect(found(base, { ...base, "../up/pom.xml": `<project>${nowarn}</project>` })).toEqual([
+      "../up/pom.xml: added -nowarn compiler argument",
+    ]);
+    expect(
+      found(base, {
+        "pom.xml": child("<properties><quiet>-nowarn</quiet></properties>"),
+        "../up/pom.xml": `<project>${quiet}</project>`,
+      }),
+    ).toEqual(["../up/pom.xml: added -nowarn compiler argument"]);
+    // A parent that names itself ends the walk.
+    const loop = "<project><parent><relativePath>pom.xml</relativePath></parent></project>";
+    expect(found({ "pom.xml": loop }, { "pom.xml": loop })).toEqual([]);
+  });
+
   it("reports a changed pattern or base package in numenor.json even during upgradeOnly", () => {
     const base = { "numenor.json": BASE_SETTINGS, "pom.xml": BASE_POM };
     const changed = {
@@ -610,6 +736,7 @@ describe(
       ['@SuppressWarnings("NullAway")', '@SuppressWarnings("NullAway")'],
       ['@SuppressFBWarnings("EI_EXPOSE_REP")', '@SuppressFBWarnings("EI_EXPOSE_REP")'],
       ["@NullUnmarked", "@NullUnmarked"],
+      ['@Generated("x")', '@Generated("x")'],
       ["// NOPMD", "// NOPMD"],
       ["// CHECKSTYLE:OFF", "// CHECKSTYLE:OFF"],
       ["// spotless:off", "// spotless:off"],
@@ -733,6 +860,26 @@ describe(
       const mixedCheck = run(dir, "check");
       expect(mixedCheck.stdout).toContain("FAILED  loosening guard");
       expect(mixedCheck.stdout).toContain("pom.xml: changed marked numenor profile");
+    });
+
+    it("catches -nowarn in a parent pom of the repository, and ignores one outside it", () => {
+      const pom = SIMPLE_POM.replace(
+        "<groupId>com.myapp</groupId>",
+        "<parent><groupId>com.myapp</groupId><artifactId>up</artifactId><version>1</version></parent>",
+      );
+      const quietParent =
+        "<project><build><plugins><plugin><configuration><compilerArgs><arg>-nowarn</arg></compilerArgs></configuration></plugin></plugins></build></project>\n";
+      const project = adoptedOnBranch({ "pom.xml": pom, "../pom.xml": "<project/>\n" }, "service");
+      write(project, { "../pom.xml": quietParent });
+      expectLooseningAndApprove(project, "../pom.xml: added -nowarn compiler argument");
+
+      const outside = mkdtempSync(join(tmpdir(), "numenor-loosen-outside-"));
+      temps.push(outside);
+      write(outside, { "pom.xml": quietParent });
+      const inside = adoptedOnBranch({ "pom.xml": pom });
+      const moved = join(outside, "service");
+      renameSync(inside, moved);
+      expect(run(moved, "check").stdout).toContain("passed  loosening guard");
     });
 
     it("works when the Java project lives in a repository subfolder", () => {

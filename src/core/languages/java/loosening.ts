@@ -1,5 +1,4 @@
 import { dirname, join } from "node:path";
-import { Refusal } from "../../init-support.ts";
 import type { Ports } from "../../ports.ts";
 import { addedSuppressions, type SuppressionRules } from "../../suppressions.ts";
 import { isRecord } from "../../toml-parse.ts";
@@ -7,6 +6,7 @@ import type { LooseningFindings, ReadFile } from "../language.ts";
 import { JAVA_FORMAT_BASELINE, JAVA_LINT_BASELINE } from "./baselines.ts";
 import { hasNullMarkedAnnotation } from "./check.ts";
 import { JAVA_LAYERS } from "./placement.ts";
+import { compilerLoosenings, looseningError } from "./pom-loosening.ts";
 import { extractMarkedRegion } from "./pom-text.ts";
 import { javaPackagePath, parseJavaSettings, type JavaSettings } from "./settings.ts";
 
@@ -74,75 +74,6 @@ function parseLintBaseline(raw: string | undefined): Map<string, number> | strin
   return counts;
 }
 
-function stripXmlCommentsForValues(xml: string): string {
-  let out = "";
-  let i = 0;
-  while (i < xml.length) {
-    if (xml.startsWith("<!--", i)) {
-      const end = xml.indexOf("-->", i + 4);
-      if (end < 0) throw new Refusal("pom.xml contains an unclosed XML comment");
-      i = end + 3;
-      continue;
-    }
-    if (xml.startsWith("<![CDATA[", i)) {
-      const end = xml.indexOf("]]>", i + 9);
-      if (end < 0) throw new Refusal("pom.xml contains an unclosed CDATA section");
-      out += xml.slice(i + 9, end).replaceAll("<", "&lt;");
-      i = end + 3;
-      continue;
-    }
-    out += xml[i] ?? "";
-    i++;
-  }
-  return out;
-}
-
-function countNowarnTokens(text: string): number {
-  let count = 0;
-  for (const token of text.trim().split(/\s+/)) {
-    if (token === "-nowarn") count++;
-  }
-  return count;
-}
-
-/**
- * Counts `-nowarn` arguments configured for `maven-compiler-plugin` in `pom.xml`, outside XML
- * comments: `<compilerArgument>`, child elements of `<compilerArgs>`, and `<nowarn>` inside
- * `<compilerArguments>`.
- */
-function countNowarnCompilerArgs(pomXml: string | undefined): number | string {
-  if (pomXml === undefined) return 0;
-  let stripped: string;
-  try {
-    stripped = stripXmlCommentsForValues(pomXml);
-  } catch (error) {
-    if (error instanceof Refusal) return error.message;
-    throw error;
-  }
-
-  let count = 0;
-  for (const match of stripped.matchAll(
-    /<compilerArgument(?:\s[^>]*)?(?<!\/)>([\s\S]*?)<\/compilerArgument\s*>/g,
-  )) {
-    count += countNowarnTokens(match[1] ?? "");
-  }
-  for (const match of stripped.matchAll(
-    /<compilerArgs(?:\s[^>]*)?(?<!\/)>([\s\S]*?)<\/compilerArgs\s*>/g,
-  )) {
-    const body = match[1] ?? "";
-    for (const arg of body.matchAll(/<([A-Za-z_][\w:.-]*)(?:\s[^>]*)?(?<!\/)>([^<]*)<\/\1\s*>/g)) {
-      count += countNowarnTokens(arg[2] ?? "");
-    }
-  }
-  for (const match of stripped.matchAll(
-    /<compilerArguments(?:\s[^>]*)?(?<!\/)>([\s\S]*?)<\/compilerArguments\s*>/g,
-  )) {
-    const body = match[1] ?? "";
-    count += [...body.matchAll(/<nowarn(?:\s[^>]*)?(?:\/>|(?<!\/)>[\s\S]*?<\/nowarn\s*>)/g)].length;
-  }
-  return count;
-}
-
 function baselineGrowth(
   base: ReadFile,
   current: ReadFile,
@@ -204,14 +135,10 @@ function removedNullMarkedFindings(
   return out;
 }
 
-function looseningError(message: string, summary = message): LooseningFindings {
-  return { status: "error", message: `${message}.`, summary };
-}
-
 /**
  * What got looser in a Java project between two revisions, apart from inline suppressions.
  * An upgrade-only branch may change `.numenor/`, the marked `pom.xml` region and baselines,
- * but still cannot add `-nowarn`, remove `@NullMarked`, or change the pattern or base package.
+ * but still cannot hide compiler warnings, remove `@NullMarked`, or change the pattern or base package.
  */
 export function javaLoosenings(
   base: ReadFile,
@@ -262,18 +189,9 @@ export function javaLoosenings(
     out.push(...growth);
   }
 
-  const baseNowarn = countNowarnCompilerArgs(basePom);
-  if (typeof baseNowarn === "string") {
-    return looseningError(`On base branch: ${baseNowarn}`, baseNowarn);
-  }
-  const currentNowarn = countNowarnCompilerArgs(currentPom);
-  if (typeof currentNowarn === "string") {
-    return looseningError(currentNowarn);
-  }
-  for (let index = baseNowarn + 1; index <= currentNowarn; index++) {
-    const suffix = index === 1 ? "" : ` (#${String(index)})`;
-    out.push(`pom.xml: added -nowarn compiler argument${suffix}`);
-  }
+  const compiler = compilerLoosenings(base, current);
+  if (compiler.status === "error") return compiler;
+  out.push(...compiler.loosenings);
 
   out.push(
     ...removedNullMarkedFindings(
@@ -291,7 +209,7 @@ export function javaLoosenings(
 // ---- Java source suppressions -------------------------------------------------------------------
 
 const JAVA_ANNOTATION_SUPPRESSION =
-  /@\s*(?:[A-Za-z_$][\w$]*\s*\.\s*)*(?:SuppressWarnings|SuppressFBWarnings|NullUnmarked)(?![A-Za-z0-9_$])/y;
+  /@\s*(?:[A-Za-z_$][\w$]*\s*\.\s*)*(?:SuppressWarnings|SuppressFBWarnings|NullUnmarked|Generated)(?![A-Za-z0-9_$])/y;
 
 const JAVA_LINE_COMMENT_SUPPRESSION = /^\/\/\s*(?:NOPMD\b|CHECKSTYLE:|spotless:off\b)/;
 const JAVA_BLOCK_COMMENT_SUPPRESSION = /^\/\*+[\s*]*(?:NOPMD\b|CHECKSTYLE:|spotless:off\b)/;
@@ -357,9 +275,29 @@ function skipAnnotationParens(source: string, openParen: number): number {
   return source.length;
 }
 
+/** The annotation without the whitespace outside its string literals, which Spotless may change. */
+function normalizeAnnotation(text: string): string {
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i] ?? "";
+    if (ch === '"' || ch === "'") {
+      const end = skipStringLiteral(text, i);
+      out += text.slice(i, end);
+      i = end;
+      continue;
+    }
+    if (!/\s/.test(ch)) out += ch;
+    i++;
+  }
+  return out;
+}
+
 /**
- * Suppression annotations (`@SuppressWarnings`, `@SuppressFBWarnings`, `@NullUnmarked`) and
- * comment markers (`// NOPMD`, `// CHECKSTYLE:`, `// spotless:off`) in Java source, normalized.
+ * Suppression annotations (`@SuppressWarnings`, `@SuppressFBWarnings`, `@NullUnmarked`, and
+ * `@Generated`, which makes Error Prone skip the class) and comment markers (`// NOPMD`,
+ * `// CHECKSTYLE:`, `// spotless:off`) in Java source, normalized so that reformatting a file does
+ * not change them.
  */
 export function findJavaSuppressions(source: string): string[] {
   const found: string[] = [];
@@ -370,7 +308,7 @@ export function findJavaSuppressions(source: string): string[] {
       const end = nl < 0 ? source.length : nl;
       const comment = source.slice(i, end);
       if (JAVA_LINE_COMMENT_SUPPRESSION.test(comment)) {
-        found.push(normalizeWhitespace(comment));
+        found.push(normalizeWhitespace(comment.replace(/^\/\/\s*/, "// ")));
       }
       i = nl < 0 ? source.length : nl + 1;
       continue;
@@ -397,7 +335,7 @@ export function findJavaSuppressions(source: string): string[] {
         let next = end;
         while (next < source.length && /\s/.test(source[next] ?? "")) next++;
         if (source[next] === "(") end = skipAnnotationParens(source, next);
-        found.push(normalizeWhitespace(source.slice(i, end)));
+        found.push(normalizeAnnotation(source.slice(i, end)));
         i = end;
         continue;
       }
@@ -423,6 +361,13 @@ export function javaLooseningFindings(
   const readBase: ReadFile = (relPath) => ports.git.showFile(root, mergeBase, relPath);
   const readCurrent: ReadFile = (relPath) => {
     const abs = join(root, relPath);
+    // A parent pom outside the repository has no base version to compare with.
+    if (
+      relPath.startsWith("../") &&
+      (!ports.fs.exists(abs) || ports.git.topLevel(dirname(abs)) !== ports.git.topLevel(root))
+    ) {
+      return undefined;
+    }
     return ports.fs.exists(abs) && !ports.fs.isDirectory(abs) ? ports.fs.readText(abs) : undefined;
   };
   const hasJavaFilesInDir = (relDir: string): boolean => {
