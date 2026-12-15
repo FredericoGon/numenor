@@ -58,7 +58,7 @@ Refuses, writing nothing: outside a git repository, with uncommitted tracked cha
 
 - Spotless: google-java-format `AOSP` style, 100 columns; bound to no phase of the project's build.
 - Error Prone: its default checks, nothing extra; NullAway `OnlyNullMarked`; generated sources excluded; the flags `-XDaddTypeAnnotationsToSymbol=true`, `-XepAllErrorsAsWarnings` and `-Xmaxwarns 10000` (ADR 0013).
-- Checkstyle: naming, Javadoc on public types and on the methods of the core's ports and use cases, cyclomatic complexity 12, 6 parameters, 80-line methods (the TypeScript preset's limits), no suppression filters configured, `target/generated-sources` excluded by a file filter, no rule about comments in code.
+- Checkstyle: naming, Javadoc on public types and on the methods of the core's ports and use cases, cyclomatic complexity 12, 6 parameters, 80-line methods (the TypeScript preset's limits), no filter that lets code comments suppress a finding, `target/generated-sources` excluded by a file filter, no rule about comments in code.
 - ArchUnit (the architecture side, ADR 0015): the five rule groups, generated from `numenor.json`, tagged `numenor-architecture`, importing production classes only, each passing on an empty layer.
 
 ### Check steps (Java)

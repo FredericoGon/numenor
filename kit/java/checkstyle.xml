@@ -8,6 +8,11 @@
     <module name="BeforeExecutionExclusionFileFilter">
         <property name="fileNamePattern" value="[/\\]target[/\\]generated-sources[/\\]"/>
     </module>
+    <!-- Public methods need Javadoc only in the core (ADR 0013). -->
+    <module name="SuppressionSingleFilter">
+        <property name="checks" value="MissingJavadocMethod"/>
+        <property name="files" value="^(?!.*[/\\]src[/\\]main[/\\]java[/\\]{{packagePath}}[/\\]core[/\\])"/>
+    </module>
     <module name="TreeWalker">
         <module name="PackageName"/>
         <module name="TypeName"/>

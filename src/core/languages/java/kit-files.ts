@@ -145,6 +145,11 @@ class NumenorArchitectureTest {
 `;
 }
 
+/** Points the preset's core-only Javadoc rule at the project's core, for either path separator. */
+function renderCheckstyle(template: string, basePackage: string): string {
+  return template.replaceAll("{{packagePath}}", basePackage.replaceAll(".", "[/\\\\]"));
+}
+
 /**
  * The kit-owned `.numenor/` folder of a Java project, as relative path to content. A pure function
  * of the kit version, the kit's presets and the project's settings.
@@ -161,7 +166,7 @@ export function generateJavaNumenorDir(
   return {
     ...pages,
     ".numenor/README.md": javaReadme(kitVersion),
-    ".numenor/checkstyle.xml": kit.checkstyleXml,
+    ".numenor/checkstyle.xml": renderCheckstyle(kit.checkstyleXml, settings.package),
     ".numenor/error-prone.args": kit.errorProneArgs,
     ".numenor/versions.json": `${JSON.stringify(kit.versions, null, 2)}\n`,
     [archPath]: generateArchitectureTest(settings.package),

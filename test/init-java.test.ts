@@ -353,6 +353,15 @@ describe("Java pom.xml text editing and kit generation", () => {
     ]);
     expect(files[".numenor/README.md"]).toContain("This folder is managed by Númenor 0.4.0.");
     expect(files[".numenor/checkstyle.xml"]).toContain("BeforeExecutionExclusionFileFilter");
+    expect(files[".numenor/checkstyle.xml"]).not.toContain("{{");
+    const exempt = /name="files" value="([^"]+)"/.exec(files[".numenor/checkstyle.xml"] ?? "")?.[1];
+    const exemptFromMethodJavadoc = new RegExp(exempt ?? "missing");
+    const main = "/work/src/main/java/com/example/orders";
+    expect(`${main}/core/Port.java`).not.toMatch(exemptFromMethodJavadoc);
+    expect(`${main}/core/sub/Port.java`).not.toMatch(exemptFromMethodJavadoc);
+    expect(`${main}/core/Port.java`.replaceAll("/", "\\")).not.toMatch(exemptFromMethodJavadoc);
+    expect(`${main}/adapters/web/Api.java`).toMatch(exemptFromMethodJavadoc);
+    expect(`${main}/legacy/core/Old.java`).toMatch(exemptFromMethodJavadoc);
     expect(files[".numenor/error-prone.args"]).toContain("-XDaddTypeAnnotationsToSymbol=true");
     expect(files[".numenor/error-prone.args"]).toContain("-XepAllErrorsAsWarnings");
     expect(files[".numenor/error-prone.args"]).toContain("-Xmaxwarns\n10000");
