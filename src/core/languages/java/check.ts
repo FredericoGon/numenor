@@ -152,7 +152,7 @@ export function cleanupCompiledArchitectureTest(
   fs.remove(compiledArchitectureTestPath(root, settings.package));
 }
 
-function stripJavaComments(source: string): string {
+function stripJavaCommentsAndLiterals(source: string): string {
   let out = "";
   let i = 0;
   while (i < source.length) {
@@ -170,16 +170,30 @@ function stripJavaComments(source: string): string {
       i = end + 2;
       continue;
     }
+    if (source.startsWith('"""', i)) {
+      out += " ";
+      i += 3;
+      while (i < source.length) {
+        if (source[i] === "\\" && i + 1 < source.length) {
+          i += 2;
+          continue;
+        }
+        if (source.startsWith('"""', i)) {
+          i += 3;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
     if (source[i] === '"' || source[i] === "'") {
       const quote = source[i] ?? '"';
-      out += quote;
+      out += " ";
       i++;
       while (i < source.length) {
         const ch = source[i] ?? "";
-        out += ch;
         i++;
         if (ch === "\\" && i < source.length) {
-          out += source[i] ?? "";
           i++;
           continue;
         }
@@ -195,19 +209,20 @@ function stripJavaComments(source: string): string {
 
 /** Whether a `package-info.java` file marks its package with JSpecify's `@NullMarked`. */
 export function hasNullMarkedAnnotation(source: string): boolean {
-  const stripped = stripJavaComments(source);
+  const stripped = stripJavaCommentsAndLiterals(source);
   const pkgMatch = /\bpackage\s+[A-Za-z_][A-Za-z0-9_.]*\s*;/.exec(stripped);
   if (pkgMatch === null) return false;
   const beforePackage = stripped.slice(0, pkgMatch.index);
-  if (/@(?:org\s*\.\s*jspecify\s*\.\s*annotations\s*\.\s*)?NullUnmarked\b/.test(beforePackage)) {
+  const afterPackage = stripped.slice(pkgMatch.index + pkgMatch[0].length);
+  if (/@\s*(?:org\s*\.\s*jspecify\s*\.\s*annotations\s*\.\s*)?NullUnmarked\b/.test(beforePackage)) {
     return false;
   }
-  if (/@org\s*\.\s*jspecify\s*\.\s*annotations\s*\.\s*NullMarked\b/.test(beforePackage)) {
+  if (/@\s*org\s*\.\s*jspecify\s*\.\s*annotations\s*\.\s*NullMarked\b/.test(beforePackage)) {
     return true;
   }
-  if (!/@NullMarked\b/.test(beforePackage)) return false;
+  if (!/@\s*NullMarked\b/.test(beforePackage)) return false;
   return /\bimport\s+org\s*\.\s*jspecify\s*\.\s*annotations\s*\.\s*(?:NullMarked|\*)\s*;/.test(
-    stripped,
+    afterPackage,
   );
 }
 

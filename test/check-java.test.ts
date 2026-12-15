@@ -269,6 +269,11 @@ describe("Java check parsers and integrity helpers", () => {
     const profile = renderPomProfile(readJavaKit());
     const adoptedPom = insertMarkedProfile(SIMPLE_POM, profile);
     expect(pomProfileMatches(adoptedPom, profile)).toBe(true);
+    const tabCrlfPom = insertMarkedProfile(
+      SIMPLE_POM.replaceAll("    ", "\t").replaceAll("\n", "\r\n"),
+      profile,
+    );
+    expect(pomProfileMatches(tabCrlfPom, profile)).toBe(true);
     expect(
       pomProfileMatches(
         adoptedPom.replace("<version>14.5.0</version>", "<version>14.0.0</version>"),
@@ -293,6 +298,21 @@ describe("Java check parsers and integrity helpers", () => {
     expect(
       hasNullMarkedAnnotation("@org.jspecify.annotations.NullMarked\npackage com.myapp.core;\n"),
     ).toBe(true);
+    expect(
+      hasNullMarkedAnnotation(
+        '@Doc("Do not use @NullUnmarked here")\n@NullMarked\npackage com.myapp.core;\n\nimport org.jspecify.annotations.NullMarked;\n',
+      ),
+    ).toBe(true);
+    expect(
+      hasNullMarkedAnnotation(
+        '@Doc("""\npackage com.other;\n@NullUnmarked\n""")\n@NullMarked\npackage com.myapp.core;\n\nimport org.jspecify.annotations.NullMarked;\n',
+      ),
+    ).toBe(true);
+    expect(
+      hasNullMarkedAnnotation(
+        '@Doc("@NullMarked")\npackage com.myapp.core;\n\nimport org.jspecify.annotations.NullMarked;\n',
+      ),
+    ).toBe(false);
     expect(hasNullMarkedAnnotation("package com.myapp.core;\n")).toBe(false);
     expect(
       hasNullMarkedAnnotation(
