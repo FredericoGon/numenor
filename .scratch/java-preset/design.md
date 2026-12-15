@@ -1,6 +1,6 @@
 # Java preset: design (before the spec)
 
-**Status:** decided in ADRs 0012 to 0015 (2026-12-14), revised for the project shapes the preset must support (see "Project shapes to support"). Research: `docs/research/java-standards.md`. Nothing in `src/` or `kit/` has changed.
+**Status:** decided in ADRs 0012 to 0015 (2026-12-14), revised for the project shapes the preset must support (see "Project shapes to support") and for what ticket 02 found when it ran the tools (2026-12-15). Research: `docs/research/java-standards.md`. Nothing in `src/` or `kit/` has changed.
 
 ## 1. The per-language seam: I agree it comes first
 
@@ -66,14 +66,15 @@ Anything else under `com/myapp/` that existed at adoption is a legacy module. A 
 
 ### ArchUnit rules (architecture, ADR 0015; generated into `.numenor/` from `numenor.json`, tagged `numenor-architecture`)
 
-Production classes only (`DO_NOT_INCLUDE_TESTS`). `P` is the base package.
+Production classes only (`DO_NOT_INCLUDE_TESTS`). `P` is the base package. Every rule ends in `.allowEmptyShould(true)`, because a freshly adopted project has only `package-info.java` in its layers.
 
 1. **Direction.** `layeredArchitecture().consideringOnlyDependenciesInLayers()` with layers Core `P.core..`, Adapters `P.adapters..`, Entrypoints `P.entrypoints..`; Entrypoints `mayNotBeAccessedByAnyLayer()`, Adapters `mayOnlyBeAccessedByLayers("Entrypoints")`, Core `mayOnlyBeAccessedByLayers("Adapters", "Entrypoints")`.
-2. **Core does not depend on the outside world.** `noClasses().that().resideInAPackage("P.core..").should().dependOnClassesThat().resideInAnyPackage(...)` over the categories in ADR 0015: persistence, web and servers, HTTP clients and RPC, the filesystem, and framework behaviour (transactions, security). Stereotype annotations and `org.slf4j` pass. The kit extends the list; projects do not.
+2. **Core does not depend on the outside world.** `noClasses().that().resideInAPackage("P.core..").should().dependOnClassesThat().resideInAnyPackage(...)` over the categories in ADR 0015: persistence, web and servers, HTTP clients and RPC, the filesystem, and framework behaviour (transactions, security). Stereotype annotations and `org.slf4j` pass, and so do exactly `java.net.URI` and `java.io.Serializable`; the rest of `java.net` and `java.io`, `IOException` included, does not. The kit extends the list; projects do not.
 3. **Adapters are independent.** `slices().matching("P.adapters.(*)..").should().notDependOnEachOther()`, and no class sits directly in `P.adapters`.
 4. **No cycles** between the packages of core: `slices().matching("P.core.(*)..").should().beFreeOfCycles()`.
+5. **Core does not depend on legacy code.** `noClasses().that().resideInAPackage("P.core..").should().dependOnClassesThat(resideInAPackage("P..").and(resideOutsideOfPackage("P.core..")))`. Rule 1 misses this, because it only considers the three layers.
 
-Legacy code, outside the layers, is unconstrained by these rules, except that the core may not depend on it. Adapters and entrypoints may call legacy code during a migration. A project's own architecture tests are left alone.
+Legacy code, outside the layers, is unconstrained by these rules, except that the core may not depend on it (rule 5). Adapters and entrypoints may call legacy code during a migration. A project's own architecture tests are left alone.
 
 ### What no tool can check: the Java page (about 350 words, within ADR 0006)
 
@@ -89,7 +90,12 @@ The shared hexagonal page gets one added line (the Java packages, `interface` po
 
 ## 3. Check steps (Maven)
 
-`.numenor/` integrity and marked-region check; `spotless:check`; `test-compile` with Error Prone and NullAway; `checkstyle:check`; the layer rules (`test -Dgroups=numenor-architecture`); the project's tests (`test -DexcludedGroups=numenor-architecture`); then the stale-entry checks, module placement and the loosening guard. All run as `mvn -B -ntp -Pnumenor ...` (or `./mvnw` when the project has one) from the project folder. Whether surefire's `groups` and `excludedGroups` do this is **(not verified)**. Generated sources under `target/generated-sources` and MapStruct's `*Impl` classes are excluded from Error Prone, NullAway and Checkstyle. A project that already has an ArchUnit dependency at another version is a spike item.
+`.numenor/` integrity and marked-region check; the format check; `clean test-compile` with Error Prone and NullAway; `checkstyle:check`; the layer rules (`test -Dgroups=numenor-architecture`); the project's tests (`test -DexcludedGroups=numenor-architecture`); then the `@NullMarked` check of the layer packages, the stale-entry checks, module placement and the loosening guard. All run as `mvn -B -ntp -Pnumenor ...` (or `./mvnw` when the project has one) from the project folder. Generated sources under `target/generated-sources`, MapStruct's `*Impl` classes among them, are excluded from Error Prone and NullAway by flag and from Checkstyle by a `BeforeExecutionExclusionFileFilter`. A project's own ArchUnit dependency at an older version works next to the kit's.
+
+- **Format.** `spotless:check` does not list every failing file. The list comes from a copy of the project folder without `target/`, committed in a throwaway git repository: run `spotless:apply` there and read the changed files (ADR 0014).
+- **Compile.** `clean`, because an incremental build reports nothing for files it does not recompile. Flags: `-XDaddTypeAnnotationsToSymbol=true`, `-XepAllErrorsAsWarnings`, `-Xmaxwarns 10000`. The parser accepts `:[line,col]` and `:[line]`; any `[NullAway]` finding fails and is never baselined.
+- **`@NullMarked`.** The kit itself checks that every package with `.java` files under a layer has a `package-info.java` marked `@NullMarked`, because NullAway skips an unmarked package without saying so.
+- **Clean-up.** After the last Maven step, pass or fail, delete `target/test-classes/<base package>/NumenorArchitectureTest.class`; left behind, it can break the project's next plain build. Doing it right after the layer rules would be too early: the project's tests also run with the profile, which compiles the class again.
 
 ## 4. Loosening for Java
 
