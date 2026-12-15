@@ -341,6 +341,69 @@ describe("Java baselines (core, in-memory, real captured fixtures)", () => {
     const stale = findStaleJava(ports, ROOT, runs);
     expect(stale.error).toContain("spotless");
   });
+
+  it("partially shrinks a rule count without removing remaining violations or growing other rules", () => {
+    const fs = memoryFs({
+      "src/main/java/com/myapp/legacy/LegacyService.java": "package com.myapp.legacy;\n",
+      [JAVA_LINT_BASELINE]: JSON.stringify({
+        files: {
+          "src/main/java/com/myapp/legacy/A.java": {
+            "checkstyle:MissingJavadocMethod": 2,
+            "errorprone:ArrayEquals": 1,
+          },
+        },
+      }),
+    });
+    const runner: ProcessRunner = {
+      run(_command, args, cwd) {
+        if (args.includes("test-compile")) {
+          // ArrayEquals grew from 1 to 2; shrink must keep 1 (never grow the baseline).
+          return {
+            exitCode: 0,
+            stdout: [
+              `[WARNING] ${cwd}/src/main/java/com/myapp/legacy/A.java:[10,5] [ArrayEquals] msg`,
+              `[WARNING] ${cwd}/src/main/java/com/myapp/legacy/A.java:[12,5] [ArrayEquals] msg`,
+            ].join("\n"),
+            stderr: "",
+          };
+        }
+        if (args.includes("checkstyle:check")) {
+          // MissingJavadocMethod dropped from 2 to 1; shrink must lower it to 1.
+          fs.writeText(
+            `${cwd}/${CHECKSTYLE_REPORT}`,
+            [
+              '<?xml version="1.0" encoding="UTF-8"?>',
+              '<checkstyle version="14.5.0">',
+              `<file name="${cwd}/src/main/java/com/myapp/legacy/A.java">`,
+              '<error line="5" column="1" severity="error" message="Missing Javadoc" source="com.puppycrawl.tools.checkstyle.checks.javadoc.MissingJavadocMethodCheck"/>',
+              "</file>",
+              "</checkstyle>",
+            ].join("\n"),
+          );
+          return { exitCode: 1, stdout: "", stderr: "" };
+        }
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    };
+
+    const shrunk = shrinkJavaBaselines(portsOf(fs, runner), ROOT, "0.4.0", SETTINGS);
+    expect(shrunk.error).toBeUndefined();
+    expect(shrunk.stale).toEqual([
+      {
+        kind: "lint",
+        file: "src/main/java/com/myapp/legacy/A.java",
+        rule: "checkstyle:MissingJavadocMethod",
+      },
+    ]);
+    expect(JSON.parse(fs.readText(`${ROOT}/${JAVA_LINT_BASELINE}`))).toEqual({
+      files: {
+        "src/main/java/com/myapp/legacy/A.java": {
+          "checkstyle:MissingJavadocMethod": 1,
+          "errorprone:ArrayEquals": 1,
+        },
+      },
+    });
+  });
 });
 
 const temps: string[] = [];

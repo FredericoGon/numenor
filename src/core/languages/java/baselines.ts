@@ -91,13 +91,13 @@ export function toProjectRelativePath(fs: FileSystem, root: string, filePath: st
   if (normalizedFile.startsWith(`${normalizedRoot}/`)) {
     return normalizedFile.slice(normalizedRoot.length + 1);
   }
+  if (!isAbsolute(filePath) && !/^[A-Za-z]:\//.test(normalizedFile)) {
+    return normalizedFile.replace(/^\.\//, "");
+  }
   const realRoot = stripTrailing(fs.realPath(root));
   const realFile = fs.realPath(filePath).replaceAll("\\", "/");
   if (realFile.startsWith(`${realRoot}/`)) {
     return realFile.slice(realRoot.length + 1);
-  }
-  if (!isAbsolute(filePath) && !/^[A-Za-z]:\//.test(normalizedFile)) {
-    return normalizedFile.replace(/^\.\//, "");
   }
   const rel = relative(root, filePath).replaceAll("\\", "/");
   if (rel !== "" && !rel.startsWith("..") && !isAbsolute(rel)) return rel;

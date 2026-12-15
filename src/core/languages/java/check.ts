@@ -115,7 +115,7 @@ function judgeFormat(ports: Ports, root: string, item: Step, run: StepRun, out: 
   out.push(
     `${item.name}: unformatted files not in the format baseline:`,
     ...uncovered.map((file) => `  ${file}`),
-    "Run `mvn -Pnumenor spotless:apply` to format them.",
+    `Run \`${item.tool} -Pnumenor spotless:apply\` to format them.`,
   );
   return false;
 }
