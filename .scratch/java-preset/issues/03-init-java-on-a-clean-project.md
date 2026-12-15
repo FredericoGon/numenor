@@ -16,16 +16,22 @@ Baselines, the check steps, the loosening guard, upgrade and the kit page are la
 
 **Blocked by:** 01, 02
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] On a throwaway Maven repo with one clean class, `init --java` writes the expected files and `git status` shows only those
-- [ ] Each refusal gives its reason and leaves the tree unchanged
-- [ ] The kit's own uncommitted install in `package.json` and `package-lock.json` is accepted; any other uncommitted change to a tracked file is refused
-- [ ] `mvn package` is unchanged by the profile (profile inactive); `mvn -Pnumenor …` accepts the written configs (checked by hand or in the opt-in e2e test)
-- [ ] A tab-indented pom and a four-space pom both get a profile in their own style, and every existing comment is unchanged
-- [ ] A pom with a commented-out `<profiles>` block (`test/fixtures/java/projects/tab-comments-pom/pom.xml`) gets its region outside the comment
-- [ ] A project without JSpecify on the compile classpath is refused with the dependency to add; one that gets it transitively is accepted
-- [ ] A project with Lombok only in `<dependencies>` is refused with the reason; one with it in `<annotationProcessorPaths>` is accepted
-- [ ] The generated architecture test has the five rules and passes on the freshly adopted project (checked by hand or in the opt-in e2e test)
-- [ ] `--base-branch <name>` is recorded in `numenor.json`
-- [ ] Tested through the CLI entry against temporary git repos, with the process runner faked
+- [x] On a throwaway Maven repo with one clean class, `init --java` writes the expected files and `git status` shows only those
+- [x] Each refusal gives its reason and leaves the tree unchanged
+- [x] The kit's own uncommitted install in `package.json` and `package-lock.json` is accepted; any other uncommitted change to a tracked file is refused
+- [x] `mvn package` is unchanged by the profile (profile inactive); `mvn -Pnumenor …` accepts the written configs (checked by hand or in the opt-in e2e test)
+- [x] A tab-indented pom and a four-space pom both get a profile in their own style, and every existing comment is unchanged
+- [x] A pom with a commented-out `<profiles>` block (`test/fixtures/java/projects/tab-comments-pom/pom.xml`) gets its region outside the comment
+- [x] A project without JSpecify on the compile classpath is refused with the dependency to add; one that gets it transitively is accepted
+- [x] A project with Lombok only in `<dependencies>` is refused with the reason; one with it in `<annotationProcessorPaths>` is accepted
+- [x] The generated architecture test has the five rules and passes on the freshly adopted project (checked by hand or in the opt-in e2e test)
+- [x] `--base-branch <name>` is recorded in `numenor.json`
+- [x] Tested through the CLI entry against temporary git repos, with the process runner faked
+
+## Comments
+
+- **Error Prone flags in `kit/java/error-prone.args` and `pom-profile.xml`:** tested passing `@.numenor/error-prone.args` as a `<compilerArgs>` entry with real `maven-compiler-plugin` + `<fork>true</fork>` on OpenJDK 21; `javac` rejects nested `@argfile` flags (`error: invalid flag: @...`) because `maven-compiler-plugin` already invokes forked `javac` via its own `@argfile`. Keeping `kit/java/error-prone.args` as the single source of truth — copied to `.numenor/error-prone.args` and expanded into `<arg>` entries when rendering `kit/java/pom-profile.xml` — preserves visibility in `.numenor/` with no duplication.
+- **Language-agnostic placeholder for `check`:** added an optional `checkUnavailable` message on the `Language` interface (checked in `src/core/check.ts`) so Java reports that `check` is not available yet without adding a language branch in the shared engine. `adoptionCheckSection` will be wired into `init`'s summary in ticket 04 once Java's check steps exist.
+- **Real Maven / JDK 21 verification:** ran `src/entrypoints/cli.ts init --java --pattern hexagonal --package com.myapp` against throwaway git repos on OpenJDK 21.0.13 and Maven 3.10.0 (both Spring Boot 3.5.16 / JUnit 5 and Spring Boot 4.2.0 / JUnit 6 with transitive JSpecify): `git status` listed only the expected 11 files; plain `mvn package`, `-Pnumenor spotless:check`, `-Pnumenor clean test-compile` (0 Error Prone/NullAway warnings), `-Pnumenor checkstyle:check`, and `-Pnumenor test -Dgroups=numenor-architecture` (6 tests) all passed; probes confirmed `java.net.URI` and `java.io.Serializable` pass in `core`, while `java.io.IOException` fails `coreDoesNotDependOnOutsideWorld` and a core-to-legacy call fails `coreDoesNotDependOnLegacyCode`.

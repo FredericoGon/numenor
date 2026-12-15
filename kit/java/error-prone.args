@@ -1,0 +1,6 @@
+-XDcompilePolicy=simple
+-XDaddTypeAnnotationsToSymbol=true
+--should-stop=ifError=FLOW
+-Xmaxwarns
+10000
+-Xplugin:ErrorProne -XepAllErrorsAsWarnings -XepDisableWarningsInGeneratedCode -XepExcludedPaths:.*/target/generated-sources/.* -XepOpt:NullAway:OnlyNullMarked=true

@@ -224,6 +224,10 @@ export function check(cwd: string, kitVersion: string, ports: Ports): CheckResul
   if (typeof settings === "string") {
     return { exitCode: 1, stdout: "", stderr: `numenor check: ${settings}\n` };
   }
+  const unavailable = languageOf(ports.languages, settings).checkUnavailable;
+  if (unavailable !== undefined) {
+    return { exitCode: 1, stdout: "", stderr: `numenor check: ${unavailable}\n` };
+  }
   const { out, results } = runCheckSteps(root, kitVersion, settings, ports);
   const failed = results.filter((result) => !result.ok);
   out.push("Summary:");

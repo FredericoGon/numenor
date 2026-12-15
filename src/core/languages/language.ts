@@ -48,6 +48,8 @@ export interface Language<S extends LanguageSettings = LanguageSettings> {
   readonly id: string;
   /** The flag that asks `numenor init` for this language. */
   readonly initFlag: string;
+  /** When set, `numenor check` stops with this message instead of running steps. */
+  readonly checkUnavailable?: string;
 
   /** The settings in a parsed `numenor.json`, or the reason they cannot be used. */
   parseSettings(parsed: Record<string, unknown>): S | string;
