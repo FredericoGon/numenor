@@ -41,6 +41,30 @@ function maskRange(slice: string): string {
   return slice.replaceAll(/[^\r\n]/g, " ");
 }
 
+const TAG = /<(\/?)[A-Za-z_][^\s/>]*((?:"[^"]*"|'[^']*'|[^"'>])*)>/g;
+
+/**
+ * Keeps only the tags of `<project>` and its direct children, replacing everything else with spaces
+ * so offsets match. A plugin's configuration can hold a `<profiles>` of its own, as
+ * `spring-boot-maven-plugin`'s does. Expects comments to be masked already.
+ */
+function maskNestedElements(masked: string): string {
+  let out = "";
+  let kept = 0;
+  let depth = 0;
+  for (const match of masked.matchAll(TAG)) {
+    const closing = match[1] === "/";
+    const selfClosing = (match[2] ?? "").endsWith("/");
+    if (closing) depth--;
+    if (depth <= 1) {
+      out += maskRange(masked.slice(kept, match.index)) + match[0];
+      kept = match.index + match[0].length;
+    }
+    if (!closing && !selfClosing) depth++;
+  }
+  return out + maskRange(masked.slice(kept));
+}
+
 function escapeXmlText(text: string): string {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
@@ -155,7 +179,8 @@ function markedProfileLines(
 
 /**
  * Inserts the marked `numenor` profile into `pom.xml`, keeping its indentation and comments,
- * and skipping XML comments when locating `<profiles>`, `</profiles>` and `</project>`.
+ * and skipping XML comments and nested elements when locating `<profiles>`, `</profiles>` and
+ * `</project>`.
  */
 export function insertMarkedProfile(pomXml: string, renderedProfile: string): string {
   if (pomXml.includes(NUMENOR_START) || pomXml.includes(NUMENOR_END)) {
@@ -171,9 +196,10 @@ export function insertMarkedProfile(pomXml: string, renderedProfile: string): st
   const eol = pomXml.includes("\r\n") ? "\r\n" : "\n";
   const indent = detectPomIndent(pomXml);
 
-  const selfClosingProfiles = [...masked.matchAll(/<profiles(?:\s[^>]*)?\/>/g)];
-  const openProfiles = [...masked.matchAll(/<profiles(?:\s[^>]*)?(?<!\/)>/g)];
-  const closeProfiles = [...masked.matchAll(/<\/profiles>/g)];
+  const topLevel = maskNestedElements(masked);
+  const selfClosingProfiles = [...topLevel.matchAll(/<profiles(?:\s[^>]*)?\/>/g)];
+  const openProfiles = [...topLevel.matchAll(/<profiles(?:\s[^>]*)?(?<!\/)>/g)];
+  const closeProfiles = [...topLevel.matchAll(/<\/profiles>/g)];
 
   if (selfClosingProfiles.length > 0) {
     if (selfClosingProfiles.length > 1 || openProfiles.length > 0 || closeProfiles.length > 0) {
@@ -214,7 +240,7 @@ export function insertMarkedProfile(pomXml: string, renderedProfile: string): st
     return `${pomXml.slice(0, close.index)}${eol}${region}${eol}${indent}${pomXml.slice(close.index)}`;
   }
 
-  const closeProjects = [...masked.matchAll(/<\/project>/g)];
+  const closeProjects = [...topLevel.matchAll(/<\/project>/g)];
   if (closeProjects.length !== 1) {
     throw new Refusal(
       "pom.xml must contain a single closing </project> tag so the numenor profile can be placed",

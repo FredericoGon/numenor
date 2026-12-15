@@ -259,6 +259,47 @@ describe("Java pom.xml text editing and kit generation", () => {
     );
   });
 
+  describe("with a plugin that has a <profiles> setting of its own", () => {
+    const pluginBuild = `    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+                <configuration>
+                    <profiles>
+                        <profile>local</profile>
+                    </profiles>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+`;
+
+    it("adds the project's own <profiles> and leaves the plugin's alone", () => {
+      const pom = SIMPLE_POM.replace("</project>", `${pluginBuild}</project>`);
+      const edited = insertMarkedProfile(pom, renderPomProfile(kit));
+      expect(edited).toContain(`${pluginBuild}    <profiles>\n        <!-- numenor:start -->\n`);
+      expect(edited).toContain("        <!-- numenor:end -->\n    </profiles>\n</project>");
+    });
+
+    it("uses the project's existing <profiles>, before or after <build>", () => {
+      const own = "    <profiles>\n        <profile><id>dev</id></profile>\n    </profiles>\n";
+      for (const blocks of [own + pluginBuild, pluginBuild + own]) {
+        const pom = SIMPLE_POM.replace("</project>", `${blocks}</project>`);
+        const edited = insertMarkedProfile(pom, renderPomProfile(kit));
+        expect(edited).toContain(pluginBuild);
+        expect(edited).toContain("<id>dev</id></profile>\n        <!-- numenor:start -->\n");
+        expect(edited).toContain("        <!-- numenor:end -->\n    </profiles>\n");
+      }
+    });
+
+    it("expands the project's self-closing <profiles/>", () => {
+      const pom = SIMPLE_POM.replace("</project>", `${pluginBuild}    <profiles/>\n</project>`);
+      const edited = insertMarkedProfile(pom, renderPomProfile(kit));
+      expect(edited).toContain(`${pluginBuild}    <profiles>\n        <!-- numenor:start -->\n`);
+    });
+  });
+
   it("detects Lombok or MapStruct processor in dependencies without <annotationProcessorPaths>", () => {
     const withLombok = SIMPLE_POM.replace(
       "</dependencies>",
