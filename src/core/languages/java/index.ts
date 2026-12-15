@@ -22,6 +22,7 @@ import { javaKit } from "./kit.ts";
 import { javaLooseningFindings } from "./loosening.ts";
 import { checkJavaPlacement } from "./placement.ts";
 import { javaPackagePath, parseJavaSettings, type JavaSettings } from "./settings.ts";
+import { upgradeJava } from "./upgrade.ts";
 
 const UPGRADE_FILES = [
   "numenor.json",
@@ -66,9 +67,5 @@ export const javaLanguage: Language<JavaSettings> = {
   looseningFindings: javaLooseningFindings,
 
   init: initJava,
-  upgrade: () => ({
-    exitCode: 1,
-    stdout: "",
-    stderr: "numenor upgrade: upgrade for Java is not available yet\n",
-  }),
+  upgrade: upgradeJava,
 };

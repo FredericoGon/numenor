@@ -40,13 +40,13 @@ export function rewriteKitFolder(
 export function upgradeReport(
   kitVersion: string,
   changed: readonly string[],
-  lock: string,
+  lock: string | undefined,
   added: readonly string[],
 ): CliResult {
   const lines = [
     `Númenor upgraded to ${kitVersion}. Rewrote kit-owned files:`,
     ...(changed.length > 0 ? changed.map((file) => `  ${file}`) : ["  (none: already up to date)"]),
-    `  ${lock}`,
+    ...(lock === undefined ? [] : [`  ${lock}`]),
     "",
     added.length > 0
       ? `Added ${String(added.length)} violations the new version finds to the baselines:`

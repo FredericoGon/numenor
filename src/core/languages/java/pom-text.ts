@@ -308,3 +308,25 @@ export function pomProfileMatches(pomXml: string, renderedProfile: string): bool
     return false;
   }
 }
+
+/**
+ * Replaces the marked `numenor` profile region in `pomXml` with `renderedProfile`, keeping the
+ * file's indentation, line endings, comments and everything outside the markers intact.
+ */
+export function replaceMarkedProfile(pomXml: string, renderedProfile: string): string {
+  const start = pomXml.indexOf(NUMENOR_START);
+  const end = pomXml.indexOf(NUMENOR_END);
+  if (
+    start < 0 ||
+    end < 0 ||
+    end <= start ||
+    pomXml.includes(NUMENOR_START, start + 1) ||
+    pomXml.includes(NUMENOR_END, end + 1)
+  ) {
+    throw new Refusal(
+      `pom.xml does not contain a valid marked region (${NUMENOR_START} ... ${NUMENOR_END})`,
+    );
+  }
+  const replacement = expectedMarkedRegion(pomXml, renderedProfile);
+  return `${pomXml.slice(0, start)}${replacement}${pomXml.slice(end + NUMENOR_END.length)}`;
+}
