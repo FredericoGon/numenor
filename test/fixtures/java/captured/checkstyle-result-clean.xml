@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<checkstyle version="14.5.0">
+<file name="<project>/src/main/java/com/myapp/entrypoints/GreetingCli.java">
+</file>
+<file name="<project>/src/main/java/com/myapp/entrypoints/package-info.java">
+</file>
+<file name="<project>/src/main/java/com/myapp/adapters/package-info.java">
+</file>
+<file name="<project>/src/main/java/com/myapp/adapters/memory/InMemoryGreetingRepository.java">
+</file>
+<file name="<project>/src/main/java/com/myapp/adapters/memory/GreetingMapper.java">
+</file>
+<file name="<project>/src/main/java/com/myapp/adapters/memory/GreetingEntity.java">
+</file>
+<file name="<project>/src/main/java/com/myapp/adapters/memory/package-info.java">
+</file>
+<file name="<project>/src/main/java/com/myapp/core/GreetUseCase.java">
+</file>
+<file name="<project>/src/main/java/com/myapp/core/GreetingRepository.java">
+</file>
+<file name="<project>/src/main/java/com/myapp/core/Greeting.java">
+</file>
+<file name="<project>/src/main/java/com/myapp/core/package-info.java">
+</file>
+</checkstyle>

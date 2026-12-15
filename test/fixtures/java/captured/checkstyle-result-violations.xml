@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<checkstyle version="14.5.0">
+<file name="<project>/src/main/java/com/myapp/legacy/checkstyle_violations.java">
+<error line="3" column="1" severity="error" message="Missing a Javadoc comment for &apos;checkstyle_violations&apos;." source="com.puppycrawl.tools.checkstyle.checks.javadoc.MissingJavadocTypeCheck"/>
+<error line="3" column="14" severity="error" message="Name &apos;checkstyle_violations&apos; must match pattern &apos;^[A-Z][a-zA-Z0-9]*$&apos;." source="com.puppycrawl.tools.checkstyle.checks.naming.TypeNameCheck"/>
+<error line="5" column="30" severity="error" message="Name &apos;bad_const&apos; must match pattern &apos;^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$&apos;." source="com.puppycrawl.tools.checkstyle.checks.naming.ConstantNameCheck"/>
+<error line="6" column="17" severity="error" message="Name &apos;BadMember&apos; must match pattern &apos;^[a-z][a-zA-Z0-9]*$&apos;." source="com.puppycrawl.tools.checkstyle.checks.naming.MemberNameCheck"/>
+<error line="8" column="5" severity="error" message="Missing a Javadoc comment for &apos;Bad_Method&apos;." source="com.puppycrawl.tools.checkstyle.checks.javadoc.MissingJavadocMethodCheck"/>
+<error line="8" column="5" severity="error" message="Cyclomatic Complexity is 14 (max allowed is 12)." source="com.puppycrawl.tools.checkstyle.checks.metrics.CyclomaticComplexityCheck"/>
+<error line="8" column="16" severity="error" message="Name &apos;Bad_Method&apos; must match pattern &apos;^[a-z][a-zA-Z0-9]*$&apos;." source="com.puppycrawl.tools.checkstyle.checks.naming.MethodNameCheck"/>
+<error line="8" column="16" severity="error" message="More than 6 parameters (found 7)." source="com.puppycrawl.tools.checkstyle.checks.sizes.ParameterNumberCheck"/>
+<error line="9" column="13" severity="error" message="Name &apos;BadLocal&apos; must match pattern &apos;^([a-z][a-zA-Z0-9]*|_)$&apos;." source="com.puppycrawl.tools.checkstyle.checks.naming.LocalVariableNameCheck"/>
+<error line="27" column="5" severity="error" message="Missing a Javadoc comment for &apos;tooLongMethod&apos;." source="com.puppycrawl.tools.checkstyle.checks.javadoc.MissingJavadocMethodCheck"/>
+<error line="27" column="5" severity="error" message="Method tooLongMethod length is 89 lines (max allowed is 80)." source="com.puppycrawl.tools.checkstyle.checks.sizes.MethodLengthCheck"/>
+</file>
+<file name="<project>/src/main/java/com/myapp/legacy/LegacyService.java">
+</file>
+<file name="<project>/src/main/java/com/myapp/entrypoints/package-info.java">
+</file>
+<file name="<project>/src/main/java/com/myapp/adapters/memory/package-info.java">
+</file>
+<file name="<project>/src/main/java/com/myapp/adapters/package-info.java">
+</file>
+<file name="<project>/src/main/java/com/myapp/core/unmarkedsub/SubClass.java">
+</file>
+<file name="<project>/src/main/java/com/myapp/core/WarnIssues.java">
+<error line="22" column="5" severity="error" message="Missing a Javadoc comment for &apos;toString&apos;." source="com.puppycrawl.tools.checkstyle.checks.javadoc.MissingJavadocMethodCheck"/>
+</file>
+<file name="<project>/src/main/java/com/myapp/core/ErrorProneAndNullIssues.java">
+</file>
+<file name="<project>/src/main/java/com/myapp/core/BadFormatTwo.java">
+<error line="5" column="3" severity="error" message="Missing a Javadoc comment for &apos;add&apos;." source="com.puppycrawl.tools.checkstyle.checks.javadoc.MissingJavadocMethodCheck"/>
+</file>
+<file name="<project>/src/main/java/com/myapp/core/BadFormatOne.java">
+<error line="8" column="3" severity="error" message="Missing a Javadoc comment for &apos;items&apos;." source="com.puppycrawl.tools.checkstyle.checks.javadoc.MissingJavadocMethodCheck"/>
+</file>
+<file name="<project>/src/main/java/com/myapp/core/package-info.java">
+</file>
+</checkstyle>
