@@ -4,7 +4,7 @@ package com.myapp.core;
 public class WarnIssues {
 
     /**
-     * Triggers UnusedVariable and CatchAndPrintStackTrace.
+     * Helper method (Error Prone's default WARN here is MissingOverride on toString() below).
      *
      * @param input text
      * @return length

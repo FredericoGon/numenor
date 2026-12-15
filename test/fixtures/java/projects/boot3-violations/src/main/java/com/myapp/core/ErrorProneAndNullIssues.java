@@ -7,7 +7,7 @@ import org.jspecify.annotations.Nullable;
 public class ErrorProneAndNullIssues {
 
     /**
-     * Triggers Error Prone default ERROR (InvalidPatternSyntax) and WARN (StringSplitter).
+     * Triggers Error Prone default ERROR (InvalidPatternSyntax).
      *
      * @param input text to split
      * @return parts

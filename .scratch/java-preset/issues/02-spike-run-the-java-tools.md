@@ -60,10 +60,13 @@ Check, and record the exact command and output for each:
     [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
     [INFO] BUILD SUCCESS
     ```
-  - **Caveat:** if a user runs plain `mvn surefire:test` (skipping `test-compile`) or `mvn package -Dmaven.compiler.useIncrementalCompilation=false` straight after `-Pnumenor`, `target/test-classes/com/myapp/NumenorArchitectureTest.class` remains on disk while `archunit` is absent from the classpath, causing JUnit discovery to crash (`EXIT 1`):
+  - **Caveat (and 0-test project crash):** on a project with **no `src/test/java` sources** (`boot3-fresh-adoption`), plain `mvn -B -ntp package` straight after `-Pnumenor` without `clean` **crashes (`EXIT 1`)** because `testCompile` prints `[INFO] No sources to compile` and leaves `target/test-classes/com/myapp/NumenorArchitectureTest.class` on disk while `archunit` is absent from the classpath. The same crash happens on any project if a user runs plain `mvn surefire:test` (skipping `test-compile`) or `mvn package -Dmaven.compiler.useIncrementalCompilation=false` straight after `-Pnumenor`:
     ```text
+    [INFO] --- compiler:3.14.1:testCompile (default-testCompile) @ myapp ---
+    [INFO] No sources to compile
+    [INFO] --- surefire:3.5.6:test (default-test) @ myapp ---
     [ERROR] TestEngine with ID 'junit-jupiter' failed to discover tests
-    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.5.6:test (default-cli) on project myapp
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.5.6:test (default-test) on project myapp
     ```
   - Note: isolating `-Pnumenor` into `<directory>${project.basedir}/target/numenor</directory>` avoids leaving `NumenorArchitectureTest.class` in `target/test-classes`, **but breaks ArchUnit's `DO_NOT_INCLUDE_TESTS`** (which matches `.../target/test-classes/...`, not `.../target/numenor/test-classes/...`, causing `GreetUseCaseTest` to be imported and fail the layer rules). Keeping standard `target/` and deleting `target/test-classes/<package>/NumenorArchitectureTest.class` after the arch step avoids both problems.
 - **Critical finding — `org.jspecify:jspecify` under plain `mvn package`:**
@@ -131,7 +134,7 @@ Check, and record the exact command and output for each:
 - **`OnlyNullMarked`:** verified (`-XepOpt:NullAway:OnlyNullMarked=true`):
   - Reports both `[NullAway]` issues in `@NullMarked` `com.myapp.core.ErrorProneAndNullIssues`.
   - Emits **0** `[NullAway]` warnings for identical null return / `@Nullable` dereference in unmarked `com.myapp.legacy.LegacyService`, and **0** for unmarked subpackage `com.myapp.core.unmarkedsub.SubClass` (confirming JSpecify packages are non-hierarchical).
-  - OpenAPI generated file (`target/generated-sources/openapi/.../bad_openapi_dto.java`, annotated `@Generated`) produced **0** Error Prone / NullAway diagnostics with `-XepDisableWarningsInGeneratedCode -XepExcludedPaths:.*/target/generated-sources/.*`.
+  - OpenAPI generated file (`target/generated-sources/openapi/.../bad_openapi_dto.java`, containing real default Error Prone findings `InvalidPatternSyntax` and `MissingOverride`) produced **0** Error Prone / NullAway diagnostics with `-XepDisableWarningsInGeneratedCode -XepExcludedPaths:.*/target/generated-sources/.*`, both with and without `@Generated`.
 - **`RequireExplicitNullMarking`:**
   - Enabled via `-Xep:RequireExplicitNullMarking:WARN` (or `:ERROR`).
   - Catches the new unmarked subpackage (`com.myapp.core.unmarkedsub.SubClass`), **and also reports every unmarked legacy top-level class AND unmarked test class (`NumenorArchitectureTest.java`)**:
@@ -318,7 +321,7 @@ None of the files below were edited in this ticket.
    - *Why:* `checkstyle:check` audits `target/generated-sources/...` whenever `generate-sources` has added it as a compile source root.
    - *Proposed edit:* Include `<module name="BeforeExecutionExclusionFileFilter"><property name="fileNamePattern" value="[/\\]target[/\\]generated-sources[/\\]"/></module>` in `kit/java/checkstyle.xml` (ticket 03).
 7. **Post-`-Pnumenor` cleanup of `NumenorArchitectureTest.class`** (affects **ADR 0012**, **design.md** §3, **ticket 04**):
-   - *Why:* Plain `mvn surefire:test` or non-incremental `mvn package` after `-Pnumenor` fails on leftover `target/test-classes/<package>/NumenorArchitectureTest.class`, and moving `<directory>` to `target/numenor` breaks ArchUnit's `DO_NOT_INCLUDE_TESTS`.
+   - *Why:* Leftover `target/test-classes/<package>/NumenorArchitectureTest.class` crashes plain `mvn package` on projects with no `src/test/java` sources (`No sources to compile` does not wipe `target/test-classes`), as well as plain `mvn surefire:test` or non-incremental `mvn package` on any project, and moving `<directory>` to `target/numenor` breaks ArchUnit's `DO_NOT_INCLUDE_TESTS`.
    - *Proposed edit:* Have `numenor check` delete `target/test-classes/<package>/NumenorArchitectureTest.class` after the architecture step completes (ticket 04).
 8. **Detecting a new unmarked package under a layer** (affects **ADR 0013**, **ADR 0014**, **tickets 04, 05**):
    - *Why:* `OnlyNullMarked` silently skips an unmarked subpackage under `core/`, while `RequireExplicitNullMarking` is an extra Error Prone check that also flags every legacy class and test class.

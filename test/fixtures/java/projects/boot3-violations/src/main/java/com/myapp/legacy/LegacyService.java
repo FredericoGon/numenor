@@ -25,7 +25,7 @@ public class LegacyService {
     }
 
     /**
-     * Error Prone warning in legacy package (should still be reported!).
+     * Plain helper in legacy package (StringSplitter is off by default in Error Prone).
      *
      * @param text input
      * @return split parts
