@@ -10,7 +10,7 @@ import {
   insertMarkedProfile,
   renderPomProfile,
 } from "../src/core/languages/java/pom-text.ts";
-import type { ProcessRunner } from "../src/core/ports.ts";
+import type { ProcessRunner, RunResult } from "../src/core/ports.ts";
 import { main } from "../src/entrypoints/main.ts";
 
 const FLAGS = ["init", "--java", "--pattern", "hexagonal", "--package", "com.myapp"];
@@ -20,6 +20,7 @@ const repoRoot = new URL("..", import.meta.url).pathname;
 const CAPTURED = JSON.parse(
   readFileSync(join(repoRoot, "test/fixtures/java/captured/java-tools.json"), "utf8"),
 ) as {
+  archunit: { pass: RunResult };
   dependencyTree: {
     boot3: { stdout: string };
     boot4: { stdout: string };
@@ -124,6 +125,7 @@ function fakeMaven(options: FakeMavenOptions = {}): { runner: ProcessRunner; cal
           stderr: "",
         };
       }
+      if (args.includes("-Dgroups=numenor-architecture")) return CAPTURED.archunit.pass;
       return { exitCode: 0, stdout: "", stderr: "" };
     },
   };

@@ -1,5 +1,8 @@
 <profile>
     <id>numenor</id>
+    <properties>
+        <spotless.check.skip>false</spotless.check.skip>
+    </properties>
     <dependencies>
         <dependency>
             <groupId>com.tngtech.archunit</groupId>
@@ -15,6 +18,7 @@
                 <artifactId>spotless-maven-plugin</artifactId>
                 <version>{{version:com.diffplug.spotless:spotless-maven-plugin}}</version>
                 <configuration>
+                    <skip>false</skip>
                     <java>
                         <googleJavaFormat>
                             <version>{{version:com.google.googlejavaformat:google-java-format}}</version>
@@ -30,6 +34,7 @@
                 <artifactId>maven-compiler-plugin</artifactId>
                 <configuration>
                     <fork>true</fork>
+                    <showWarnings>true</showWarnings>
                     <compilerArgs combine.children="append">
                         <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED</arg>
                         <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.file=ALL-UNNAMED</arg>
@@ -69,6 +74,7 @@
                     </dependency>
                 </dependencies>
                 <configuration>
+                    <skip>false</skip>
                     <configLocation>.numenor/checkstyle.xml</configLocation>
                     <includeTestSourceDirectory>false</includeTestSourceDirectory>
                     <consoleOutput>true</consoleOutput>

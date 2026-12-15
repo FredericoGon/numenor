@@ -265,6 +265,16 @@ describe("Java check parsers and integrity helpers", () => {
     ]);
   });
 
+  it("pins the profile settings a project's own pom could use to hide findings", () => {
+    const profile = renderPomProfile(readJavaKit());
+    const plugin = (artifactId: string) =>
+      profile.split("<plugin>").find((part) => part.includes(`<artifactId>${artifactId}<`));
+    expect(plugin("maven-compiler-plugin")).toContain("<showWarnings>true</showWarnings>");
+    expect(plugin("maven-checkstyle-plugin")).toContain("<skip>false</skip>");
+    expect(plugin("spotless-maven-plugin")).toContain("<skip>false</skip>");
+    expect(profile).toContain("<spotless.check.skip>false</spotless.check.skip>");
+  });
+
   it("checks marked pom.xml profile integrity and rejects edits or duplicate markers", () => {
     const profile = renderPomProfile(readJavaKit());
     const adoptedPom = insertMarkedProfile(SIMPLE_POM, profile);
@@ -477,6 +487,42 @@ describe("numenor check on a Java project (replayed tool output)", () => {
       "archunit: FAILED (exit code 1: broken — layersRespectDependencyDirection)",
     );
     expect(adapterViolation.stdout).toContain("1 of 12 steps failed.");
+  });
+
+  it("fails archunit when Maven exits 0 without the layer rules having run and passed", () => {
+    const dir = adopted();
+    const unitTestsOnly = CAPTURED.tests.pass.stdout;
+    const total = (run: number) =>
+      `[INFO] Tests run: ${String(run)}, Failures: 0, Errors: 0, Skipped: 0`;
+    const didNotRun: Record<string, string> = {
+      "no output": "",
+      "tests skipped (skipTests)": "[INFO] Tests are skipped.\n",
+      "nothing matched (groups)": `${total(0)}\n`,
+      "only the project's tests ran": unitTestsOnly,
+      "another class with a similar name": `${total(3)}, Time elapsed: 1 s -- in com.myapp.MyNumenorArchitectureTest\n`,
+      "every rule skipped":
+        "[WARNING] Tests run: 6, Failures: 0, Errors: 0, Skipped: 6, Time elapsed: 1 s -- in com.myapp.NumenorArchitectureTest\n",
+    };
+    for (const [name, stdout] of Object.entries(didNotRun)) {
+      const result = runCheck(dir, { archunit: { exitCode: 0, stdout, stderr: "" } });
+      expect(result.exitCode, name).toBe(1);
+      expect(result.stdout, name).toContain(
+        "archunit: FAILED (exit code 0: the layer rules did not run)",
+      );
+      expect(result.stdout, name).toContain("skipTests");
+      expect(result.stdout, name).toContain("1 of 12 steps failed.");
+    }
+
+    // maven.test.failure.ignore: the rules run and fail, and Maven still exits 0.
+    const ignored = runCheck(dir, {
+      archunit: { ...CAPTURED.archunit.failCoreUsesFile, exitCode: 0 },
+    });
+    expect(ignored.exitCode).toBe(1);
+    expect(ignored.stdout).toContain(
+      "archunit: FAILED (exit code 0: broken — coreDoesNotDependOnOutsideWorld)",
+    );
+
+    expect(runCheck(dir, { archunit: CAPTURED.archunit.passJunit6 }).exitCode).toBe(0);
   });
 
   it("runs a project's own ArchUnit test in the project's tests step and fails mvn test alone on test failure", () => {

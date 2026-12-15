@@ -89,6 +89,32 @@ export function parseArchUnitFailures(output: string): string[] {
   return [...seen];
 }
 
+const ARCH_RESULT =
+  /Tests run: (\d+), Failures: (\d+), Errors: (\d+), Skipped: (\d+),.* in (?:[A-Za-z0-9_$]+\.)*NumenorArchitectureTest\s*$/;
+
+/**
+ * Whether Surefire reports that the layer rules ran. Maven's exit code does not tell: it is also 0
+ * when the project's pom skips tests or filters the kit's test out.
+ */
+function architectureRulesRan(output: string): boolean {
+  return output.split(/\r?\n/).some((line) => {
+    const match = ARCH_RESULT.exec(line);
+    return match !== null && Number(match[1]) > 0 && Number(match[4]) === 0;
+  });
+}
+
+function judgeArchitecture(item: Step, output: string, out: string[]): boolean {
+  // `maven.test.failure.ignore` makes Maven exit 0 although rules are broken.
+  if (parseArchUnitFailures(output).length > 0) return false;
+  if (architectureRulesRan(output)) return true;
+  out.push(
+    `${item.name}: Maven finished without running all the layer rules (NumenorArchitectureTest).`,
+    "A setting in pom.xml or .mvn/ skips or filters tests: look for skipTests, maven.test.skip,",
+    "or Surefire's groups, excludedGroups, includes and excludes.",
+  );
+  return false;
+}
+
 export function judgeJavaStep(
   _ports: Ports,
   _root: string,
@@ -97,8 +123,10 @@ export function judgeJavaStep(
   out: string[],
 ): boolean {
   if (run.exitCode !== 0) return false;
+  const output = `${run.stdout}\n${run.stderr}`;
+  if (item.name === JAVA_STEP_NAMES.architecture) return judgeArchitecture(item, output, out);
   if (item.name !== JAVA_STEP_NAMES.compile) return true;
-  const diagnostics = parseCompilerDiagnostics(`${run.stdout}\n${run.stderr}`);
+  const diagnostics = parseCompilerDiagnostics(output);
   if (diagnostics.length === 0) return true;
   out.push(
     `${item.name}: ${String(diagnostics.length)} Error Prone / NullAway diagnostic${diagnostics.length === 1 ? "" : "s"} found:`,
@@ -121,6 +149,7 @@ export function javaFailureNote(item: Step, run: RunResult): string | undefined 
   if (item.name === JAVA_STEP_NAMES.architecture) {
     const broken = parseArchUnitFailures(`${run.stdout}\n${run.stderr}`);
     if (broken.length > 0) return `broken — ${broken.join("; ")}`;
+    if (run.exitCode === 0) return "the layer rules did not run";
   }
   return undefined;
 }
