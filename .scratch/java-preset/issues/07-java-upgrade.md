@@ -1,6 +1,6 @@
 # 07: `numenor upgrade` for Java
 
-**What to build:** Story 10. `upgrade` regenerates `.numenor/`, rewrites the marked pom region to the new pins, then runs the tools and adds the new violations the new version finds to the baselines, listing them, so upgrading never turns the check red. Refuses with uncommitted tracked changes, as now. A pom whose marked region was edited by hand is rewritten and reported.
+**What to build:** Story 10. `upgrade` regenerates `.numenor/`, rewrites the marked pom region to the new pins, then runs the tools and adds the new violations the new version finds to the baselines, listing them, so upgrading never turns the check red. Refuses with uncommitted tracked changes other than the kit's own install, as now: the shared `upgrade` (`src/core/upgrade.ts`) already does this through `uncommittedChangesProblem`, so the Java code adds no check of its own. A pom whose marked region was edited by hand is rewritten and reported.
 
 **Blocked by:** 05
 

@@ -8,6 +8,8 @@
 - writes `.numenor/` (generated from the kit version and `numenor.json`, as for the other languages, including the generated `NumenorArchitectureTest.java`), inserts the marked `numenor` profile into `pom.xml` in the pom's own indentation (tabs or spaces) and without touching its comments, skipping XML comments when it looks for `<profiles>`, `</profiles>` and `</project>`, writes `package.json` with the `check` script, `numenor.json`, and creates `core/`, `adapters/`, `entrypoints/` under the base package with a `package-info.java` marked `@NullMarked` in each;
 - lists existing source files outside the layers as legacy modules.
 
+Reuse the shared code the other languages' `init` uses, instead of copying it: `uncommittedChangesProblem` (`src/core/uncommitted-changes.ts`) for the uncommitted-changes refusal, which accepts the kit's own uncommitted install, and `adoptionCheckSection` (`src/core/adoption-check.ts`) for the summary of the check, with Java's own usual causes by step name once ticket 04 adds the steps.
+
 The kit's files hold what ticket 02 settled: the Error Prone flags `-XDaddTypeAnnotationsToSymbol=true`, `-XepAllErrorsAsWarnings` and `-Xmaxwarns 10000` (ADR 0013); the `BeforeExecutionExclusionFileFilter` for `target/generated-sources` in `checkstyle.xml`; and the five ArchUnit rules of ADR 0015, each with `.allowEmptyShould(true)`, with `java.net.URI` and `java.io.Serializable` allowed in the core. The projects in `test/fixtures/java/projects/` were written before these decisions: all their poms but `boot3-violations` lack `-XepAllErrorsAsWarnings`, and their `NumenorArchitectureTest.java` lacks the fifth rule and the two allowed classes. Follow the ADRs, not those copies.
 
 Baselines, the check steps, the loosening guard, upgrade and the kit page are later tickets: `check` on a Java project says so until ticket 04.
@@ -18,6 +20,7 @@ Baselines, the check steps, the loosening guard, upgrade and the kit page are la
 
 - [ ] On a throwaway Maven repo with one clean class, `init --java` writes the expected files and `git status` shows only those
 - [ ] Each refusal gives its reason and leaves the tree unchanged
+- [ ] The kit's own uncommitted install in `package.json` and `package-lock.json` is accepted; any other uncommitted change to a tracked file is refused
 - [ ] `mvn package` is unchanged by the profile (profile inactive); `mvn -Pnumenor …` accepts the written configs (checked by hand or in the opt-in e2e test)
 - [ ] A tab-indented pom and a four-space pom both get a profile in their own style, and every existing comment is unchanged
 - [ ] A pom with a commented-out `<profiles>` block (`test/fixtures/java/projects/tab-comments-pom/pom.xml`) gets its region outside the comment
