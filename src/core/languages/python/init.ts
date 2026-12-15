@@ -16,7 +16,7 @@ import type { PythonSettings } from "./settings.ts";
 import { appendTable, getKey, hasTable, hasTableOrChild, insertLine } from "./toml-text.ts";
 
 const REQUIRED_FLAGS =
-  "--python --pattern hexagonal --package <name>, or --typescript --pattern hexagonal";
+  "--python --pattern hexagonal --package <name>, --typescript --pattern hexagonal, or --java --pattern hexagonal --package <base>";
 const PACKAGE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const RUFF_EXTEND = '".numenor/ruff.toml"';
 const PYRIGHT_EXTENDS = '".numenor/basedpyright.toml"';

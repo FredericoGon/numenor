@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { Kit } from "../core/ports.ts";
+import type { JavaKit } from "../core/languages/java/kit.ts";
 import type { PythonKit } from "../core/languages/python/kit.ts";
 import type { TypescriptKit } from "../core/languages/typescript/kit.ts";
 
@@ -39,9 +40,23 @@ export function readTypescriptKit(): TypescriptKit {
   };
 }
 
+export function readJavaKit(): JavaKit {
+  const versions = JSON.parse(kitText("java/versions.json")) as Record<string, string>;
+  return {
+    checkstyleXml: kitText("java/checkstyle.xml"),
+    errorProneArgs: kitText("java/error-prone.args"),
+    pomProfileXml: kitText("java/pom-profile.xml"),
+    pages: {},
+    guidanceSection: kitText("guidance-section.md"),
+    standardsLinkBlock: "",
+    versions,
+  };
+}
+
 const KIT_READERS: Readonly<Record<string, () => Kit>> = {
   python: readPythonKit,
   typescript: readTypescriptKit,
+  java: readJavaKit,
 };
 
 /** The kit of the language with this registry key. */
