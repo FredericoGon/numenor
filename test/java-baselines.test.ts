@@ -596,6 +596,8 @@ function runCli(dir: string, runner: ProcessRunner, ...args: string[]) {
   return main(args, { version: "0.4.0", cwd: dir, ports: { runner } });
 }
 
+const INIT_ARGS = ["init", "--java", "--pattern", "hexagonal", "--package", "com.myapp"];
+
 describe("Java baselines (CLI end to end with replayed output)", () => {
   it("init on a project with 40 formatting and lint problems records them and the check then passes", () => {
     const files: Record<string, string> = {};
@@ -832,6 +834,87 @@ describe("Java baselines (CLI end to end with replayed output)", () => {
     for (const copyDir of observer.spotlessDirs) {
       expect(existsSync(copyDir)).toBe(false);
     }
+  });
+
+  it("finds an unformatted file that git tracks although .gitignore matches it", () => {
+    const dir = makeJavaRepo({ ".gitignore": "target/\nout/\n" });
+    const runner = javaReplayRunner();
+    expect(runCli(dir, runner, ...INIT_ARGS).exitCode).toBe(0);
+    const file = "src/main/java/com/myapp/legacy/out/Tracked.java";
+    write(dir, { [file]: "package com.myapp.legacy.out;\n// @ugly\npublic class Tracked {}\n" });
+    sh(dir, "git", "add", "-f", file);
+    commit(dir, "adopt");
+
+    const check = runCli(dir, runner, "check");
+    expect(check.stdout).toContain(
+      `spotless: unformatted files not in the format baseline:\n  ${file}`,
+    );
+  });
+
+  it("formats a copy that keeps the parent poms and .mvn settings above the project", () => {
+    const withParent = (pom: string, parent: string) =>
+      pom.replace("<groupId>", `<parent>${parent}</parent>\n    <groupId>`);
+    const repo = makeJavaRepo({
+      "pom.xml": withParent(SIMPLE_POM, "<relativePath>build/parent</relativePath>"),
+      "build/parent/pom.xml": withParent(
+        SIMPLE_POM,
+        "<!-- <relativePath>../x</relativePath> --><relativePath/>",
+      ),
+      "build/pom.xml": "not a parent",
+      ".mvn/maven.config": "-Drevision=1\n",
+      "other/src/main/java/Other.java": "// @ugly\n",
+      "app/pom.xml": withParent(SIMPLE_POM, "<artifactId>up</artifactId>"),
+      "app/src/main/java/com/myapp/legacy/A.java":
+        "package com.myapp.legacy;\n// @ugly\npublic class A {}\n",
+    });
+    const replay = javaReplayRunner();
+    const copies: { readonly cwd: string; readonly present: readonly boolean[] }[] = [];
+    const above = [
+      "../pom.xml",
+      "../build/parent/pom.xml",
+      "../.mvn/maven.config",
+      "../build/pom.xml",
+      "../other",
+    ];
+    const runner: ProcessRunner = {
+      run(command, args, cwd) {
+        if (args.includes("spotless:apply")) {
+          copies.push({ cwd, present: above.map((path) => existsSync(join(cwd, path))) });
+        }
+        return replay.run(command, args, cwd);
+      },
+    };
+    const dir = join(repo, "app");
+
+    const init = runCli(dir, runner, ...INIT_ARGS);
+    expect(init.stderr).toBe("");
+    expect(JSON.parse(readFileSync(join(dir, JAVA_FORMAT_BASELINE), "utf8"))).toEqual({
+      files: ["src/main/java/com/myapp/legacy/A.java"],
+    });
+    expect(copies.length).toBeGreaterThan(0);
+    for (const { cwd, present } of copies) {
+      expect(cwd.startsWith(repo)).toBe(false);
+      expect(present).toEqual([true, true, true, false, false]);
+      expect(existsSync(dirname(cwd))).toBe(false);
+    }
+  });
+
+  it("counts only the diagnostics the baseline does not cover in the compile step's summary", () => {
+    const file = "src/main/java/com/myapp/legacy/A.java";
+    const source = (markers: string) =>
+      `package com.myapp.legacy;\n${markers}\npublic class A {}\n`;
+    const dir = makeJavaRepo({ [file]: source("// @ep ArrayEquals\n// @ep MissingOverride") });
+    const runner = javaReplayRunner();
+    expect(runCli(dir, runner, ...INIT_ARGS).exitCode).toBe(0);
+    commit(dir, "adopt");
+    write(dir, {
+      [file]: source("// @ep ArrayEquals\n// @ep ArrayEquals\n// @ep MissingOverride"),
+    });
+
+    const check = runCli(dir, runner, "check");
+    expect(check.stdout).toContain(
+      "clean test-compile: FAILED (exit code 0: 1 diagnostic (ArrayEquals))",
+    );
   });
 
   it("never baselines a [NullAway] finding at adoption or later, and always fails the check", () => {

@@ -1,10 +1,12 @@
-import { isAbsolute, join, relative } from "node:path";
+import { dirname, isAbsolute, join, relative } from "node:path";
+import { Refusal } from "../../init-support.ts";
 import type { FileSystem, Ports, RunResult } from "../../ports.ts";
 import { serializeSettings } from "../../settings.ts";
 import type { StaleEntry } from "../../stale-entry.ts";
 import { isRecord } from "../../toml-parse.ts";
 import type { StepRun } from "../language.ts";
 import { checkJavaPlacement } from "./placement.ts";
+import { parentRelativePath } from "./pom-text.ts";
 import { javaPackagePath, type JavaSettings } from "./settings.ts";
 
 export const JAVA_STEP_NAMES = {
@@ -24,7 +26,7 @@ export const NULLAWAY_CHECK = "NullAway";
 
 const COPY_EXCLUDES = ["target", ".git", "node_modules"] as const;
 const CHECKSTYLE_PREFIX = "checkstyle:";
-const ERRORPRONE_PREFIX = "errorprone:";
+export const ERRORPRONE_PREFIX = "errorprone:";
 
 /** Rule violation counts per project-relative file path (Checkstyle and Error Prone). */
 export type JavaLintCounts = Record<string, Record<string, number>>;
@@ -352,13 +354,77 @@ export function writeJavaLintBaseline(ports: Ports, root: string, counts: JavaLi
   return true;
 }
 
+/** The parent poms `root`'s `pom.xml` reads from disk, nearest first. */
+function localParentPoms(fs: FileSystem, root: string): string[] {
+  const found: string[] = [];
+  let pom = join(root, "pom.xml");
+  while (fs.exists(pom)) {
+    let path: string | undefined;
+    try {
+      path = parentRelativePath(fs.readText(pom));
+    } catch (error) {
+      // A pom this kit cannot read is Maven's to report.
+      if (error instanceof Refusal) return found;
+      throw error;
+    }
+    if (path === undefined) return found;
+    const named = join(dirname(pom), path);
+    const parent = fs.isDirectory(named) ? join(named, "pom.xml") : named;
+    if (!fs.exists(parent) || found.includes(parent)) return found;
+    found.push(parent);
+    pom = parent;
+  }
+  return found;
+}
+
+const MAVEN_SETTINGS = ["maven.config", "jvm.config", "extensions.xml"] as const;
+
+/** The settings files of the nearest `.mvn` folder above `root`, where Maven looks for one. */
+function mavenSettingsAbove(fs: FileSystem, root: string): string[] {
+  let folder = root;
+  while (!fs.isDirectory(join(folder, ".mvn"))) {
+    if (dirname(folder) === folder) return [];
+    folder = dirname(folder);
+  }
+  if (folder === root) return [];
+  return MAVEN_SETTINGS.map((name) => join(folder, ".mvn", name)).filter((path) => fs.exists(path));
+}
+
+function isInside(folder: string, path: string): boolean {
+  const rel = relative(folder, path);
+  return !rel.startsWith("..") && !isAbsolute(rel);
+}
+
+/**
+ * Copies the project into a temporary folder, together with the files above it that Maven reads
+ * (parent poms and `.mvn` settings), each at the same place relative to the project.
+ */
+function copyProject(
+  fs: FileSystem,
+  root: string,
+): { readonly tempDir: string; readonly project: string } {
+  const above = [...localParentPoms(fs, root), ...mavenSettingsAbove(fs, root)].filter(
+    (path) => !isInside(root, path),
+  );
+  let base = root;
+  while (!above.every((path) => isInside(base, path))) base = dirname(base);
+  const tempDir = fs.copyToTempDir(root, COPY_EXCLUDES, relative(base, root));
+  try {
+    for (const path of above) fs.writeText(join(tempDir, relative(base, path)), fs.readText(path));
+  } catch (error) {
+    fs.removeDirectory(tempDir);
+    throw error;
+  }
+  return { tempDir, project: join(tempDir, relative(base, root)) };
+}
+
 /**
  * Finds every file Spotless would reformat by copying the project without `target/`, committing
  * the copy in a throwaway git repository, running `spotless:apply` there, reading the changed
  * files from git, and deleting the copy (ADR 0014).
  */
 export function runSpotlessInCopy(ports: Ports, root: string): StepRun {
-  const copyDir = ports.fs.copyToTempDir(root, COPY_EXCLUDES);
+  const { tempDir, project: copyDir } = copyProject(ports.fs, root);
   try {
     if (!ports.git.initSnapshot(copyDir)) {
       return {
@@ -381,7 +447,7 @@ export function runSpotlessInCopy(ports: Ports, root: string): StepRun {
     const files = [...new Set(changed.map((file) => file.replaceAll("\\", "/")))].sort(compare);
     return { ...run, files };
   } finally {
-    ports.fs.removeDirectory(copyDir);
+    ports.fs.removeDirectory(tempDir);
   }
 }
 

@@ -78,6 +78,22 @@ export function hasModulesElement(xml: string): boolean {
 }
 
 /**
+ * Where `pom.xml` says its parent pom is, relative to its own folder: Maven's default `../pom.xml`
+ * when it names a parent without a `<relativePath>`. Undefined without a parent, or when an empty
+ * `<relativePath/>` sends Maven to the repositories.
+ */
+export function parentRelativePath(xml: string): string | undefined {
+  const masked = maskXmlComments(xml);
+  const open = /<parent(?:\s[^>]*)?(?<!\/)>/.exec(maskNestedElements(masked));
+  if (open === null) return undefined;
+  const parent = masked.slice(open.index, masked.indexOf("</parent>", open.index));
+  if (/<relativePath\s*\/>/.test(parent)) return undefined;
+  const path = /<relativePath(?:\s[^>]*)?>([^<]*)</.exec(parent)?.[1];
+  if (path === undefined) return "../pom.xml";
+  return path.trim() === "" ? undefined : path.trim();
+}
+
+/**
  * Detects Lombok or MapStruct's processor declared in `<dependencies>` when `pom.xml` has no
  * `<annotationProcessorPaths>` configuration (ADR 0012).
  */

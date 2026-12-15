@@ -428,7 +428,7 @@ describe("numenor check on a Java project (replayed tool output)", () => {
     const capturedWarnings = runCheck(dir, { compile: CAPTURED.compile.failWarningsMode });
     expect(capturedWarnings.exitCode).toBe(1);
     expect(capturedWarnings.stdout).toContain(
-      "clean test-compile: FAILED (exit code 0: 5 diagnostics (InvalidPatternSyntax, ArrayEquals, NullAway, MissingOverride))",
+      "clean test-compile: FAILED (exit code 0: 5 diagnostics (ArrayEquals, InvalidPatternSyntax, MissingOverride, NullAway))",
     );
     expect(capturedWarnings.stdout).toContain("1 of 12 steps failed.");
 

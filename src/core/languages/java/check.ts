@@ -6,6 +6,7 @@ import {
   cleanupCompiledArchitectureTest,
   compiledArchitectureTestPath,
   countErrorProneDiagnostics,
+  ERRORPRONE_PREFIX,
   JAVA_STEP_NAMES,
   JavaToolFailure,
   MAVEN_PREFIX,
@@ -18,6 +19,7 @@ import {
   uncoveredFormat,
   uncoveredLint,
   type CompilerDiagnostic,
+  type UncoveredViolation,
 } from "./baselines.ts";
 import { javaKit } from "./kit.ts";
 import { JAVA_LAYERS } from "./placement.ts";
@@ -213,16 +215,39 @@ export function judgeJavaStep(
   }
 }
 
-export function javaFailureNote(item: Step, run: StepRun): string | undefined {
+/** The checks behind the compile step's failure, with how many findings the baseline leaves over. */
+function compileNote(ports: Ports, root: string, run: StepRun): string | undefined {
+  const { errorProne, nullAway } = countErrorProneDiagnostics(
+    ports.fs,
+    root,
+    `${run.stdout}\n${run.stderr}`,
+  );
+  let uncovered: readonly UncoveredViolation[];
+  try {
+    uncovered = uncoveredLint(readJavaLintBaseline(ports, root), errorProne);
+  } catch (error) {
+    if (error instanceof JavaToolFailure) return error.message;
+    throw error;
+  }
+  const count = uncovered.reduce((sum, { extra }) => sum + extra, nullAway.length);
+  if (count === 0) return undefined;
+  const checks = new Set([
+    ...uncovered.map(({ rule }) => rule.slice(ERRORPRONE_PREFIX.length)),
+    ...nullAway.map(({ check }) => check),
+  ]);
+  return `${String(count)} diagnostic${count === 1 ? "" : "s"} (${[...checks].join(", ")})`;
+}
+
+export function javaFailureNote(
+  item: Step,
+  run: StepRun,
+  ports: Ports,
+  root: string,
+): string | undefined {
   if (item.name === JAVA_STEP_NAMES.format && run.exitCode === 0 && run.files !== undefined) {
     return "unformatted files not in format baseline";
   }
-  if (item.name === JAVA_STEP_NAMES.compile) {
-    const diagnostics = parseCompilerDiagnostics(`${run.stdout}\n${run.stderr}`);
-    if (diagnostics.length === 0) return undefined;
-    const checks = [...new Set(diagnostics.map((d) => d.check))];
-    return `${String(diagnostics.length)} diagnostic${diagnostics.length === 1 ? "" : "s"} (${checks.join(", ")})`;
-  }
+  if (item.name === JAVA_STEP_NAMES.compile) return compileNote(ports, root, run);
   if (item.name === JAVA_STEP_NAMES.architecture) {
     const broken = parseArchUnitFailures(`${run.stdout}\n${run.stderr}`);
     if (broken.length > 0) return `broken — ${broken.join("; ")}`;

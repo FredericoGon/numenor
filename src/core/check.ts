@@ -30,10 +30,16 @@ const INTEGRITY_NAME = ".numenor/ is up to date";
 const MODULE_PLACEMENT_NAME = "module placement";
 const LOOSENING_GUARD_NAME = "loosening guard";
 
-function stepFailureDetail(language: Language, item: Step, run: StepRun): string {
+function stepFailureDetail(
+  language: Language,
+  item: Step,
+  run: StepRun,
+  ports: Ports,
+  root: string,
+): string {
   if (run.exitCode === null) return "could not be started";
   const base = `exit code ${String(run.exitCode)}`;
-  const note = language.failureNote(item, run);
+  const note = language.failureNote(item, run, ports, root);
   return note === undefined ? base : `${base}: ${note}`;
 }
 
@@ -125,7 +131,7 @@ export function runCheckSteps(
         out.push(`${item.name}: passed (exit code ${String(run.exitCode)})`);
       const detail = ok
         ? `exit code ${String(run.exitCode)}`
-        : stepFailureDetail(language, item, run);
+        : stepFailureDetail(language, item, run, ports, root);
       if (!ok) out.push(`${item.name}: FAILED (${detail})`);
       out.push("");
       results.push({ name: item.name, ok, detail });

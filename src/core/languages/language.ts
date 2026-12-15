@@ -88,7 +88,7 @@ export interface Language<S extends LanguageSettings = LanguageSettings> {
   /** Whether a finished step passed; may add explanatory lines to `out`. */
   judgeStep(ports: Ports, root: string, step: Step, run: StepRun, out: string[]): boolean;
   /** What the output of a failed step adds to "exit code N", or undefined when it adds nothing. */
-  failureNote(step: Step, run: StepRun): string | undefined;
+  failureNote(step: Step, run: StepRun, ports: Ports, root: string): string | undefined;
   /** Runs after the tool steps finish, whether they passed or failed. */
   afterSteps?(ports: Ports, root: string, settings: S): void;
   /** Language-specific checks that run after the tool steps (for example `@NullMarked`). */

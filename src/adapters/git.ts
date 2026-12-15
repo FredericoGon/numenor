@@ -78,7 +78,9 @@ export const nodeGit: Git = {
   },
   initSnapshot(dir) {
     if (git(dir, ["init", "-q"], true).status !== 0) return false;
-    if (git(dir, ["-c", "core.autocrlf=false", "add", "-A"], true).status !== 0) return false;
+    // --force: a project can track a file its .gitignore matches.
+    const add = git(dir, ["-c", "core.autocrlf=false", "add", "-A", "--force"], true);
+    if (add.status !== 0) return false;
     const commit = git(
       dir,
       [

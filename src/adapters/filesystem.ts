@@ -34,11 +34,11 @@ export const nodeFileSystem: FileSystem = {
   remove: (path) => {
     rmSync(path, { force: true });
   },
-  copyToTempDir(src, exclude = []) {
+  copyToTempDir(src, exclude = [], subfolder = "") {
     const dest = mkdtempSync(join(tmpdir(), "numenor-copy-"));
     const excluded = new Set(exclude);
     try {
-      cpSync(src, dest, {
+      cpSync(src, join(dest, subfolder), {
         recursive: true,
         verbatimSymlinks: true,
         filter: (source) => {
