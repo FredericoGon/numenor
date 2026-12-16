@@ -4,8 +4,14 @@
 
 **Blocked by:** 06, 07, 08
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `NUMENOR_E2E=1 npm test` passes on a machine with JDK 21 and Maven
-- [ ] Without the variable the test is skipped, as now
+- [x] `NUMENOR_E2E=1 npm test` passes on a machine with JDK 21 and Maven
+- [x] Without the variable the test is skipped, as now
 
+## Comments
+
+- Extended the Java `NUMENOR_E2E=1` test in `test/e2e.test.ts` (which already covered `init`, `check`, ArchUnit including `java.io.File`, Error Prone + NullAway, Spotless formatting, Checkstyle, `@NullMarked`, and module placement on a Spring Boot 3.5 / JDK 21 project with JSpecify) to also cover a grown lint baseline (`errorprone:ArrayEquals` in `LegacyHelper.java`), an added `@SuppressWarnings("unchecked")` in `core`, `approve-loosening` followed by a passing `check`, and `upgrade` on a new branch with clean git status and `NumenorArchitectureTest.class` cleanup.
+- Documented the `uv`, `npm`, `mvn`, JDK 21+ and cold-cache network requirements in `docs/releasing.md`.
+- Verified both `npm run check` (E2E skipped: 368 passed, 5 skipped) and `NUMENOR_E2E=1 npm test` (all 22 files / 373 tests passed).
+- After review: the `upgrade` step now starts from an older kit on `main` (older version, looser Checkstyle limit, changed `pom.xml` region, a missing page and a dropped file). It checks that `upgrade` restores them, records the new violation in the baseline, and that `check` passes on the upgrade-only branch. Before, it upgraded an up-to-date project, so an `upgrade` that did nothing also passed.

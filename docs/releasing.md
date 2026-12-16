@@ -6,6 +6,9 @@ Númenor is published to npm as `@fredericogon/numenor`. Projects pin an exact v
 
 1. Start from an up-to-date `main` with a clean working tree.
 2. Run the end-to-end test with real tools: `NUMENOR_E2E=1 npm test`.
+
+   This needs `uv`, `npm`, `mvn` and JDK 21 (or newer) on the path, plus network access to PyPI, npm and Maven Central when local caches (`~/.m2`, npm and uv) are cold. Without `NUMENOR_E2E=1`, the end-to-end tests are skipped.
+
 3. Pick the version: patch for fixes, minor for new behaviour or a preset that adds rules, major (once past 1.0) for changes that break adopted projects. While below 1.0, breaking changes bump the minor version.
 4. Set the version, commit it and tag:
 

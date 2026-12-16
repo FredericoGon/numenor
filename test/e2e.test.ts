@@ -260,7 +260,7 @@ describe.skipIf(!enabled)("end to end with real uv and tools (NUMENOR_E2E=1)", (
   );
 
   it(
-    "runs the real Java tools (Spotless, Error Prone, NullAway, Checkstyle, ArchUnit, Surefire) on JDK 21 and Maven",
+    "holds the ratchet on a Java project (Spotless, Error Prone, NullAway, Checkstyle, ArchUnit, Surefire) on JDK 21 and Maven",
     () => {
       const dir = mkdtempSync(join(tmpdir(), "numenor-e2e-java-"));
       temps.push(dir);
@@ -505,6 +505,7 @@ public class LegacyHelper {
       expect(init.stdout).toContain("The check passed: all 12 steps");
       git(dir, "add", "-A");
       git(dir, "commit", "-q", "-m", "adopt");
+      git(dir, "tag", "adopted");
 
       const compiledArchClass = join(
         dir,
@@ -705,6 +706,152 @@ public class CompileIssues {
       expect(multiFail.stdout).toContain("module placement: FAILED");
       expect(multiFail.stdout).toContain("  src/main/java/com/myapp/Outside.java");
       expect(existsSync(compiledArchClass)).toBe(false);
+
+      rmSync(join(dir, "src/main/java/com/myapp/core/BadFormat.java"));
+      rmSync(join(dir, "src/main/java/com/myapp/core/unmarked"), { recursive: true, force: true });
+      rmSync(join(dir, "src/main/java/com/myapp/Outside.java"));
+
+      // Loosening guard: grown lint baseline and added @SuppressWarnings fail until approved.
+      git(dir, "checkout", "-q", "-b", "feature");
+      write(
+        dir,
+        "src/main/java/com/myapp/legacy/LegacyHelper.java",
+        `package com.myapp.legacy;
+
+/** Pre-adoption legacy helper. */
+public class LegacyHelper {
+
+    public String help() {
+        return "ok";
+    }
+
+    public boolean same(int[] a, int[] b) {
+        return a.equals(b);
+    }
+}
+`,
+      );
+      write(
+        dir,
+        ".numenor-baseline/lint.json",
+        `${JSON.stringify(
+          {
+            files: {
+              "src/main/java/com/myapp/legacy/LegacyHelper.java": {
+                "errorprone:ArrayEquals": 1,
+              },
+            },
+          },
+          null,
+          2,
+        )}\n`,
+      );
+      write(
+        dir,
+        "src/main/java/com/myapp/core/Suppressed.java",
+        `package com.myapp.core;
+
+/** Carries a deliberate suppression for the loosening guard. */
+public class Suppressed {
+
+    /**
+     * Casts an opaque payload.
+     *
+     * @param value raw value
+     * @return string representation
+     */
+    @SuppressWarnings("unchecked")
+    public String label(Object value) {
+        return value.toString();
+    }
+}
+`,
+      );
+
+      const grown = numenor(dir, "check");
+      expect(grown.exitCode).toBe(1);
+      expect(grown.stdout).toContain(
+        "lint baseline: added src/main/java/com/myapp/legacy/LegacyHelper.java errorprone:ArrayEquals",
+      );
+      expect(grown.stdout).toContain(
+        'suppression: added src/main/java/com/myapp/core/Suppressed.java "@SuppressWarnings(\\"unchecked\\")"',
+      );
+      expect(grown.stdout).toContain("1 of 12 steps failed.");
+      expect(existsSync(compiledArchClass)).toBe(false);
+
+      const approve = numenor(
+        dir,
+        "approve-loosening",
+        "--reason",
+        "legacy helper and unchecked cast need approval",
+      );
+      expect(approve.stderr).toBe("");
+      expect(approve.exitCode).toBe(0);
+      git(dir, "add", "-A");
+      git(dir, "commit", "-q", "-m", "approve loosening");
+
+      const approved = numenor(dir, "check");
+      expect(approved.stderr).toBe("");
+      expect(approved.stdout).toContain("approved in");
+      expect(approved.stdout).toContain("All 12 steps passed.");
+      expect(approved.exitCode).toBe(0);
+      expect(existsSync(compiledArchClass)).toBe(false);
+
+      // Upgrade: `main` holds an older kit, whose limit of 10 parameters lets a legacy method pass.
+      git(dir, "checkout", "-q", "main");
+      git(dir, "merge", "-q", "--ff-only", "feature");
+      const edit = (path: string, from: string, to: string) => {
+        const before = readFileSync(join(dir, path), "utf8");
+        expect(before).toContain(from);
+        write(dir, path, before.replace(from, to));
+      };
+      edit(
+        ".numenor/checkstyle.xml",
+        '<module name="ParameterNumber">\n            <property name="max" value="6"/>',
+        '<module name="ParameterNumber">\n            <property name="max" value="10"/>',
+      );
+      edit(".numenor/README.md", "by Númenor 0.0.0.", "by Númenor 0.0.0-older.");
+      edit("pom.xml", "<arg>10000</arg>", "<arg>5000</arg>");
+      rmSync(join(dir, ".numenor/pages/java.md"));
+      write(dir, ".numenor/dropped.txt", "The new kit no longer ships this file.\n");
+      edit(
+        "src/main/java/com/myapp/legacy/LegacyHelper.java",
+        "    public boolean same(",
+        `    public int total(int a, int b, int c, int d, int e, int f, int g) {
+        return a + b + c + d + e + f + g;
+    }
+
+    public boolean same(`,
+      );
+      git(dir, "add", "-A");
+      git(dir, "commit", "-q", "-m", "older kit");
+
+      git(dir, "checkout", "-q", "-b", "upgrade");
+      const upgrade = numenor(dir, "upgrade");
+      expect(upgrade.stderr).toBe("");
+      expect(upgrade.exitCode).toBe(0);
+      for (const line of [
+        ".numenor/README.md",
+        ".numenor/checkstyle.xml",
+        ".numenor/pages/java.md",
+        ".numenor/dropped.txt (removed)",
+        "pom.xml (numenor profile)",
+      ]) {
+        expect(upgrade.stdout).toContain(`  ${line}\n`);
+      }
+      expect(upgrade.stdout).toContain(
+        "Added 1 violations the new version finds to the baselines:",
+      );
+      expect(upgrade.stdout).toContain("LegacyHelper.java checkstyle:ParameterNumber");
+      expect(existsSync(compiledArchClass)).toBe(false);
+      git(dir, "add", "-A");
+      git(dir, "commit", "-q", "-m", "upgrade");
+      git(dir, "diff", "--exit-code", "adopted", "--", ".numenor", "pom.xml");
+
+      const upgraded = numenor(dir, "check");
+      expect(upgraded.stderr).toBe("");
+      expect(upgraded.stdout).toContain("All 12 steps passed.");
+      expect(upgraded.exitCode).toBe(0);
     },
     TEN_MINUTES,
   );
