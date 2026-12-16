@@ -409,13 +409,14 @@ describe("addNewJavaViolations", () => {
       kit: () => KIT_V2,
     };
 
-    const added = addNewJavaViolations(ports, ROOT, SETTINGS);
+    const { added, nullAway } = addNewJavaViolations(ports, ROOT, SETTINGS);
 
     // Cleaned up compiled architecture test class.
     expect(fs.exists(`${ROOT}/target/test-classes/com/myapp/NumenorArchitectureTest.class`)).toBe(
       false,
     );
-    // NullAway is never baselined.
+    // NullAway is never baselined, but reported apart.
+    expect(nullAway).toHaveLength(2);
     const lintText = fs.readText(`${ROOT}/${JAVA_LINT_BASELINE}`);
     expect(lintText).not.toContain("NullAway");
     expect(added.some((line) => line.includes("NullAway"))).toBe(false);
@@ -549,6 +550,37 @@ describe("numenor upgrade on a Java project", { timeout: 30_000 }, () => {
 
     expect(check.stdout).toContain("passed  loosening guard");
     expect(check).toMatchObject({ exitCode: 0 });
+  });
+
+  it("lists NullAway findings, which no baseline can hold, instead of claiming nothing was found", () => {
+    const dir = adoptedOnMain();
+    const nullAwayLines = CAPTURED.compile.failWarningsMode.stdout
+      .split("\n")
+      .filter((line) => line.includes("[NullAway]"));
+    const nullAwayRunner: ProcessRunner = {
+      run(command, args, cwd) {
+        const result = quietRunner.run(command, args, cwd);
+        if (!args.includes("test-compile")) return result;
+        const found = nullAwayLines.join("\n").replaceAll("<project>", cwd);
+        return { ...result, stdout: `${result.stdout}\n${found}\n` };
+      },
+    };
+
+    const result = run(dir, "0.5.0", KIT_V2, nullAwayRunner, "upgrade");
+
+    expect(result).toMatchObject({ exitCode: 0, stderr: "" });
+    expect(result.stdout).toContain("No baseline grew.");
+    expect(result.stdout).not.toContain("finds no new violations");
+    expect(result.stdout).toContain("2 violations that are never baselined");
+    expect(result.stdout).toMatch(/^ {2}src\/main\/java\/\S+\.java:\[\d+,\d+\] \[NullAway\] \S/m);
+    expect(result.stdout).toContain("on a separate branch");
+    expect(existsSync(join(dir, JAVA_LINT_BASELINE))).toBe(false);
+
+    sh(dir, "git", "add", "-A");
+    sh(dir, "git", "commit", "-q", "-m", "upgrade to 0.5.0");
+    const check = run(dir, "0.5.0", KIT_V2, nullAwayRunner, "check");
+    expect(check.exitCode).toBe(1);
+    expect(check.stdout).toContain("2 [NullAway] diagnostics found (never baselined)");
   });
 
   it("fails the loosening guard when the same upgrade comes with a source change", () => {

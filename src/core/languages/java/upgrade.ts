@@ -3,7 +3,7 @@ import type { CliResult } from "../../cli.ts";
 import { Refusal } from "../../init-support.ts";
 import type { Ports } from "../../ports.ts";
 import { rewriteKitFolder, upgradeFailure, upgradeReport } from "../../upgrade-support.ts";
-import { addNewJavaViolations, JavaToolFailure } from "./baselines.ts";
+import { addNewJavaViolations, describeDiagnostic, JavaToolFailure } from "./baselines.ts";
 import { generateJavaNumenorDir } from "./kit-files.ts";
 import { javaKit } from "./kit.ts";
 import { renderPomProfile, replaceMarkedProfile } from "./pom-text.ts";
@@ -35,8 +35,8 @@ export function upgradeJava(
   }
 
   try {
-    const added = addNewJavaViolations(ports, root, settings);
-    return upgradeReport(kitVersion, changed, undefined, added);
+    const { added, nullAway } = addNewJavaViolations(ports, root, settings);
+    return upgradeReport(kitVersion, changed, undefined, added, nullAway.map(describeDiagnostic));
   } catch (error) {
     if (error instanceof JavaToolFailure) {
       return upgradeFailure(

@@ -6,6 +6,7 @@ import {
   cleanupCompiledArchitectureTest,
   compiledArchitectureTestPath,
   countErrorProneDiagnostics,
+  describeDiagnostic,
   ERRORPRONE_PREFIX,
   JAVA_STEP_NAMES,
   JavaToolFailure,
@@ -143,12 +144,7 @@ function judgeCompile(
   if (nullAway.length > 0) {
     out.push(
       `${item.name}: ${String(nullAway.length)} [NullAway] diagnostic${nullAway.length === 1 ? "" : "s"} found (never baselined):`,
-      ...nullAway.map((d) => {
-        const pos =
-          d.column === undefined ? String(d.line) : `${String(d.line)},${String(d.column)}`;
-        const suffix = d.message === "" ? "" : ` ${d.message}`;
-        return `  ${d.file}:[${pos}] [${d.check}]${suffix}`;
-      }),
+      ...nullAway.map((diagnostic) => `  ${describeDiagnostic(diagnostic)}`),
     );
   }
   if (uncovered.length > 0) {
