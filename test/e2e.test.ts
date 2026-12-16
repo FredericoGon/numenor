@@ -505,6 +505,7 @@ public class LegacyHelper {
       expect(init.stdout).toContain("The check passed: all 12 steps");
       git(dir, "add", "-A");
       git(dir, "commit", "-q", "-m", "adopt");
+      git(dir, "tag", "adopted");
 
       const compiledArchClass = join(
         dir,
@@ -796,13 +797,61 @@ public class Suppressed {
       expect(approved.exitCode).toBe(0);
       expect(existsSync(compiledArchClass)).toBe(false);
 
+      // Upgrade: `main` holds an older kit, whose limit of 10 parameters lets a legacy method pass.
+      git(dir, "checkout", "-q", "main");
+      git(dir, "merge", "-q", "--ff-only", "feature");
+      const edit = (path: string, from: string, to: string) => {
+        const before = readFileSync(join(dir, path), "utf8");
+        expect(before).toContain(from);
+        write(dir, path, before.replace(from, to));
+      };
+      edit(
+        ".numenor/checkstyle.xml",
+        '<module name="ParameterNumber">\n            <property name="max" value="6"/>',
+        '<module name="ParameterNumber">\n            <property name="max" value="10"/>',
+      );
+      edit(".numenor/README.md", "by Númenor 0.0.0.", "by Númenor 0.0.0-older.");
+      edit("pom.xml", "<arg>10000</arg>", "<arg>5000</arg>");
+      rmSync(join(dir, ".numenor/pages/java.md"));
+      write(dir, ".numenor/dropped.txt", "The new kit no longer ships this file.\n");
+      edit(
+        "src/main/java/com/myapp/legacy/LegacyHelper.java",
+        "    public boolean same(",
+        `    public int total(int a, int b, int c, int d, int e, int f, int g) {
+        return a + b + c + d + e + f + g;
+    }
+
+    public boolean same(`,
+      );
+      git(dir, "add", "-A");
+      git(dir, "commit", "-q", "-m", "older kit");
+
       git(dir, "checkout", "-q", "-b", "upgrade");
       const upgrade = numenor(dir, "upgrade");
       expect(upgrade.stderr).toBe("");
       expect(upgrade.exitCode).toBe(0);
+      for (const line of [
+        ".numenor/README.md",
+        ".numenor/checkstyle.xml",
+        ".numenor/pages/java.md",
+        ".numenor/dropped.txt (removed)",
+        "pom.xml (numenor profile)",
+      ]) {
+        expect(upgrade.stdout).toContain(`  ${line}\n`);
+      }
+      expect(upgrade.stdout).toContain(
+        "Added 1 violations the new version finds to the baselines:",
+      );
+      expect(upgrade.stdout).toContain("LegacyHelper.java checkstyle:ParameterNumber");
       expect(existsSync(compiledArchClass)).toBe(false);
-      const status = spawnSync("git", ["status", "--porcelain"], { cwd: dir, encoding: "utf8" });
-      expect(status.stdout).toBe("");
+      git(dir, "add", "-A");
+      git(dir, "commit", "-q", "-m", "upgrade");
+      git(dir, "diff", "--exit-code", "adopted", "--", ".numenor", "pom.xml");
+
+      const upgraded = numenor(dir, "check");
+      expect(upgraded.stderr).toBe("");
+      expect(upgraded.stdout).toContain("All 12 steps passed.");
+      expect(upgraded.exitCode).toBe(0);
     },
     TEN_MINUTES,
   );
