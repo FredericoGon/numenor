@@ -351,6 +351,9 @@ describe("Java pom.xml text editing and kit generation", () => {
       ".numenor/arch-test/com/example/orders/NumenorArchitectureTest.java",
       ".numenor/checkstyle.xml",
       ".numenor/error-prone.args",
+      ".numenor/pages/architecture/hexagonal.md",
+      ".numenor/pages/java.md",
+      ".numenor/pages/principles.md",
       ".numenor/versions.json",
     ]);
     expect(files[".numenor/README.md"]).toContain("This folder is managed by Númenor 0.4.0.");
@@ -401,7 +404,13 @@ describe("numenor init --java on a clean project", () => {
       ".numenor/arch-test/com/myapp/NumenorArchitectureTest.java",
       ".numenor/checkstyle.xml",
       ".numenor/error-prone.args",
+      ".numenor/pages/architecture/hexagonal.md",
+      ".numenor/pages/java.md",
+      ".numenor/pages/principles.md",
       ".numenor/versions.json",
+      "CLAUDE.md",
+      "docs/adr/0001-adopt-numenor.md",
+      "docs/coding-standards.md",
       "numenor.json",
       "package.json",
       "pom.xml",
@@ -562,6 +571,8 @@ describe("numenor init --java on a clean project", () => {
 
     const result = init(serviceDir, FLAGS);
     expect(result.exitCode).toBe(0);
+    expect(read(dir, "CLAUDE.md")).toContain("`service/docs/coding-standards.md`");
+    expect(read(serviceDir, "docs/coding-standards.md")).toContain("../.numenor/pages/java.md");
     expect(read(serviceDir, "src/main/java/com/myapp/core/package-info.java")).toBe(customInfo);
     expect(JSON.parse(read(serviceDir, "numenor.json"))).toMatchObject({
       language: "java",
@@ -786,5 +797,46 @@ describe("numenor init --java refusals", () => {
       "    <!-- numenor:start -->\n</project>",
     );
     expectRefusal(project({ "pom.xml": alreadyMarked }), FLAGS, /marker/);
+  });
+});
+
+describe("numenor init --java guidance, pages and ADR", () => {
+  it("copies the principles, Java and hexagonal pages and no Python or TypeScript page", () => {
+    const dir = project();
+    const result = init(dir);
+    expect(result.exitCode).toBe(0);
+
+    for (const page of ["principles.md", "java.md", "architecture/hexagonal.md"]) {
+      expect(read(dir, `.numenor/pages/${page}`)).toBe(read(repoRoot, `kit/pages/${page}`));
+    }
+    expect(() => read(dir, ".numenor/pages/python.md")).toThrow();
+    expect(() => read(dir, ".numenor/pages/typescript.md")).toThrow();
+  });
+
+  it("links the Java pages from the standards page and adds the guidance section", () => {
+    const dir = project();
+    const result = init(dir);
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).not.toContain("Not available yet");
+
+    const standards = read(dir, "docs/coding-standards.md");
+    expect(standards).toContain("../.numenor/pages/principles.md");
+    expect(standards).toContain("../.numenor/pages/java.md");
+    expect(standards).toContain("../.numenor/pages/architecture/hexagonal.md");
+    expect(standards).not.toContain("python.md");
+    expect(standards).not.toContain("typescript.md");
+    expect(read(dir, "CLAUDE.md")).toContain("`docs/coding-standards.md`");
+  });
+
+  it("writes an adoption ADR that names the Java tools and base package", () => {
+    const dir = project();
+    init(dir);
+
+    const adr = read(dir, "docs/adr/0001-adopt-numenor.md");
+    for (const tool of ["Spotless", "Error Prone", "NullAway", "Checkstyle", "ArchUnit"]) {
+      expect(adr).toContain(tool);
+    }
+    expect(adr).toContain("`com.myapp.core`");
+    expect(adr).not.toMatch(/Ruff|basedpyright|pytest|ESLint|Prettier/);
   });
 });
