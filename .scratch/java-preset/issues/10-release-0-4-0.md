@@ -4,7 +4,7 @@
 
 **Blocked by:** 09
 
-**Status:** ready-for-human
+**Status:** done
 
-- [ ] 0.4.0 is on npm and tagged `v0.4.0`
-- [ ] Fresh installs pass `init` then `check` for all three languages
+- [x] 0.4.0 is on npm and tagged `v0.4.0`
+- [x] Fresh installs pass `init` then `check` for all three languages
