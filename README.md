@@ -1,6 +1,6 @@
 # Númenor
 
-The standard others are measured against: a coding-standards kit for TypeScript and Python projects, so code quality, architecture and standards are held the same way in every project, whoever writes the code (a person or an AI agent).
+The standard others are measured against: a coding-standards kit for Python, TypeScript and Java projects, so code quality, architecture and standards are held the same way in every project, whoever writes the code (a person or an AI agent).
 
 A project adopts Númenor once. Everything the kit brings is committed into the project, so every clone, branch and agent sandbox has it:
 
@@ -8,7 +8,7 @@ A project adopts Númenor once. Everything the kit brings is committed into the 
 - **Short written standards** for the judgement calls no tool can make: the principles, the language's rules, and the project's chosen architecture pattern.
 - **A ratchet** for existing code: today's violations are recorded as a baseline that can only shrink, so new code meets the standard from day one.
 
-It supports TypeScript and Python projects, with the hexagonal pattern as the target layout. A project can live in a subfolder of its repository. The design lives in `CONTEXT.md` and `docs/adr/`.
+It supports Python, TypeScript and Java (Maven) projects, with the hexagonal pattern as the target layout. A project can live in a subfolder of its repository. The design lives in `CONTEXT.md` and `docs/adr/`.
 
 ## Adopting Númenor
 
@@ -36,9 +36,22 @@ npx --no numenor init --python --pattern hexagonal --package myapp
 
 The checks are `ruff format --check`, `ruff check`, basedpyright, import-linter for the layers, and pytest. `init` adds a `numenor` dependency group to `pyproject.toml` and the `myapp/core`, `myapp/adapters` and `myapp/entrypoints` packages.
 
+### In a Java project
+
+The project needs a single-module Maven `pom.xml`, Maven (`mvn` on the path, or the project's own `mvnw`) and JDK 21 or later to run the build; the project's own compile target can be older. It also needs JUnit Jupiter, and `org.jspecify:jspecify` on the compile classpath. Lombok and MapStruct must be configured in `annotationProcessorPaths`. `init` refuses a project that misses one of these and says what to change.
+
+```bash
+npm install -D --save-exact @fredericogon/numenor
+npx --no numenor init --java --pattern hexagonal --package com.myapp
+```
+
+A project without a `package.json` gets one from the install, and `init` adds the `check` script.
+
+The checks are Spotless (google-java-format, AOSP style), Error Prone with NullAway during the compile, Checkstyle, ArchUnit for the layers, and the project's own tests. `init` adds them to `pom.xml` as a `numenor` profile between markers. The profile is never active by default, so the project's own `mvn package`, IDE import and CI build don't use it (ADR 0012). The check runs `mvn clean`, so it empties `target/`. The layers are the packages `com.myapp.core`, `com.myapp.adapters.<system>` and `com.myapp.entrypoints`, each marked `@NullMarked`. Today's violations go into `.numenor-baseline/format.json`, `.numenor-baseline/lint.json` and the legacy modules in `numenor.json`.
+
 ### What `init` writes
 
-In both languages, `init` writes:
+In every language, `init` writes:
 
 - `.numenor/`: the tool presets and the kit pages. Never edit it by hand.
 - `numenor.json`.
@@ -62,7 +75,7 @@ It moves no existing code. It runs the check at the end and says whether it pass
 Númenor is TypeScript 6.0 on Node 22 or later, laid out in the hexagonal pattern: `src/core/` (no I/O), `src/adapters/` (filesystem, git, processes) and `src/entrypoints/cli.ts` (argument parsing and wiring). dependency-cruiser enforces the layers.
 
 - `npm install`, then `npm run check` before finishing. It runs `tsc --noEmit`, ESLint with typescript-eslint (type-checked configs), a Prettier check, dependency-cruiser and Vitest.
-- `NUMENOR_E2E=1 npm test` also runs the end-to-end tests (`test/e2e.test.ts`): the real pinned tools on throwaway Python and TypeScript projects in temporary git repositories (`init`, `check`, a new violation, a grown baseline, `approve-loosening`, `upgrade`). They need `uv` and network access for the first downloads, and take a few minutes. Without the variable the test is skipped, so `npm run check` stays fast.
+- `NUMENOR_E2E=1 npm test` also runs the end-to-end tests (`test/e2e.test.ts`): the real pinned tools on throwaway Python, TypeScript and Java projects in temporary git repositories (`init`, `check`, a new violation, a grown baseline, `approve-loosening`, `upgrade`). They need `uv`, Maven, JDK 21 or later and network access for the first downloads, and take a few minutes. Without the variable they are skipped, so `npm run check` stays fast.
 - `npm run build` compiles to `dist/`, which the `numenor` binary runs.
 - Releasing: see `docs/releasing.md`.
 
