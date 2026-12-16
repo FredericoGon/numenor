@@ -4,7 +4,7 @@ Only what the presets (Spotless, Error Prone, NullAway, Checkstyle) do not check
 
 ## Types and data
 
-- Model data as `record`s (or enums) and variants as `sealed` interfaces. Do not pass raw `Map`s or generic containers between modules.
+- Model data as `record`s (or enums) and variants as `sealed` interfaces. Do not pass untyped `Map`s or tuples between modules.
 - Parse and validate external data once, at the adapter, into core types. The core trusts its types and does not re-check them.
 - Express absence with JSpecify `@Nullable` on fields and parameters, and use `Optional` for return values only — never for fields or method parameters.
 

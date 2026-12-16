@@ -28,8 +28,8 @@ function javaAdoptionAdr(
     "",
     "## Starting baseline",
     "",
-    `- Lint: ${String(counts.lint)} violations in \`.numenor-baseline/lint.json\``,
-    `- Format: ${String(counts.format)} files in \`.numenor-baseline/format.json\``,
+    `- Lint: ${String(counts.lint)} violations${counts.lint > 0 ? " in `.numenor-baseline/lint.json`" : ""}`,
+    `- Format: ${String(counts.format)} unformatted files${counts.format > 0 ? " in `.numenor-baseline/format.json`" : ""}`,
     `- Architecture: ${String(legacyModules)} legacy modules`,
     "",
   ].join("\n");

@@ -838,5 +838,44 @@ describe("numenor init --java guidance, pages and ADR", () => {
     }
     expect(adr).toContain("`com.myapp.core`");
     expect(adr).not.toMatch(/Ruff|basedpyright|pytest|ESLint|Prettier/);
+    expect(adr).toContain("- Lint: 0 violations\n");
+    expect(adr).toContain("- Format: 0 unformatted files\n");
+    expect(adr).not.toContain(".numenor-baseline/");
+  });
+
+  it("names the baseline files in the adoption ADR when violations were recorded", () => {
+    const dir = project();
+    const runner: ProcessRunner = {
+      run(_command, args, cwd) {
+        if (args.includes("--version")) {
+          return { exitCode: 0, stdout: MVN_VERSION_21, stderr: "" };
+        }
+        if (args.includes("dependency:tree")) {
+          return { exitCode: 0, stdout: CAPTURED.dependencyTree.boot3.stdout, stderr: "" };
+        }
+        if (args.includes("spotless:apply")) {
+          writeFileSync(
+            join(cwd, "src/main/java/com/myapp/App.java"),
+            "package com.myapp;\n\npublic class App {\n}\n",
+          );
+          return { exitCode: 0, stdout: "", stderr: "" };
+        }
+        if (args.includes("test-compile")) {
+          return {
+            exitCode: 0,
+            stdout: `[WARNING] ${join(cwd, "src/main/java/com/myapp/App.java")}:[3,1] [UnusedVariable] unused\n`,
+            stderr: "",
+          };
+        }
+        if (args.includes("-Dgroups=numenor-architecture")) return CAPTURED.archunit.pass;
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    };
+    const result = main(FLAGS, { version: "0.4.0", cwd: dir, ports: { runner } });
+    expect(result.exitCode).toBe(0);
+
+    const adr = read(dir, "docs/adr/0001-adopt-numenor.md");
+    expect(adr).toContain("- Lint: 1 violations in `.numenor-baseline/lint.json`\n");
+    expect(adr).toContain("- Format: 1 unformatted files in `.numenor-baseline/format.json`\n");
   });
 });
