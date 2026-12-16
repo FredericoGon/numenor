@@ -37,21 +37,35 @@ export function rewriteKitFolder(
   return changed;
 }
 
+/** `neverBaselined` lists violations the check fails on and no baseline can hold. */
 export function upgradeReport(
   kitVersion: string,
   changed: readonly string[],
-  lock: string,
+  lock: string | undefined,
   added: readonly string[],
+  neverBaselined: readonly string[] = [],
 ): CliResult {
+  const nothingAdded =
+    neverBaselined.length > 0
+      ? "No baseline grew."
+      : "The new version finds no new violations: no baseline grew.";
   const lines = [
     `Númenor upgraded to ${kitVersion}. Rewrote kit-owned files:`,
     ...(changed.length > 0 ? changed.map((file) => `  ${file}`) : ["  (none: already up to date)"]),
-    `  ${lock}`,
+    ...(lock === undefined ? [] : [`  ${lock}`]),
     "",
     added.length > 0
       ? `Added ${String(added.length)} violations the new version finds to the baselines:`
-      : "The new version finds no new violations: no baseline grew.",
+      : nothingAdded,
     ...added.map((entry) => `  ${entry}`),
+    ...(neverBaselined.length > 0
+      ? [
+          "",
+          `The check will fail on ${String(neverBaselined.length)} violation${neverBaselined.length === 1 ? " that is" : "s that are"} never baselined:`,
+          ...neverBaselined.map((entry) => `  ${entry}`),
+          "Fix them on a separate branch and merge it before this upgrade: an upgrade-only branch changes no source.",
+        ]
+      : []),
     "",
     "Next: review the changes and commit them on an upgrade-only branch.",
     "",

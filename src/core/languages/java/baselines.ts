@@ -114,6 +114,13 @@ export function toProjectRelativePath(fs: FileSystem, root: string, filePath: st
 const DIAGNOSTIC_LINE =
   /^(?:\[(?:WARNING|ERROR)\]\s+)?(.+?\.java):\[(\d+)(?:,(\d+))?\]\s+\[([A-Z][A-Za-z0-9_]*)\](?:\s+(.*))?$/;
 
+/** One line for a report: `<file>:[<line>,<column>] [<check>] <message>`. */
+export function describeDiagnostic(diagnostic: CompilerDiagnostic): string {
+  const { file, line, column, check, message } = diagnostic;
+  const position = column === undefined ? String(line) : `${String(line)},${String(column)}`;
+  return `${file}:[${position}] [${check}]${message === "" ? "" : ` ${message}`}`;
+}
+
 /** Parses Error Prone and NullAway diagnostics from Maven compiler output. */
 export function parseCompilerDiagnostics(output: string): CompilerDiagnostic[] {
   const found: CompilerDiagnostic[] = [];
@@ -506,53 +513,111 @@ function totalLint(counts: JavaLintCounts): number {
     .reduce((sum, count) => sum + count, 0);
 }
 
+/** Measures current Spotless, Error Prone and Checkstyle violations, with NullAway's apart. */
+function measureJavaViolations(
+  ports: Ports,
+  root: string,
+): {
+  readonly formatFiles: readonly string[];
+  readonly lint: JavaLintCounts;
+  readonly nullAway: readonly CompilerDiagnostic[];
+} {
+  const mvn = mavenCommand(ports, root);
+  const formatRun = runSpotlessInCopy(ports, root);
+  if (formatRun.exitCode !== 0 || formatRun.files === undefined) {
+    const detail = (formatRun.stderr || formatRun.stdout).trim();
+    throw new JavaToolFailure(
+      `\`${mvn} ${[...MAVEN_PREFIX, "spotless:apply"].join(" ")}\` failed${detail === "" ? "" : `:\n${detail}`}`,
+    );
+  }
+
+  const compileRun = ports.runner.run(mvn, [...MAVEN_PREFIX, "clean", "test-compile"], root);
+  if (compileRun.exitCode !== 0) {
+    const detail = (compileRun.stderr || compileRun.stdout).trim();
+    throw new JavaToolFailure(
+      `\`${mvn} ${[...MAVEN_PREFIX, "clean", "test-compile"].join(" ")}\` failed${detail === "" ? "" : `:\n${detail}`}`,
+    );
+  }
+  const { errorProne, nullAway } = countErrorProneDiagnostics(
+    ports.fs,
+    root,
+    `${compileRun.stdout}\n${compileRun.stderr}`,
+  );
+
+  ports.fs.remove(join(root, CHECKSTYLE_REPORT));
+  const checkstyleRun = ports.runner.run(mvn, [...MAVEN_PREFIX, "checkstyle:check"], root);
+  const checkstyle = readCheckstyleCounts(ports, root, checkstyleRun);
+  if (checkstyle.status === "error") throw new JavaToolFailure(checkstyle.message);
+
+  return {
+    formatFiles: formatRun.files,
+    lint: mergeLintCounts(errorProne, checkstyle.counts),
+    nullAway,
+  };
+}
+
 /** Records `.numenor-baseline/format.json` and `.numenor-baseline/lint.json` at adoption (ADR 0014). */
 export function recordJavaBaselines(
   ports: Ports,
   root: string,
   settings: JavaSettings,
 ): JavaBaselineCounts {
-  const mvn = mavenCommand(ports, root);
   try {
-    const formatRun = runSpotlessInCopy(ports, root);
-    if (formatRun.exitCode !== 0 || formatRun.files === undefined) {
-      const detail = (formatRun.stderr || formatRun.stdout).trim();
-      throw new JavaToolFailure(
-        `\`${mvn} ${[...MAVEN_PREFIX, "spotless:apply"].join(" ")}\` failed${detail === "" ? "" : `:\n${detail}`}`,
-      );
-    }
-
-    const compileRun = ports.runner.run(mvn, [...MAVEN_PREFIX, "clean", "test-compile"], root);
-    if (compileRun.exitCode !== 0) {
-      const detail = (compileRun.stderr || compileRun.stdout).trim();
-      throw new JavaToolFailure(
-        `\`${mvn} ${[...MAVEN_PREFIX, "clean", "test-compile"].join(" ")}\` failed${detail === "" ? "" : `:\n${detail}`}`,
-      );
-    }
-    const { errorProne } = countErrorProneDiagnostics(
-      ports.fs,
-      root,
-      `${compileRun.stdout}\n${compileRun.stderr}`,
-    );
-
-    ports.fs.remove(join(root, CHECKSTYLE_REPORT));
-    const checkstyleRun = ports.runner.run(mvn, [...MAVEN_PREFIX, "checkstyle:check"], root);
-    const checkstyle = readCheckstyleCounts(ports, root, checkstyleRun);
-    if (checkstyle.status === "error") throw new JavaToolFailure(checkstyle.message);
-
-    const lint = mergeLintCounts(errorProne, checkstyle.counts);
+    const { formatFiles, lint } = measureJavaViolations(ports, root);
     const filesWritten: string[] = [];
-    if (writeJavaFormatBaseline(ports, root, formatRun.files)) {
+    if (writeJavaFormatBaseline(ports, root, formatFiles)) {
       filesWritten.push(JAVA_FORMAT_BASELINE);
     }
     if (writeJavaLintBaseline(ports, root, lint)) {
       filesWritten.push(JAVA_LINT_BASELINE);
     }
     return {
-      format: formatRun.files.length,
+      format: formatFiles.length,
       lint: totalLint(lint),
       filesWritten,
     };
+  } finally {
+    cleanupCompiledArchitectureTest(ports.fs, root, settings);
+  }
+}
+
+/**
+ * Adds what the installed tools find now to Java's format and lint baselines and lists what was
+ * added, one line per entry. Existing entries stay (only `shrinkJavaBaselines` removes them), and
+ * `[NullAway]` findings never enter the lint baseline (ADR 0014): they are returned apart, because
+ * the check fails on them.
+ */
+export function addNewJavaViolations(
+  ports: Ports,
+  root: string,
+  settings: JavaSettings,
+): { readonly added: readonly string[]; readonly nullAway: readonly CompilerDiagnostic[] } {
+  const formatBefore = readJavaFormatBaseline(ports, root);
+  const lintBefore = readJavaLintBaseline(ports, root);
+  try {
+    const { formatFiles, lint: nowLint, nullAway } = measureJavaViolations(ports, root);
+    const added: string[] = [];
+
+    const newLint = uncoveredLint(lintBefore, nowLint);
+    if (newLint.length > 0) {
+      const mergedLint: JavaLintCounts = Object.fromEntries(
+        Object.entries(lintBefore).map(([file, rules]) => [file, { ...rules }]),
+      );
+      for (const { file, rule, extra } of newLint) {
+        const perFile = (mergedLint[file] ??= {});
+        perFile[rule] = (perFile[rule] ?? 0) + extra;
+        added.push(`lint baseline: ${file} ${rule}${extra > 1 ? ` (${String(extra)} more)` : ""}`);
+      }
+      writeJavaLintBaseline(ports, root, mergedLint);
+    }
+
+    const newFormat = uncoveredFormat(formatBefore, formatFiles);
+    if (newFormat.length > 0) {
+      writeJavaFormatBaseline(ports, root, [...formatBefore, ...newFormat]);
+      added.push(...newFormat.map((file) => `format baseline: ${file}`));
+    }
+
+    return { added, nullAway };
   } finally {
     cleanupCompiledArchitectureTest(ports.fs, root, settings);
   }
