@@ -10,4 +10,6 @@ Tool presets shipped by Númenor for Maven projects (ADRs 0012, 0013, 0015):
 - `pom-profile.xml`: template for the inactive `numenor` profile inserted between
   `<!-- numenor:start -->` and `<!-- numenor:end -->` in `pom.xml`. It sets `showWarnings` and
   the `skip` settings itself, so the project's own pom cannot hide findings from the check.
+- `standards-link-block.md`: link block inserted at the top of `docs/coding-standards.md`,
+  pointing to `.numenor/pages/{principles,java,architecture/hexagonal}.md`.
 - `versions.json`: exact plugin and library versions pinned by the kit.

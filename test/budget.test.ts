@@ -34,10 +34,13 @@ describe("kit pages", () => {
     "pages/principles.md",
     "pages/python.md",
     "pages/typescript.md",
+    "pages/java.md",
     "pages/architecture/hexagonal.md",
     "guidance-section.md",
     "standards-link-block.md",
     "typescript/standards-link-block.md",
+    "java/standards-link-block.md",
+    "java/README.md",
   ];
 
   it.each(files)("%s names no real project", (file) => {
@@ -46,12 +49,23 @@ describe("kit pages", () => {
   });
 
   it("cites docs/research where a choice needs a reason", () => {
-    for (const file of files.slice(0, 4)) expect(read(file)).toContain("docs/research/");
+    for (const file of files.slice(0, 5)) expect(read(file)).toContain("docs/research/");
   });
 
   it("links the principles page to the skills it relies on", () => {
     const text = read("pages/principles.md");
     expect(text).toContain("codebase-design");
     expect(text).toContain("domain-modeling");
+  });
+
+  it("keeps ArchUnit and comment-style rules off the Java page and names ArchUnit in hexagonal", () => {
+    const java = read("pages/java.md");
+    expect(java).not.toMatch(/archunit/i);
+    expect(java).not.toMatch(/comments say why/i);
+    expect(java).not.toContain("`//`");
+
+    const hexagonal = read("pages/architecture/hexagonal.md");
+    expect(hexagonal).toContain("ArchUnit");
+    expect(hexagonal).toContain("Java");
   });
 });

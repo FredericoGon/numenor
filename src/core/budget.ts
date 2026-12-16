@@ -8,6 +8,7 @@ export interface KitPair {
 export const KIT_PAIRS: readonly KitPair[] = [
   { language: "python", pattern: "hexagonal" },
   { language: "typescript", pattern: "hexagonal" },
+  { language: "java", pattern: "hexagonal" },
 ];
 
 export const GUIDANCE_SECTION = "guidance-section.md";

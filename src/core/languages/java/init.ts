@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { adoptionCheckSection, type UsualCauses } from "../../adoption-check.ts";
+import type { WrittenFile } from "../../adoption-docs.ts";
 import { readProjectSettings, runCheckSteps, type StepResult } from "../../check.ts";
 import { indentOf, jsonObject, Refusal, type InitResult } from "../../init-support.ts";
 import type { Ports } from "../../ports.ts";
@@ -8,6 +9,7 @@ import { serializeSettings } from "../../settings.ts";
 import { NUMENOR_PACKAGE, uncommittedChangesProblem } from "../../uncommitted-changes.ts";
 import { JavaToolFailure, recordJavaBaselines, type JavaBaselineCounts } from "./baselines.ts";
 import { JAVA_STEP_NAMES, mavenCommand } from "./check.ts";
+import { javaAdoptionDocs } from "./docs.ts";
 import { generateJavaNumenorDir } from "./kit-files.ts";
 import { javaKit } from "./kit.ts";
 import { findJavaLegacyFiles, JAVA_LAYERS } from "./placement.ts";
@@ -217,15 +219,17 @@ function recordBaselinesOrRefuse(
 function summary(
   plan: Plan,
   counts: JavaBaselineCounts,
+  docs: readonly WrittenFile[],
   checkResults: readonly StepResult[],
 ): string {
   const lines = [
     "Númenor adopted (Java). Wrote or changed:",
-    ...[...plan.files.keys(), ...counts.filesWritten].map((file) => `  ${file}`),
+    ...[...plan.files.keys(), ...counts.filesWritten, ...docs.map((doc) => doc.path)].map(
+      (file) => `  ${file}`,
+    ),
     "",
     `Architecture: ${String(plan.legacyModules.length)} legacy modules in numenor.json.`,
     `Baselines: ${String(counts.lint)} lint violations, ${String(counts.format)} unformatted files.`,
-    "Not available yet for Java: the guidance and the standards page.",
     "",
     ...adoptionCheckSection(checkResults, USUAL_CAUSES),
   ];
@@ -233,6 +237,14 @@ function summary(
   if (plan.leftAlone.length > 0) {
     lines.push("", "Found and left alone (remove or keep them knowingly):");
     lines.push(...plan.leftAlone.map((item) => `  ${item}`));
+  }
+  const replaced = docs.find((doc) => doc.replacedSection === true);
+  if (replaced !== undefined) {
+    lines.push(
+      "",
+      `Replaced the existing "Coding standards" section in ${replaced.path} with the kit's.`,
+      "The old text is in the diff; move anything project-specific into docs/coding-standards.md.",
+    );
   }
   lines.push("", "Next: review the changes and commit them.", "");
   return lines.join("\n");
@@ -306,12 +318,20 @@ export function initJava(
 
     for (const [path, text] of plan.files) ports.fs.writeText(join(root, path), text);
     const counts = recordBaselinesOrRefuse(ports, root, settings);
+    const docs = javaAdoptionDocs(
+      ports,
+      location,
+      options.package,
+      plan.legacyModules.length,
+      counts,
+    );
+    for (const doc of docs) ports.fs.writeText(join(root, doc.path), doc.text);
     const writtenSettings = readProjectSettings(ports, root);
     if (typeof writtenSettings === "string") {
       throw new Refusal(`the files were written, but ${writtenSettings}`);
     }
     const { results } = runCheckSteps(root, kitVersion, writtenSettings, ports);
-    return { exitCode: 0, stdout: summary(plan, counts, results), stderr: "" };
+    return { exitCode: 0, stdout: summary(plan, counts, docs, results), stderr: "" };
   } catch (error) {
     if (error instanceof Refusal) {
       return { exitCode: 1, stdout: "", stderr: `numenor init: ${error.message}\n` };

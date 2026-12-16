@@ -6,6 +6,7 @@ import type { TypescriptKit } from "../core/languages/typescript/kit.ts";
 
 const PYTHON_PAGES = ["principles.md", "python.md", "architecture/hexagonal.md"];
 const TYPESCRIPT_PAGES = ["principles.md", "typescript.md", "architecture/hexagonal.md"];
+const JAVA_PAGES = ["principles.md", "java.md", "architecture/hexagonal.md"];
 
 function pagesOf(names: readonly string[]): Record<string, string> {
   return Object.fromEntries(names.map((page) => [page, kitText(`pages/${page}`)] as const));
@@ -46,9 +47,9 @@ export function readJavaKit(): JavaKit {
     checkstyleXml: kitText("java/checkstyle.xml"),
     errorProneArgs: kitText("java/error-prone.args"),
     pomProfileXml: kitText("java/pom-profile.xml"),
-    pages: {},
+    pages: pagesOf(JAVA_PAGES),
     guidanceSection: kitText("guidance-section.md"),
-    standardsLinkBlock: "",
+    standardsLinkBlock: kitText("java/standards-link-block.md"),
     versions,
   };
 }
