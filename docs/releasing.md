@@ -21,7 +21,7 @@ Númenor is published to npm as `@fredericogon/numenor`. Projects pin an exact v
    Run it in an interactive terminal: without one, npm can't wait for two-factor approval and fails at once with `EOTP`. Don't pipe its output either. npm prints an `Authenticate your account at:` link and waits. Open it in a browser where you're signed in to npm and complete the two-factor step there. A `404 Not Found - PUT` error means the npm login expired: run `npm login` and publish again.
 
 7. Push the commit and the tag: `git push origin main --follow-tags`.
-8. Check it installs in a scratch Python project: `npm install -D --save-exact @fredericogon/numenor@<version>`, then `npx --no numenor init ...` and `npm run check`. A new version can take a few minutes to show up on the registry.
+8. Check it installs in three scratch projects, one each for Python, TypeScript and Java: `npm install -D --save-exact @fredericogon/numenor@<version>`, then `npx --no numenor init ...` and `npm run check`. A new version can take a few minutes to show up on the registry.
 
 ## Rules
 

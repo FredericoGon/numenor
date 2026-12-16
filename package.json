@@ -1,7 +1,7 @@
 {
   "name": "@fredericogon/numenor",
   "version": "0.3.2",
-  "description": "Coding-standards kit for Python projects (TypeScript planned): checks, short written standards, and a ratchet for existing code",
+  "description": "Coding-standards kit for Python, TypeScript and Java projects: checks, short written standards, and a ratchet for existing code",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -14,7 +14,13 @@
     "ratchet",
     "python",
     "ruff",
-    "basedpyright"
+    "basedpyright",
+    "typescript",
+    "eslint",
+    "java",
+    "maven",
+    "error-prone",
+    "archunit"
   ],
   "type": "module",
   "bin": {

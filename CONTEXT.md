@@ -1,6 +1,6 @@
 # Númenor
 
-A coding-standards kit for TypeScript and Python projects. A project adopts it once, and from then on the same checks and written standards hold for every change, whether a person or an agent wrote it.
+A coding-standards kit for Python, TypeScript and Java projects. A project adopts it once, and from then on the same checks and written standards hold for every change, whether a person or an agent wrote it.
 
 ## The kit
 
@@ -9,7 +9,7 @@ The kit as a whole: its command-line tool, its presets and its pages, published 
 _Avoid_: quality kit, framework, template
 
 **Preset**:
-The kit's configuration for one tool (Ruff, basedpyright, import-linter for Python; ESLint, TypeScript, Prettier, dependency-cruiser for TypeScript), which a project's own config extends.
+The kit's configuration for one tool (Ruff, basedpyright, import-linter for Python; ESLint, TypeScript, Prettier, dependency-cruiser for TypeScript; Spotless, Error Prone, Checkstyle, ArchUnit for Java). A project's own config extends it, or in Java the `numenor` profile in `pom.xml` applies it.
 _Avoid_: profile, ruleset
 
 **Kit page**:
@@ -32,7 +32,7 @@ Running `numenor init` in a project once: it commits the kit-owned files, record
 _Avoid_: install, setup
 
 **Kit-owned files**:
-What Númenor writes and rewrites on every upgrade: the `.numenor/` folder, and the pinned tool versions (the `numenor` dependency group in a Python project, the tools' `devDependencies` entries in a TypeScript one). A project never edits them.
+What Númenor writes and rewrites on every upgrade: the `.numenor/` folder, and the pinned tool versions (the `numenor` dependency group in a Python project, the tools' `devDependencies` entries in a TypeScript one, the marked `numenor` profile in a Java project's `pom.xml`). A project never edits them.
 
 **Project standards page**:
 The project's own `docs/coding-standards.md`. It links to the kit pages and holds only the project's own rules and lessons.
@@ -47,7 +47,7 @@ _Avoid_: lint (which is one part of it), CI
 ## The ratchet
 
 **Baseline**:
-The record of violations that existed when the project adopted the kit, or when an upgrade switched on a new rule. Python: Ruff `per-file-ignores` and `format.exclude`, basedpyright's baseline file. TypeScript: ESLint's suppressions file, the `.prettierignore` list, Númenor's type baseline. Both: the list of legacy modules.
+The record of violations that existed when the project adopted the kit, or when an upgrade switched on a new rule. Python: Ruff `per-file-ignores` and `format.exclude`, basedpyright's baseline file. TypeScript: ESLint's suppressions file, the `.prettierignore` list, Númenor's type baseline. Java: Númenor's format and lint baselines. All three: the list of legacy modules.
 
 **Ratchet**:
 The rule that a baseline can only shrink. New code must pass; old violations are paid down over time.
@@ -56,7 +56,7 @@ The rule that a baseline can only shrink. New code must pass; old violations are
 A baseline entry for a violation that no longer exists. The check fails on it, because it would let that file regress unnoticed.
 
 **Loosening**:
-Any change that lets more code pass than before: editing kit-owned files, growing a baseline, relaxing a project's rule overrides, or adding an inline suppression comment (`# noqa`, `# type: ignore`, `# pyright: ignore` in Python; `// eslint-disable…`, `@ts-expect-error` in TypeScript). The check fails on it; only a human loosens on purpose, and records why in an ADR.
+Any change that lets more code pass than before: editing kit-owned files, growing a baseline, relaxing a project's rule overrides, or adding an inline suppression comment (`# noqa`, `# type: ignore`, `# pyright: ignore` in Python; `// eslint-disable…`, `@ts-expect-error` in TypeScript; `@SuppressWarnings`, `// spotless:off` in Java). The check fails on it; only a human loosens on purpose, and records why in an ADR.
 
 **Debt**:
 What remains in a project's baselines, as `numenor baseline --report` lists it. Paying it down is ordinary ticket work.
