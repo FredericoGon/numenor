@@ -202,6 +202,7 @@ describe.skipIf(!enabled)("end to end with real uv and tools (NUMENOR_E2E=1)", (
       expect(init.exitCode).toBe(0);
       git(repo, "add", "-A");
       git(repo, "commit", "-q", "-m", "adopt");
+      git(repo, "tag", "adopted");
 
       const adopted = numenor(dir, "check");
       expect(adopted.stderr).toBe("");
@@ -249,10 +250,83 @@ describe.skipIf(!enabled)("end to end with real uv and tools (NUMENOR_E2E=1)", (
       expect(approved.stdout).toContain("approved in");
       expect(approved.exitCode).toBe(0);
 
+      // Upgrade: `main` holds an older kit, whose limit of 10 parameters lets a legacy function pass.
+      git(repo, "checkout", "-q", "main");
+      git(repo, "merge", "-q", "--ff-only", "feature");
+      const edit = (path: string, from: string, to: string) => {
+        const before = readFileSync(join(dir, path), "utf8");
+        expect(before).toContain(from);
+        write(dir, path, before.replace(from, to));
+      };
+      const pin = (version: string) => `"prettier": "${version}"`;
+      const { prettier } = JSON.parse(
+        readFileSync(join(dir, ".numenor/versions.json"), "utf8"),
+      ) as { prettier: string };
+      const olderPrettier = "3.10.1";
+      expect(prettier).not.toBe(olderPrettier);
+      edit(
+        ".numenor/eslint.config.js",
+        '"max-params": ["error", 6]',
+        '"max-params": ["error", 10]',
+      );
+      edit(".numenor/README.md", "by Númenor 0.0.0.", "by Númenor 0.0.0-older.");
+      edit(".numenor/versions.json", pin(prettier), pin(olderPrettier));
+      edit("package.json", pin(prettier), pin(olderPrettier));
+      rmSync(join(dir, ".numenor/pages/typescript.md"));
+      write(dir, ".numenor/dropped.txt", "The new kit no longer ships this file.\n");
+      writeFileSync(
+        legacy,
+        `${readFileSync(legacy, "utf8")}export function sum(a: number, b: number, c: number, d: number, e: number, f: number, g: number): number {\n  return a + b + c + d + e + f + g;\n}\n`,
+      );
+      const olderInstall = spawnSync("npm", ["install"], { cwd: dir, encoding: "utf8" });
+      expect(olderInstall.status).toBe(0);
+      const installedPrettier = () =>
+        (
+          JSON.parse(readFileSync(join(dir, "node_modules/prettier/package.json"), "utf8")) as {
+            version: string;
+          }
+        ).version;
+      expect(installedPrettier()).toBe(olderPrettier);
+      git(repo, "add", "-A");
+      git(repo, "commit", "-q", "-m", "older kit");
+
       git(repo, "checkout", "-q", "-b", "upgrade");
       const upgrade = numenor(dir, "upgrade");
       expect(upgrade.stderr).toBe("");
       expect(upgrade.exitCode).toBe(0);
+      for (const line of [
+        ".numenor/README.md",
+        ".numenor/eslint.config.js",
+        ".numenor/versions.json",
+        ".numenor/pages/typescript.md",
+        ".numenor/dropped.txt (removed)",
+        "package.json (kit devDependencies)",
+      ]) {
+        expect(upgrade.stdout).toContain(`  ${line}\n`);
+      }
+      expect(upgrade.stdout).toContain(
+        "Added 1 violations the new version finds to the baselines:",
+      );
+      expect(upgrade.stdout).toContain("src/legacy.ts max-params");
+      expect(installedPrettier()).toBe(prettier);
+      git(repo, "add", "-A");
+      git(repo, "commit", "-q", "-m", "upgrade");
+      git(
+        repo,
+        ...["diff", "--exit-code", "adopted", "--"],
+        ...["app/.numenor", "app/package.json", "app/package-lock.json"],
+      );
+
+      const upgraded = numenor(dir, "check");
+      expect(upgraded.stderr).toBe("");
+      expect(upgraded.stdout).toContain("All 11 steps passed.");
+      expect(upgraded.exitCode).toBe(0);
+
+      // Run again on the same kit, it changes nothing.
+      const again = numenor(dir, "upgrade");
+      expect(again.stderr).toBe("");
+      expect(again.exitCode).toBe(0);
+      expect(again.stdout).toContain("(none: already up to date)");
       const status = spawnSync("git", ["status", "--porcelain"], { cwd: repo, encoding: "utf8" });
       expect(status.stdout).toBe("");
     },

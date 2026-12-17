@@ -16,7 +16,7 @@ Númenor is published to npm as `@fredericogon/numenor`. Projects pin an exact v
        git commit -am "Release Númenor <version>" && git tag -a -m "Númenor <version>" v<version>
 
 5. Check the package contents with `npm pack --dry-run`: only `dist/`, `kit/`, `README.md`, `LICENSE` and `package.json`.
-6. Publish: `npm publish`. `prepublishOnly` runs `npm run check`, and `prepack` builds `dist/` first.
+6. Publish: `npm publish`. `prepublishOnly` runs `npm run check`, and `prepack` rebuilds `dist/` from scratch first.
 
    Run it in an interactive terminal: without one, npm can't wait for two-factor approval and fails at once with `EOTP`. Don't pipe its output either. npm prints an `Authenticate your account at:` link and waits. Open it in a browser where you're signed in to npm and complete the two-factor step there. A `404 Not Found - PUT` error means the npm login expired: run `npm login` and publish again.
 
