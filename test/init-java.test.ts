@@ -457,7 +457,7 @@ describe("numenor init --java on a clean project", () => {
       /^mvn -B -ntp -Pnumenor test -DexcludedGroups=numenor-architecture /,
     );
     expect(result.stdout).toContain("Baselines: 0 lint violations, 0 unformatted files.");
-    expect(result.stdout).toContain("The check passed: all 12 steps");
+    expect(result.stdout).toContain("The check passed: all 11 steps");
   });
 
   it("records --base-branch in numenor.json and omits classes already inside the layers from legacyModules", () => {

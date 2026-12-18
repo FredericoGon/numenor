@@ -118,8 +118,8 @@ export function runCheckSteps(
       out.push(`$ ${commandLine(item)}`);
       const skipped = language.skipStep(ports, root, item);
       if (skipped !== undefined) {
-        out.push(`${item.name}: passed (${skipped.reason})`, "");
-        results.push({ name: item.name, ok: true, detail: skipped.detail });
+        out.push(`${item.name}: skipped (${skipped.reason})`, "");
+        results.push({ name: item.name, ok: true, skipped: true, detail: skipped.detail });
         continue;
       }
       const run =
@@ -199,7 +199,7 @@ export function runCheckSteps(
   const loosening = evaluateLooseningGuard(ports, root, settings);
   if (loosening.status === "skipped") {
     out.push(`${LOOSENING_GUARD_NAME}: skipped (${loosening.note}).`, "");
-    results.push({ name: LOOSENING_GUARD_NAME, ok: true, detail: "skipped" });
+    results.push({ name: LOOSENING_GUARD_NAME, ok: true, skipped: true, detail: "skipped" });
   } else if (loosening.status === "error") {
     out.push(`${LOOSENING_GUARD_NAME}: FAILED. ${loosening.message}`, "");
     results.push({
@@ -233,6 +233,15 @@ export function runCheckSteps(
   return { out, results };
 }
 
+function summaryLine(results: readonly StepResult[]): string {
+  const failed = results.filter((result) => !result.ok).length;
+  const skipped = results.filter((result) => result.ok && result.skipped === true).length;
+  const skippedNote = skipped === 0 ? "" : `, ${String(skipped)} skipped`;
+  return failed === 0
+    ? `All ${String(results.length - skipped)} steps passed${skippedNote}.`
+    : `${String(failed)} of ${String(results.length)} steps failed${skippedNote}.`;
+}
+
 export function check(cwd: string, kitVersion: string, ports: Ports): CheckResult {
   const root = findProject(ports, cwd)?.folder;
   if (root === undefined) {
@@ -246,14 +255,9 @@ export function check(cwd: string, kitVersion: string, ports: Ports): CheckResul
   const failed = results.filter((result) => !result.ok);
   out.push("Summary:");
   for (const result of results) {
-    const mark = result.ok ? "passed" : "FAILED";
+    const mark = !result.ok ? "FAILED" : result.skipped === true ? "skipped" : "passed";
     out.push(`  ${mark}  ${result.name}${result.ok ? "" : ` (${result.detail})`}`);
   }
-  out.push(
-    failed.length === 0
-      ? `All ${String(results.length)} steps passed.`
-      : `${String(failed.length)} of ${String(results.length)} steps failed.`,
-    "",
-  );
+  out.push(summaryLine(results), "");
   return { exitCode: failed.length === 0 ? 0 : 1, stdout: out.join("\n"), stderr: "" };
 }

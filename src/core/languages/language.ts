@@ -22,6 +22,8 @@ export interface StepResult {
   readonly name: string;
   readonly ok: boolean;
   readonly detail: string;
+  /** The step did not run; it counts as ok but is reported as skipped. */
+  readonly skipped?: boolean;
   /** Why the step failed and how to fix it, when the step itself can tell. */
   readonly cause?: string;
 }
