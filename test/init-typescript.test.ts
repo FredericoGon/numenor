@@ -141,6 +141,20 @@ describe("numenor init --typescript on a clean project", () => {
     expect(npm.calls.slice(1).join("\n")).toContain("tsc --noEmit");
   });
 
+  it("lists new files under Created and files already in the repository under Edited", () => {
+    const dir = project({ "CLAUDE.md": "# Notes\n" });
+
+    const result = init(dir, FLAGS, fakeNpm());
+
+    const [created = "", edited = ""] = result.stdout
+      .split("Created:\n")[1]
+      ?.split("Edited (already in the repository):\n") ?? [""];
+    expect(created).toContain("  numenor.json\n");
+    expect(created).not.toContain("CLAUDE.md");
+    expect(edited.split("\n\n")[0]).toContain("  CLAUDE.md");
+    expect(edited.split("\n\n")[0]).toContain("  package.json");
+  });
+
   it("writes numenor.json with the language, the pattern and the legacy modules", () => {
     const dir = project({
       "src/old.ts": "export {};\n",

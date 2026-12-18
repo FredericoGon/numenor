@@ -458,6 +458,25 @@ describe("numenor init --java on a clean project", () => {
     );
     expect(result.stdout).toContain("Baselines: 0 lint violations, 0 unformatted files.");
     expect(result.stdout).toContain("The check passed: all 12 steps");
+
+    const [created = "", edited = ""] = result.stdout
+      .split("Created:\n")[1]
+      ?.split("Edited (already in the repository):\n") ?? [""];
+    expect(created).toContain("  numenor.json\n");
+    expect(created).toContain("  CLAUDE.md\n");
+    expect(created).not.toContain("pom.xml");
+    expect(edited.split("\n\n")[0]).toBe("  pom.xml");
+    expect(created).toContain("  package.json\n");
+  });
+
+  it("lists an existing CLAUDE.md under Edited", () => {
+    const dir = project({ "CLAUDE.md": "# Notes\n" });
+
+    const result = init(dir, FLAGS, fakeMaven());
+
+    const edited = result.stdout.split("Edited (already in the repository):\n")[1] ?? "";
+    expect(edited.split("\n\n")[0]).toContain("  CLAUDE.md");
+    expect(result.stdout.split("Edited")[0]).not.toContain("CLAUDE.md");
   });
 
   it("records --base-branch in numenor.json and omits classes already inside the layers from legacyModules", () => {
