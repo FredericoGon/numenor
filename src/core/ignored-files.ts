@@ -32,7 +32,7 @@ export function writeWarnings(ports: Ports, folder: string, written: readonly st
     .ignoredFiles(folder, paths)
     .map(
       (path) =>
-        `Warning: ${path} is ignored by git, so it is not in the adoption commit unless you add it with \`git add -f\` or change the ignore rule.`,
+        `Warning: ${path} is ignored by git, so it is not in your commit unless you add it with \`git add -f\` or change the ignore rule.`,
     );
   const outside = paths.filter((path) => path.startsWith("../"));
   if (outside.length > 0) {
