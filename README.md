@@ -60,7 +60,7 @@ In every language, `init` writes:
 - `docs/coding-standards.md`.
 - An adoption decision record in `docs/adr/`.
 
-It moves no existing code. It runs the check at the end and says whether it passes; when it fails, it lists the failing steps and their likely causes. Review the changes, then commit them.
+It moves no existing code. Its summary lists the files it created apart from the existing files it edited, and warns about any file it wrote that git ignores or that is outside the project folder. It runs the check at the end and says whether it passes; when it fails, it lists the failing steps and their likely causes. If `init` stops after writing files, it prints the commands that undo it. Review the changes, then commit them.
 
 ## Commands
 
