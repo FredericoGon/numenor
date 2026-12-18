@@ -1,4 +1,5 @@
 import { dirname, join } from "node:path";
+import { failureDetail } from "../../failure-detail.ts";
 import { checkTypescriptPlacement } from "./placement.ts";
 import type { Ports, RunResult } from "../../ports.ts";
 import type { StaleEntry } from "../../stale-entry.ts";
@@ -68,7 +69,7 @@ function runOrFail(
 ): RunResult {
   const run = ports.runner.run(command, args, root);
   if (run.exitCode === null || !okCodes.includes(run.exitCode)) {
-    const text = (run.stderr || run.stdout).trim();
+    const text = failureDetail(command, run);
     throw new ToolFailure(`\`${[command, ...args].join(" ")}\` failed:\n${text}`);
   }
   return run;

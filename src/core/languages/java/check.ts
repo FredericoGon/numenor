@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { failureSummaryLine } from "../../failure-detail.ts";
 import type { FileSystem, Ports } from "../../ports.ts";
 import type { Step, StepResult, StepRun } from "../language.ts";
 import {
@@ -243,13 +244,16 @@ export function javaFailureNote(
   if (item.name === JAVA_STEP_NAMES.format && run.exitCode === 0 && run.files !== undefined) {
     return "unformatted files not in format baseline";
   }
-  if (item.name === JAVA_STEP_NAMES.compile) return compileNote(ports, root, run);
+  if (item.name === JAVA_STEP_NAMES.compile) {
+    const note = compileNote(ports, root, run);
+    if (note !== undefined) return note;
+  }
   if (item.name === JAVA_STEP_NAMES.architecture) {
     const broken = parseArchUnitFailures(`${run.stdout}\n${run.stderr}`);
     if (broken.length > 0) return `broken — ${broken.join("; ")}`;
     if (run.exitCode === 0) return "the layer rules did not run";
   }
-  return undefined;
+  return failureSummaryLine(item.tool, run);
 }
 
 /** Checks that `pom.xml`'s marked `numenor` profile matches what the installed kit generates. */

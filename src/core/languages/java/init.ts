@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { adoptionCheckSection, type UsualCauses } from "../../adoption-check.ts";
 import type { WrittenFile } from "../../adoption-docs.ts";
 import { readProjectSettings, runCheckSteps, type StepResult } from "../../check.ts";
+import { failureDetail } from "../../failure-detail.ts";
 import { indentOf, jsonObject, Refusal, type InitResult } from "../../init-support.ts";
 import type { Ports } from "../../ports.ts";
 import { initFolder } from "../../project-folder.ts";
@@ -126,7 +127,7 @@ function checkDependencies(ports: Ports, root: string, mvn: string): void {
     root,
   );
   if (run.exitCode !== 0) {
-    const detail = (run.stderr || run.stdout).trim();
+    const detail = failureDetail(mvn, run);
     throw new Refusal(
       `\`${mvn} dependency:tree\` failed (exit code ${String(run.exitCode)})${detail === "" ? "" : `:\n${detail}`}`,
     );

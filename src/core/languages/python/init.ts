@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { adoptionCheckSection, type UsualCauses } from "../../adoption-check.ts";
 import type { WrittenFile } from "../../adoption-docs.ts";
 import { readProjectSettings, runCheckSteps, type StepResult } from "../../check.ts";
+import { failureDetail } from "../../failure-detail.ts";
 import { indentOf, jsonObject, Refusal, type InitResult } from "../../init-support.ts";
 import type { Ports } from "../../ports.ts";
 import { initFolder } from "../../project-folder.ts";
@@ -328,7 +329,9 @@ export function initPython(
     for (const [path, text] of plan.files) ports.fs.writeText(join(root, path), text);
     const lock = ports.runner.run("uv", ["lock"], root);
     if (lock.exitCode !== 0) {
-      throw new Refusal(`the files were written, but \`uv lock\` failed:\n${lock.stderr.trim()}`);
+      throw new Refusal(
+        `the files were written, but \`uv lock\` failed:\n${failureDetail("uv", lock)}`,
+      );
     }
     let counts: BaselineCounts;
     try {
