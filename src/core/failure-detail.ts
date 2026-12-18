@@ -1,7 +1,7 @@
 import type { RunResult } from "./ports.ts";
 
 const TAIL_LINES = 20;
-const JVM_PICKED_UP = /^Picked up [A-Z0-9_]+:/;
+const JVM_PICKED_UP = /^(?:NOTE:\s+)?Picked up [A-Z0-9_]+:/;
 const MAVEN_BINARY = /^(?:mvn|mvnw)(?:\.(?:cmd|bat|sh))?$/i;
 const MAVEN_BOILERPLATE =
   /^(?:BUILD FAILURE|-> \[Help \d+\]|To see the full stack trace|Re-run Maven|For more information|\[Help \d+\]\s)/;

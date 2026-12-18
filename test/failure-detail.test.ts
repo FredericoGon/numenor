@@ -348,9 +348,17 @@ describe("failureDetail", () => {
       failureDetail("npx", {
         exitCode: 2,
         stdout: "src/app.ts(1,1): error TS2322: bad type\n",
-        stderr: "Picked up JDK_JAVA_OPTIONS: --add-opens=java.base/java.lang=ALL-UNNAMED\n",
+        stderr: "NOTE: Picked up JDK_JAVA_OPTIONS: --add-opens=java.base/java.lang=ALL-UNNAMED\n",
       }),
     ).toBe("src/app.ts(1,1): error TS2322: bad type");
+
+    expect(
+      failureDetail("mvn", {
+        exitCode: 1,
+        stdout: "compiling...\nunexpected JVM abort\n",
+        stderr: "NOTE: Picked up JDK_JAVA_OPTIONS: -Dfile.encoding=UTF-8\n",
+      }),
+    ).toBe("compiling...\nunexpected JVM abort");
 
     const longStdout = Array.from({ length: 30 }, (_, i) => `out ${String(i + 1)}`).join("\n");
     const tail = failureDetail("uv", { exitCode: 2, stdout: `${longStdout}\n`, stderr: "" });
@@ -503,6 +511,31 @@ describe("replayed tool failures end to end", () => {
     expect(noErrorLinesCheck.exitCode).toBe(1);
     expect(noErrorLinesCheck.stdout).toContain(
       "clean test-compile: FAILED (exit code 1: unexpected JVM abort)",
+    );
+
+    const zeroExitCheckstyle = main(["check"], {
+      version: "0.4.1",
+      cwd: dir,
+      ports: {
+        runner: {
+          run(command, args, cwd) {
+            if (args.includes("checkstyle:check")) {
+              mkdirSync(join(cwd, "target"), { recursive: true });
+              writeFileSync(
+                join(cwd, "target/checkstyle-result.xml"),
+                `<?xml version="1.0" encoding="UTF-8"?>\n<checkstyle version="14.5.0"><file name="${join(cwd, "src/main/java/com/myapp/App.java")}"><error line="1" severity="error" message="Missing Javadoc" source="com.puppycrawl.tools.checkstyle.checks.javadoc.MissingJavadocTypeCheck"/></file></checkstyle>\n`,
+              );
+              return CAPTURED_JAVA.checkstyle.pass;
+            }
+            return javaRunner({}).run(command, args, cwd);
+          },
+        },
+      },
+    });
+    expect(zeroExitCheckstyle.exitCode).toBe(1);
+    expect(zeroExitCheckstyle.stdout).toContain("checkstyle:check: FAILED (exit code 0)\n");
+    expect(zeroExitCheckstyle.stdout).not.toContain(
+      "checkstyle:check: FAILED (exit code 0: [INFO]",
     );
   });
 

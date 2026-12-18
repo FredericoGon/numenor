@@ -253,7 +253,7 @@ export function javaFailureNote(
     if (broken.length > 0) return `broken — ${broken.join("; ")}`;
     if (run.exitCode === 0) return "the layer rules did not run";
   }
-  return failureSummaryLine(item.tool, run);
+  return run.exitCode === 0 ? undefined : failureSummaryLine(item.tool, run);
 }
 
 /** Checks that `pom.xml`'s marked `numenor` profile matches what the installed kit generates. */
