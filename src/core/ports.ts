@@ -38,6 +38,8 @@ export interface Git {
   changedFiles(root: string, rev: string): readonly string[];
   /** Initializes a throwaway git repository in `dir` and commits all its files, ignored ones included, with a local identity. */
   initSnapshot(dir: string): boolean;
+  /** The `paths` (relative to `root`, the project folder, possibly `../x`) that git ignores and does not track. */
+  ignoredFiles(root: string, paths: readonly string[]): readonly string[];
   /** Tracked paths (relative to `dir`) that differ from HEAD, or undefined when git fails. */
   modifiedFiles(dir: string): readonly string[] | undefined;
 }

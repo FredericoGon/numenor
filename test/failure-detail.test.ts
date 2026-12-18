@@ -210,6 +210,7 @@ function memoryPorts(root: string, files: Record<string, string>, runner: Proces
     showFile: () => undefined,
     changedFiles: () => [],
     initSnapshot: () => true,
+    ignoredFiles: () => [],
     modifiedFiles: () => [],
   };
   return {

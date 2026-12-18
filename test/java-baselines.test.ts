@@ -143,6 +143,7 @@ function memoryGit(fs: FileSystem & { files: Map<string, string> }): Git {
       snapshots.set(dir, snap);
       return true;
     },
+    ignoredFiles: () => [],
     modifiedFiles(dir) {
       const snap = snapshots.get(dir);
       if (snap === undefined) return undefined;
