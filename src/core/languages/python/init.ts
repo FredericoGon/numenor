@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { adoptionCheckSection, type UsualCauses } from "../../adoption-check.ts";
 import { existingPaths, type WrittenFile, writtenFileLists } from "../../adoption-docs.ts";
 import { readProjectSettings, runCheckSteps, type StepResult } from "../../check.ts";
+import { withWarnings, writeWarnings } from "../../ignored-files.ts";
 import { recordWrites, refusedResult, type UndoRecorder } from "../../init-undo.ts";
 import { failureDetail } from "../../failure-detail.ts";
 import { indentOf, jsonObject, Refusal, type InitResult } from "../../init-support.ts";
@@ -362,7 +363,12 @@ function runPythonInit(
   const settings = readProjectSettings(ports, root);
   if (typeof settings === "string") throw new Refusal(`the files were written, but ${settings}`);
   const { results } = runCheckSteps(root, kitVersion, settings, ports);
-  return { exitCode: 0, stdout: summary(plan, counts, docs, existedBefore, results), stderr: "" };
+  const warnings = writeWarnings(ports, root, undo.written());
+  return {
+    exitCode: 0,
+    stdout: withWarnings(summary(plan, counts, docs, existedBefore, results), warnings),
+    stderr: "",
+  };
 }
 
 export function initPython(

@@ -4,8 +4,12 @@
 
 **Blocked by:** 05 (both change `init`'s summary)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A project whose `.git/info/exclude` lists `package.json` gets a warning naming it (test)
-- [ ] A subfolder adoption whose root `CLAUDE.md` is ignored gets a warning naming it, and a line listing files outside the folder
-- [ ] A project with nothing ignored gets no warning
+- [x] A project whose `.git/info/exclude` lists `package.json` gets a warning naming it (test)
+- [x] A subfolder adoption whose root `CLAUDE.md` is ignored gets a warning naming it, and a line listing files outside the folder
+- [x] A project with nothing ignored gets no warning
+
+## Comments
+
+- New `Git.ignoredFiles` (`git check-ignore --stdin -z`; tracked files are not reported). Warnings are inserted before the closing `Next:` line by `src/core/ignored-files.ts`, for all three languages' `init` and for `upgrade` (files written through the file system port; `package-lock.json`/`uv.lock` written by tools are only checked for `init`).

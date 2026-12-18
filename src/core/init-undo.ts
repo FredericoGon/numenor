@@ -9,6 +9,8 @@ export interface UndoRecorder {
   readonly ports: Ports;
   /** Records a file a tool (not `init` itself) is about to write. */
   note(path: string): void;
+  /** Every file written so far, as absolute paths. */
+  written(): readonly string[];
   /** The undo commands, or an empty string when nothing was written. */
   commands(): string;
 }
@@ -25,8 +27,10 @@ function shellQuote(path: string): string {
 export function recordWrites(ports: Ports, location: ProjectLocation): UndoRecorder {
   const restore = new Set<string>();
   const remove = new Set<string>();
+  const written = new Set<string>();
   const note = (path: string): void => {
     const absolute = resolve(location.folder, path);
+    written.add(absolute);
     const alreadyRecorded = restore.has(absolute) || [...remove].some((r) => isWithin(r, absolute));
     if (alreadyRecorded) return;
     if (ports.fs.exists(absolute)) {
@@ -57,6 +61,7 @@ export function recordWrites(ports: Ports, location: ProjectLocation): UndoRecor
   return {
     ports: recording,
     note,
+    written: () => [...written],
     commands() {
       const lines: string[] = [];
       if (restore.size > 0) lines.push(`  git restore -- ${[...restore].map(show).join(" ")}`);

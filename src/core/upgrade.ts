@@ -2,6 +2,7 @@ import type { CliResult } from "./cli.ts";
 import { languageOf } from "./languages/language.ts";
 import { readProjectSettings } from "./check.ts";
 import type { Ports } from "./ports.ts";
+import { trackWrites, withWarnings, writeWarnings } from "./ignored-files.ts";
 import { findProject } from "./project-folder.ts";
 import { uncommittedChangesProblem } from "./uncommitted-changes.ts";
 import { upgradeFailure } from "./upgrade-support.ts";
@@ -19,5 +20,14 @@ export function upgrade(
   if (typeof settings === "string") return upgradeFailure(settings);
   const uncommitted = uncommittedChangesProblem(ports, root);
   if (uncommitted !== undefined) return upgradeFailure(uncommitted);
-  return languageOf(ports.languages, settings).upgrade(root, kitVersion, settings, ports);
+  const tracked = trackWrites(ports);
+  const result = languageOf(ports.languages, settings).upgrade(
+    root,
+    kitVersion,
+    settings,
+    tracked.ports,
+  );
+  if (result.exitCode !== 0) return result;
+  const warnings = writeWarnings(ports, root, tracked.written);
+  return { ...result, stdout: withWarnings(result.stdout, warnings) };
 }

@@ -42,6 +42,7 @@ const GIT: Git = {
   showFile: () => undefined,
   changedFiles: () => [],
   initSnapshot: () => true,
+  ignoredFiles: () => [],
   modifiedFiles: () => [],
 };
 

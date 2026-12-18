@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import type { Git } from "../core/ports.ts";
 
-function git(cwd: string, args: readonly string[], isolated = false) {
+function git(cwd: string, args: readonly string[], isolated = false, input?: string) {
   let env: NodeJS.ProcessEnv | undefined;
   if (isolated) {
     env = { ...process.env };
@@ -16,6 +16,7 @@ function git(cwd: string, args: readonly string[], isolated = false) {
     cwd,
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
+    ...(input === undefined ? {} : { input }),
     ...(env === undefined ? {} : { env }),
   });
 }
@@ -75,6 +76,12 @@ export const nodeGit: Git = {
       run.status === 0 ? run.stdout.split("\0").filter((name) => name !== "") : [],
     );
     return [...new Set(names)];
+  },
+  ignoredFiles(root, paths) {
+    if (paths.length === 0) return [];
+    const run = git(root, ["check-ignore", "--stdin", "-z"], false, `${paths.join("\0")}\0`);
+    if (run.status !== 0) return [];
+    return run.stdout.split("\0").filter((name) => name !== "");
   },
   initSnapshot(dir) {
     if (git(dir, ["init", "-q"], true).status !== 0) return false;

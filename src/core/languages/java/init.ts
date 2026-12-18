@@ -2,7 +2,8 @@ import { join } from "node:path";
 import { adoptionCheckSection, type UsualCauses } from "../../adoption-check.ts";
 import { existingPaths, type WrittenFile, writtenFileLists } from "../../adoption-docs.ts";
 import { readProjectSettings, runCheckSteps, type StepResult } from "../../check.ts";
-import { recordWrites, refusedResult } from "../../init-undo.ts";
+import { withWarnings, writeWarnings } from "../../ignored-files.ts";
+import { recordWrites, refusedResult, type UndoRecorder } from "../../init-undo.ts";
 import { failureDetail } from "../../failure-detail.ts";
 import { indentOf, jsonObject, Refusal, type InitResult } from "../../init-support.ts";
 import type { Ports } from "../../ports.ts";
@@ -259,6 +260,7 @@ function runJavaInit(
   cwd: string,
   kitVersion: string,
   ports: Ports,
+  undo: UndoRecorder,
 ): InitResult {
   const options = parseArgs(args);
   const location = initFolder(ports, cwd);
@@ -342,7 +344,12 @@ function runJavaInit(
     throw new Refusal(`the files were written, but ${writtenSettings}`);
   }
   const { results } = runCheckSteps(root, kitVersion, writtenSettings, ports);
-  return { exitCode: 0, stdout: summary(plan, counts, docs, existedBefore, results), stderr: "" };
+  const warnings = writeWarnings(ports, root, undo.written());
+  return {
+    exitCode: 0,
+    stdout: withWarnings(summary(plan, counts, docs, existedBefore, results), warnings),
+    stderr: "",
+  };
 }
 
 export function initJava(
@@ -355,7 +362,7 @@ export function initJava(
   const undo = location === undefined ? undefined : recordWrites(ports, location);
   try {
     if (undo === undefined) throw new Refusal("not inside a git repository");
-    return runJavaInit(args, cwd, kitVersion, undo.ports);
+    return runJavaInit(args, cwd, kitVersion, undo.ports, undo);
   } catch (error) {
     if (error instanceof Refusal) return refusedResult(error.message, undo);
     throw error;

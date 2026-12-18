@@ -126,6 +126,7 @@ function fakePorts(
     showFile: (_root, rev, path) => commits[rev]?.[path],
     changedFiles: () => gitOptions.changedFiles ?? [],
     initSnapshot: () => true,
+    ignoredFiles: () => [],
     modifiedFiles: () => [],
   };
 
