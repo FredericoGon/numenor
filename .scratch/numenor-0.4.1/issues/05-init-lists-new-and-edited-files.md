@@ -4,8 +4,13 @@
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A Java adoption lists `pom.xml` under Edited and `numenor.json` under Created
-- [ ] An adoption into a project with an existing `CLAUDE.md` lists it under Edited
-- [ ] The Python and TypeScript summaries do the same
+- [x] A Java adoption lists `pom.xml` under Edited and `numenor.json` under Created
+- [x] An adoption into a project with an existing `CLAUDE.md` lists it under Edited
+- [x] The Python and TypeScript summaries do the same
+
+## Comments
+
+- Existence is snapshotted before `init` writes: plan files and the lock file before the plan is written, docs files (`CLAUDE.md`, `docs/coding-standards.md`, `.gitignore`) before they are written. Java's baseline files are always Created.
+- `uv.lock` (Python) and `package-lock.json` (TypeScript) are now classified too, instead of the old fixed "(uv lock)" / "(npm install)" lines.

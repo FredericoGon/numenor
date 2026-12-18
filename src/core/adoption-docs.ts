@@ -117,3 +117,24 @@ export function adoptionFiles(
     ...extra,
   ];
 }
+
+/** The paths, relative to `root`, that exist now: take it before `init` writes them. */
+export function existingPaths(ports: Ports, root: string, paths: Iterable<string>): Set<string> {
+  return new Set([...paths].filter((path) => ports.fs.exists(join(root, path))));
+}
+
+/** The summary's two lists: files `init` created, and files already in the repository it edited. */
+export function writtenFileLists(
+  files: readonly string[],
+  existedBefore: ReadonlySet<string>,
+): string[] {
+  const created = files.filter((file) => !existedBefore.has(file));
+  const edited = files.filter((file) => existedBefore.has(file));
+  const lines: string[] = [];
+  if (created.length > 0) lines.push("Created:", ...created.map((file) => `  ${file}`));
+  if (edited.length > 0) {
+    if (lines.length > 0) lines.push("");
+    lines.push("Edited (already in the repository):", ...edited.map((file) => `  ${file}`));
+  }
+  return lines;
+}
