@@ -8,3 +8,7 @@
 
 - [ ] `npm view @fredericogon/numenor version` is 0.4.1
 - [ ] Fresh `init` and `check` pass in the three projects
+
+## Comments
+
+- Release prep: README updated for 05, 06 and 04 (the summary lists, the warnings, the undo commands). The repository has no changelog, so the release notes live in the tag and this spec. `NUMENOR_E2E=1 npm test` passed on the prep branch: 396 tests, all five end-to-end tests included.
