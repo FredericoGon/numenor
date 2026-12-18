@@ -97,6 +97,20 @@ function check(dir: string, failing: readonly Step[] = [], calls: string[] = [])
 }
 
 describe("numenor check on a TypeScript project", () => {
+  it("reports a step skipped for lack of a test script as skipped, not passed", () => {
+    const { dir } = adopted({}, {});
+    const calls: string[] = [];
+
+    const result = check(dir, [], calls);
+
+    expect(result.exitCode).toBe(0);
+    expect(calls).not.toContain("npm test");
+    expect(result.stdout).toContain("npm test: skipped (package.json has no `test` script)");
+    expect(result.stdout).toMatch(/skipped {2}npm test/);
+    expect(result.stdout).toMatch(/skipped {2}loosening guard/);
+    expect(result.stdout).toContain("All 9 steps passed, 2 skipped.");
+  });
+
   it("runs the TypeScript tools in order, printing each command, and passes", () => {
     const { dir } = adopted();
     const calls: string[] = [];
@@ -112,7 +126,7 @@ describe("numenor check on a TypeScript project", () => {
       "npm test",
     ]);
     expect(result.stdout).toContain("$ npx --no-install tsc --noEmit --pretty false");
-    expect(result.stdout).toContain("All 11 steps passed.");
+    expect(result.stdout).toContain("All 10 steps passed, 1 skipped.");
     expect(result.stdout).toMatch(/passed {2}module placement/);
     expect(result.stdout).not.toMatch(/ruff|basedpyright|lint-imports|pytest|uv /);
   });
@@ -130,7 +144,7 @@ describe("numenor check on a TypeScript project", () => {
 
     expect(result.exitCode).toBe(1);
     expect(result.stdout).toContain(`${name}: FAILED`);
-    expect(result.stdout).toContain("1 of 11 steps failed.");
+    expect(result.stdout).toContain("1 of 11 steps failed, 1 skipped.");
     expect(result.stdout).toMatch(new RegExp(`FAILED {2}${name}`));
   });
 
@@ -143,7 +157,7 @@ describe("numenor check on a TypeScript project", () => {
     expect(result.exitCode).toBe(1);
     expect(result.stdout).toContain("New files outside src/{core,adapters,entrypoints}:");
     expect(result.stdout).toContain("  src/new.ts");
-    expect(result.stdout).toContain("1 of 11 steps failed.");
+    expect(result.stdout).toContain("1 of 11 steps failed, 1 skipped.");
   });
 
   it("fails module placement for a legacy file that no longer exists", () => {
@@ -202,7 +216,7 @@ describe("numenor check on a TypeScript project", () => {
 
   it("init runs the check at the end: a pass is reported, a failure warns", () => {
     const { init } = adopted();
-    expect(init.stdout).toContain("The check passed: all 11 steps");
+    expect(init.stdout).toContain("The check passed: all 10 steps");
 
     const dir = mkdtempSync(join(tmpdir(), "numenor-check-ts-"));
     temps.push(dir);

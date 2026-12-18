@@ -576,7 +576,7 @@ public class LegacyHelper {
       );
       expect(init.stderr).toBe("");
       expect(init.exitCode).toBe(0);
-      expect(init.stdout).toContain("The check passed: all 12 steps");
+      expect(init.stdout).toContain("The check passed: all 11 steps");
       git(dir, "add", "-A");
       git(dir, "commit", "-q", "-m", "adopt");
       git(dir, "tag", "adopted");
@@ -589,7 +589,7 @@ public class LegacyHelper {
       const clean = numenor(dir, "check");
       expect(clean.stderr).toBe("");
       expect(clean.exitCode).toBe(0);
-      expect(clean.stdout).toContain("All 12 steps passed.");
+      expect(clean.stdout).toContain("All 11 steps passed, 1 skipped.");
       expect(clean.stdout).toContain("Running com.myapp.ProjectArchTest");
       expect(clean.stdout).not.toContain("GreetingMapperImpl");
       expect(clean.stdout).not.toContain("bad_openapi_dto");
@@ -703,7 +703,7 @@ public class Beta {
       expect(archFail.stdout).toContain("jakarta.persistence.Entity");
       expect(archFail.stdout).toContain("org.springframework.transaction.annotation.Transactional");
       expect(archFail.stdout).toContain("org.springframework.web.bind.annotation.RestController");
-      expect(archFail.stdout).toContain("1 of 12 steps failed.");
+      expect(archFail.stdout).toContain("1 of 12 steps failed, 1 skipped.");
       expect(existsSync(compiledArchClass)).toBe(false);
 
       rmSync(join(dir, "src/main/java/com/myapp/core/CoreViolations.java"));
@@ -750,7 +750,7 @@ public class CompileIssues {
       expect(compileFail.stdout).toContain("clean test-compile: FAILED (exit code 0:");
       expect(compileFail.stdout).toContain("ArrayEquals");
       expect(compileFail.stdout).toContain("NullAway");
-      expect(compileFail.stdout).toContain("1 of 12 steps failed.");
+      expect(compileFail.stdout).toContain("1 of 12 steps failed, 1 skipped.");
       expect(existsSync(compiledArchClass)).toBe(false);
       rmSync(join(dir, "src/main/java/com/myapp/core/CompileIssues.java"));
 

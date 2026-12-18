@@ -628,7 +628,7 @@ describe("Java baselines (CLI end to end with replayed output)", () => {
     expect(init.exitCode).toBe(0);
     expect(init.stderr).toBe("");
     expect(init.stdout).toContain("Baselines: 25 lint violations, 15 unformatted files.");
-    expect(init.stdout).toContain("The check passed: all 12 steps");
+    expect(init.stdout).toContain("The check passed: all 11 steps");
 
     const formatBaseline = JSON.parse(readFileSync(join(dir, JAVA_FORMAT_BASELINE), "utf8")) as {
       files: string[];
@@ -648,7 +648,7 @@ describe("Java baselines (CLI end to end with replayed output)", () => {
 
     const check = runCli(dir, runner, "check");
     expect(check.exitCode).toBe(0);
-    expect(check.stdout).toContain("All 12 steps passed.");
+    expect(check.stdout).toContain("All 11 steps passed, 1 skipped.");
   });
 
   it("fails on a new violation in a baselined file; fixing one makes its entry stale until --shrink", () => {
@@ -765,7 +765,7 @@ describe("Java baselines (CLI end to end with replayed output)", () => {
     // 4. Check now passes.
     const afterShrink = runCli(dir, runner, "check");
     expect(afterShrink.exitCode).toBe(0);
-    expect(afterShrink.stdout).toContain("All 12 steps passed.");
+    expect(afterShrink.stdout).toContain("All 11 steps passed, 1 skipped.");
   });
 
   it("records all 35 unformatted files (> 32) in format.json while leaving project files, git state and temp copies clean", () => {
@@ -826,7 +826,7 @@ describe("Java baselines (CLI end to end with replayed output)", () => {
 
     const check = runCli(dir, runner, "check");
     expect(check.exitCode).toBe(0);
-    expect(check.stdout).toContain("All 12 steps passed.");
+    expect(check.stdout).toContain("All 11 steps passed, 1 skipped.");
     expect(sh(dir, "git", "status", "--porcelain")).toBe("");
     for (const [file, text] of Object.entries(beforeSources)) {
       expect(readFileSync(join(dir, file), "utf8")).toBe(text);
@@ -1084,7 +1084,7 @@ describe("Java baselines (CLI end to end with replayed output)", () => {
 
     const afterCheck = runCli(dir, runner, "check");
     expect(afterCheck.exitCode).toBe(0);
-    expect(afterCheck.stdout).toContain("All 12 steps passed.");
+    expect(afterCheck.stdout).toContain("All 11 steps passed, 1 skipped.");
 
     const afterReport = runCli(dir, runner, "baseline", "--report");
     expect(afterReport.exitCode).toBe(0);

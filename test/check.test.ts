@@ -138,7 +138,7 @@ describe("numenor check", () => {
       "uv run --group numenor lint-imports --config .numenor/importlinter.toml",
       "uv run --group numenor python -m pytest -o strict=true --import-mode=importlib -ra --cov --cov-branch",
     ]);
-    expect(result.stdout).toContain("All 11 steps passed.");
+    expect(result.stdout).toContain("All 10 steps passed, 1 skipped.");
   });
 
   it("shows a lint error, a type error and a failing test in one summary", () => {
@@ -151,7 +151,7 @@ describe("numenor check", () => {
     expect(result.stdout).toMatch(/FAILED {2}basedpyright/);
     expect(result.stdout).toMatch(/FAILED {2}pytest/);
     expect(result.stdout).toMatch(/passed {2}lint-imports/);
-    expect(result.stdout).toContain("3 of 11 steps failed.");
+    expect(result.stdout).toContain("3 of 11 steps failed, 1 skipped.");
     expect(result.stdout).toContain("F401");
   });
 
@@ -278,7 +278,7 @@ describe("the baselines", () => {
     const result = check(setup);
 
     expect(result.exitCode).toBe(0);
-    expect(result.stdout).toContain("All 11 steps passed.");
+    expect(result.stdout).toContain("All 10 steps passed, 1 skipped.");
   });
 
   it("report their counts at the end of init", () => {
@@ -468,7 +468,7 @@ describe("the architecture ratchet", () => {
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toMatch(/passed {2}lint-imports/);
     expect(result.stdout).toMatch(/passed {2}module placement/);
-    expect(result.stdout).toContain("All 11 steps passed.");
+    expect(result.stdout).toContain("All 10 steps passed, 1 skipped.");
   });
 
   it("fails the check when core imports a legacy module or requests, or adapters import entrypoints", () => {
@@ -545,7 +545,7 @@ describe("the architecture ratchet", () => {
     });
 
     expect(after.exitCode).toBe(0);
-    expect(after.stdout).toContain("All 11 steps passed.");
+    expect(after.stdout).toContain("All 10 steps passed, 1 skipped.");
   });
 });
 
