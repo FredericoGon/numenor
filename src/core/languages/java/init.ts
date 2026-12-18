@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { adoptionCheckSection, type UsualCauses } from "../../adoption-check.ts";
-import type { WrittenFile } from "../../adoption-docs.ts";
+import { existingPaths, type WrittenFile, writtenFileLists } from "../../adoption-docs.ts";
 import { readProjectSettings, runCheckSteps, type StepResult } from "../../check.ts";
 import { indentOf, jsonObject, Refusal, type InitResult } from "../../init-support.ts";
 import type { Ports } from "../../ports.ts";
@@ -220,12 +220,14 @@ function summary(
   plan: Plan,
   counts: JavaBaselineCounts,
   docs: readonly WrittenFile[],
+  existedBefore: ReadonlySet<string>,
   checkResults: readonly StepResult[],
 ): string {
   const lines = [
-    "Númenor adopted (Java). Wrote or changed:",
-    ...[...plan.files.keys(), ...counts.filesWritten, ...docs.map((doc) => doc.path)].map(
-      (file) => `  ${file}`,
+    "Númenor adopted (Java).",
+    ...writtenFileLists(
+      [...plan.files.keys(), ...counts.filesWritten, ...docs.map((doc) => doc.path)],
+      existedBefore,
     ),
     "",
     `Architecture: ${String(plan.legacyModules.length)} legacy modules in numenor.json.`,
@@ -316,6 +318,7 @@ export function initJava(
       plan.files.set(path, text);
     }
 
+    const existedBefore = existingPaths(ports, root, plan.files.keys());
     for (const [path, text] of plan.files) ports.fs.writeText(join(root, path), text);
     const counts = recordBaselinesOrRefuse(ports, root, settings);
     const docs = javaAdoptionDocs(
@@ -325,13 +328,20 @@ export function initJava(
       plan.legacyModules.length,
       counts,
     );
+    for (const path of existingPaths(
+      ports,
+      root,
+      docs.map((doc) => doc.path),
+    )) {
+      existedBefore.add(path);
+    }
     for (const doc of docs) ports.fs.writeText(join(root, doc.path), doc.text);
     const writtenSettings = readProjectSettings(ports, root);
     if (typeof writtenSettings === "string") {
       throw new Refusal(`the files were written, but ${writtenSettings}`);
     }
     const { results } = runCheckSteps(root, kitVersion, writtenSettings, ports);
-    return { exitCode: 0, stdout: summary(plan, counts, docs, results), stderr: "" };
+    return { exitCode: 0, stdout: summary(plan, counts, docs, existedBefore, results), stderr: "" };
   } catch (error) {
     if (error instanceof Refusal) {
       return { exitCode: 1, stdout: "", stderr: `numenor init: ${error.message}\n` };

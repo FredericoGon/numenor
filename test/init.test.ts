@@ -108,6 +108,19 @@ describe("numenor init on a clean Python project", () => {
     expect(uv.calls).toContain("uv lock");
   });
 
+  it("lists new files under Created and files already in the repository under Edited", () => {
+    const dir = repo({ "script.py": "print('hi')\n", "CLAUDE.md": "# Notes\n" });
+
+    const result = init(dir, FLAGS, fakeUv());
+
+    const [created = "", edited = ""] = result.stdout
+      .split("Created:\n")[1]
+      ?.split("Edited (already in the repository):\n") ?? [""];
+    expect(created).toContain("  numenor.json\n");
+    expect(created).not.toContain("CLAUDE.md");
+    expect(edited.split("\n\n")[0]).toContain("  CLAUDE.md");
+  });
+
   it("creates a minimal pyproject with the dependency group and the extends lines", () => {
     const dir = repo({ "script.py": "" });
     init(dir);
