@@ -370,7 +370,7 @@ describe("numenor check on a Java project (replayed tool output)", () => {
     expect(result.stdout).toContain(
       "$ mvn -B -ntp -Pnumenor test -DexcludedGroups=numenor-architecture",
     );
-    expect(result.stdout).toContain("All 12 steps passed.");
+    expect(result.stdout).toContain("All 11 steps passed, 1 skipped.");
     expect(result.stdout).toMatch(/passed {2}layer packages are @NullMarked/);
     expect(result.stdout).toMatch(/passed {2}module placement/);
   });
@@ -409,7 +409,7 @@ describe("numenor check on a Java project (replayed tool output)", () => {
       "spotless: FAILED (exit code 0: unformatted files not in format baseline)",
     );
     expect(result.stdout).toContain("  src/main/java/com/myapp/App.java");
-    expect(result.stdout).toContain("1 of 12 steps failed.");
+    expect(result.stdout).toContain("1 of 12 steps failed, 1 skipped.");
     expect(readFileSync(join(dir, "src/main/java/com/myapp/App.java"), "utf8")).toBe(before);
   });
 
@@ -418,8 +418,10 @@ describe("numenor check on a Java project (replayed tool output)", () => {
     const result = runCheck(dir, { checkstyle: CAPTURED.checkstyle.fail });
 
     expect(result.exitCode).toBe(1);
-    expect(result.stdout).toContain("checkstyle:check: FAILED (exit code 1)");
-    expect(result.stdout).toContain("1 of 12 steps failed.");
+    expect(result.stdout).toContain(
+      "checkstyle:check: FAILED (exit code 1: Failed to execute goal org.apache.maven.plugins:maven-checkstyle-plugin:3.6.0:check (default-cli) on project myapp: Failed during checkstyle execution: There are 14 errors reported by Checkstyle 14.5.0 with .numenor/checkstyle.xml ruleset.)",
+    );
+    expect(result.stdout).toContain("1 of 12 steps failed, 1 skipped.");
   });
 
   it("fails clean test-compile on Error Prone and NullAway diagnostics even when Maven exits 0, with and without column", () => {
@@ -430,7 +432,7 @@ describe("numenor check on a Java project (replayed tool output)", () => {
     expect(capturedWarnings.stdout).toContain(
       "clean test-compile: FAILED (exit code 0: 5 diagnostics (ArrayEquals, InvalidPatternSyntax, MissingOverride, NullAway))",
     );
-    expect(capturedWarnings.stdout).toContain("1 of 12 steps failed.");
+    expect(capturedWarnings.stdout).toContain("1 of 12 steps failed, 1 skipped.");
 
     const epWithCol = runCheck(dir, {
       compile: {
@@ -493,14 +495,14 @@ describe("numenor check on a Java project (replayed tool output)", () => {
     expect(fileViolation.stdout).toContain(
       "archunit: FAILED (exit code 1: broken — coreDoesNotDependOnOutsideWorld)",
     );
-    expect(fileViolation.stdout).toContain("1 of 12 steps failed.");
+    expect(fileViolation.stdout).toContain("1 of 12 steps failed, 1 skipped.");
 
     const adapterViolation = runCheck(dir, { archunit: CAPTURED.archunit.failCoreUsesAdapter });
     expect(adapterViolation.exitCode).toBe(1);
     expect(adapterViolation.stdout).toContain(
       "archunit: FAILED (exit code 1: broken — layersRespectDependencyDirection)",
     );
-    expect(adapterViolation.stdout).toContain("1 of 12 steps failed.");
+    expect(adapterViolation.stdout).toContain("1 of 12 steps failed, 1 skipped.");
   });
 
   it("fails archunit when Maven exits 0 without the layer rules having run and passed", () => {
@@ -524,7 +526,7 @@ describe("numenor check on a Java project (replayed tool output)", () => {
         "archunit: FAILED (exit code 0: the layer rules did not run)",
       );
       expect(result.stdout, name).toContain("skipTests");
-      expect(result.stdout, name).toContain("1 of 12 steps failed.");
+      expect(result.stdout, name).toContain("1 of 12 steps failed, 1 skipped.");
     }
 
     // maven.test.failure.ignore: the rules run and fail, and Maven still exits 0.
@@ -550,8 +552,10 @@ describe("numenor check on a Java project (replayed tool output)", () => {
       tests: { exitCode: 1, stdout: "[ERROR] Tests run: 1, Failures: 1\n", stderr: "" },
     });
     expect(failingTests.exitCode).toBe(1);
-    expect(failingTests.stdout).toContain("mvn test: FAILED (exit code 1)");
-    expect(failingTests.stdout).toContain("1 of 12 steps failed.");
+    expect(failingTests.stdout).toContain(
+      "mvn test: FAILED (exit code 1: Tests run: 1, Failures: 1)",
+    );
+    expect(failingTests.stdout).toContain("1 of 12 steps failed, 1 skipped.");
   });
 
   it("deletes target/test-classes/<base>/NumenorArchitectureTest.class after the last Maven step, pass or fail", () => {
@@ -603,13 +607,13 @@ describe("numenor check on a Java project (replayed tool output)", () => {
     const editedPom = runCheck(dir);
     expect(editedPom.exitCode).toBe(1);
     expect(editedPom.stdout).toContain("pom.xml (numenor profile)");
-    expect(editedPom.stdout).toContain("1 of 12 steps failed.");
+    expect(editedPom.stdout).toContain("1 of 12 steps failed, 1 skipped.");
 
     write(dir, { "pom.xml": cleanPom, ".numenor/checkstyle.xml": "<module/>\n" });
     const editedKit = runCheck(dir);
     expect(editedKit.exitCode).toBe(1);
     expect(editedKit.stdout).toContain(".numenor/checkstyle.xml");
-    expect(editedKit.stdout).toContain("1 of 12 steps failed.");
+    expect(editedKit.stdout).toContain("1 of 12 steps failed, 1 skipped.");
   });
 
   it("fails the @NullMarked step for a new unmarked layer package or a removed @NullMarked", () => {
@@ -623,7 +627,7 @@ describe("numenor check on a Java project (replayed tool output)", () => {
     expect(unmarked.exitCode).toBe(1);
     expect(unmarked.stdout).toContain("layer packages are @NullMarked: FAILED");
     expect(unmarked.stdout).toContain("  src/main/java/com/myapp/core/sub");
-    expect(unmarked.stdout).toContain("1 of 12 steps failed.");
+    expect(unmarked.stdout).toContain("1 of 12 steps failed, 1 skipped.");
 
     write(dir, {
       "src/main/java/com/myapp/core/sub/package-info.java":
@@ -641,7 +645,7 @@ describe("numenor check on a Java project (replayed tool output)", () => {
     const removed = runCheck(dir);
     expect(removed.exitCode).toBe(1);
     expect(removed.stdout).toContain("  src/main/java/com/myapp/core");
-    expect(removed.stdout).toContain("1 of 12 steps failed.");
+    expect(removed.stdout).toContain("1 of 12 steps failed, 1 skipped.");
   });
 
   it("fails module placement for a new .java file outside the layers and for a deleted legacy file", () => {
@@ -656,7 +660,7 @@ describe("numenor check on a Java project (replayed tool output)", () => {
       "New files outside src/main/java/com/myapp/{core,adapters,entrypoints}:",
     );
     expect(unlisted.stdout).toContain("  src/main/java/com/myapp/Extra.java");
-    expect(unlisted.stdout).toContain("1 of 12 steps failed.");
+    expect(unlisted.stdout).toContain("1 of 12 steps failed, 1 skipped.");
 
     rmSync(join(dir, "src/main/java/com/myapp/Extra.java"));
     rmSync(join(dir, "src/main/java/com/myapp/App.java"));
@@ -665,6 +669,6 @@ describe("numenor check on a Java project (replayed tool output)", () => {
     expect(stale.exitCode).toBe(1);
     expect(stale.stdout).toContain("These legacy modules no longer exist:");
     expect(stale.stdout).toContain("src/main/java/com/myapp/App.java");
-    expect(stale.stdout).toContain("1 of 12 steps failed.");
+    expect(stale.stdout).toContain("1 of 12 steps failed, 1 skipped.");
   });
 });

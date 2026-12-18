@@ -1,8 +1,9 @@
 import { dirname, join } from "node:path";
 import { adoptionCheckSection, type UsualCauses } from "../../adoption-check.ts";
-import type { WrittenFile } from "../../adoption-docs.ts";
+import { existingPaths, type WrittenFile, writtenFileLists } from "../../adoption-docs.ts";
 import { readProjectSettings, runCheckSteps, type StepResult } from "../../check.ts";
 import { recordWrites, refusedResult, type UndoRecorder } from "../../init-undo.ts";
+import { failureDetail } from "../../failure-detail.ts";
 import { indentOf, jsonObject, Refusal, type InitResult } from "../../init-support.ts";
 import { initFolder, type ProjectLocation } from "../../project-folder.ts";
 import { findTypescriptLegacyFiles } from "./placement.ts";
@@ -345,12 +346,15 @@ function summary(
   plan: Plan,
   docs: readonly WrittenFile[],
   counts: TypescriptBaselineCounts,
+  existedBefore: ReadonlySet<string>,
   checkResults: readonly StepResult[],
 ): string {
   const lines = [
-    "Númenor adopted (TypeScript). Wrote or changed:",
-    ...[...plan.files.keys(), ...docs.map((doc) => doc.path)].map((file) => `  ${file}`),
-    "  package-lock.json (npm install)",
+    "Númenor adopted (TypeScript).",
+    ...writtenFileLists(
+      [...plan.files.keys(), ...docs.map((doc) => doc.path), "package-lock.json"],
+      existedBefore,
+    ),
     "",
     `Architecture: ${String(plan.legacyModules.length)} legacy modules in numenor.json.`,
     `Baselines: ${String(counts.lint)} lint violations, ${String(counts.format)} unformatted files, ${String(counts.types)} type errors.`,
@@ -373,29 +377,35 @@ function runTypescriptInit(
   ports: Ports,
   undo: UndoRecorder,
 ): InitResult {
-  {
-    const options = parseArgs(args);
-    const location = initFolder(ports, cwd);
-    if (location === undefined) throw new Refusal("not inside a git repository");
-    const root = location.folder;
-    const manifest = checkEnvironment(ports, location);
-    const plan = planInit(ports, root, options, kitVersion, manifest);
-    for (const [path, text] of plan.files) ports.fs.writeText(join(root, path), text);
-    const docs = typescriptAdoptionDocs(ports, location, plan.legacyModules.length);
-    for (const doc of docs) ports.fs.writeText(join(root, doc.path), doc.text);
-    undo.note(join(root, "package-lock.json"));
-    const install = ports.runner.run("npm", ["install"], root);
-    if (install.exitCode !== 0) {
-      throw new Refusal(
-        `the files were written, but \`npm install\` failed:\n${install.stderr.trim()}`,
-      );
-    }
-    const counts = recordBaselinesOrRefuse(ports, root);
-    const settings = readProjectSettings(ports, root);
-    if (typeof settings === "string") throw new Refusal(`the files were written, but ${settings}`);
-    const { results } = runCheckSteps(root, kitVersion, settings, ports);
-    return { exitCode: 0, stdout: summary(plan, docs, counts, results), stderr: "" };
+  const options = parseArgs(args);
+  const location = initFolder(ports, cwd);
+  if (location === undefined) throw new Refusal("not inside a git repository");
+  const root = location.folder;
+  const manifest = checkEnvironment(ports, location);
+  const plan = planInit(ports, root, options, kitVersion, manifest);
+  const existedBefore = existingPaths(ports, root, [...plan.files.keys(), "package-lock.json"]);
+  for (const [path, text] of plan.files) ports.fs.writeText(join(root, path), text);
+  const docs = typescriptAdoptionDocs(ports, location, plan.legacyModules.length);
+  for (const path of existingPaths(
+    ports,
+    root,
+    docs.map((doc) => doc.path),
+  )) {
+    existedBefore.add(path);
   }
+  for (const doc of docs) ports.fs.writeText(join(root, doc.path), doc.text);
+  undo.note(join(root, "package-lock.json"));
+  const install = ports.runner.run("npm", ["install"], root);
+  if (install.exitCode !== 0) {
+    throw new Refusal(
+      `the files were written, but \`npm install\` failed:\n${failureDetail("npm", install)}`,
+    );
+  }
+  const counts = recordBaselinesOrRefuse(ports, root);
+  const settings = readProjectSettings(ports, root);
+  if (typeof settings === "string") throw new Refusal(`the files were written, but ${settings}`);
+  const { results } = runCheckSteps(root, kitVersion, settings, ports);
+  return { exitCode: 0, stdout: summary(plan, docs, counts, existedBefore, results), stderr: "" };
 }
 
 export function initTypescript(

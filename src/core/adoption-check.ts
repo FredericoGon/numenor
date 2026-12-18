@@ -10,7 +10,13 @@ export function adoptionCheckSection(
 ): string[] {
   const failed = results.filter((result) => !result.ok);
   if (failed.length === 0) {
-    return [`The check passed: all ${String(results.length)} steps of \`numenor check\` pass.`];
+    const skipped = results.filter((result) => result.skipped === true).length;
+    const passed = results.length - skipped;
+    return [
+      skipped === 0
+        ? `The check passed: all ${String(passed)} steps of \`numenor check\` pass.`
+        : `The check passed: all ${String(passed)} steps of \`numenor check\` pass, ${String(skipped)} skipped.`,
+    ];
   }
   const causes = failed.flatMap((result) =>
     result.cause === undefined ? (usualCauses.get(result.name) ?? []) : [result.cause],

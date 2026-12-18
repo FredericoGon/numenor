@@ -4,9 +4,9 @@
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A check run off a branch with no base (guard skipped) shows `skipped  loosening guard` and exits 0
-- [ ] A skipped tool step shows `skipped`, not `passed`
-- [ ] The counts in the last line exclude skipped steps from "passed"
-- [ ] E2e and unit tests that match the summary text are updated
+- [x] A check run off a branch with no base (guard skipped) shows `skipped  loosening guard` and exits 0
+- [x] A skipped tool step shows `skipped`, not `passed`
+- [x] The counts in the last line exclude skipped steps from "passed"
+- [x] E2e and unit tests that match the summary text are updated

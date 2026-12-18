@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import type { CliResult } from "../../cli.ts";
+import { failureDetail } from "../../failure-detail.ts";
 import type { Ports } from "../../ports.ts";
 import { rewriteKitFolder, upgradeFailure, upgradeReport } from "../../upgrade-support.ts";
 import { dependencyPins, generateNumenorDir } from "./kit-files.ts";
@@ -43,7 +44,7 @@ export function upgradePython(
   const lock = ports.runner.run("uv", ["lock"], root);
   if (lock.exitCode !== 0) {
     return upgradeFailure(
-      `the kit-owned files were rewritten, but \`uv lock\` failed:\n${lock.stderr.trim()}`,
+      `the kit-owned files were rewritten, but \`uv lock\` failed:\n${failureDetail("uv", lock)}`,
     );
   }
   let added: string[];

@@ -467,7 +467,7 @@ describe("TypeScript baselines (commands end to end)", { timeout: 30_000 }, () =
     expect(shrink.stdout).toContain("Removed 3 stale baseline entries");
 
     const after = run(dir, "check");
-    expect(after.stdout).toContain("All 11 steps passed.");
+    expect(after.stdout).toContain("All 10 steps passed, 1 skipped.");
     expect(readFileSync(join(dir, ".prettierignore"), "utf8")).not.toContain("ugly");
   });
 

@@ -1,4 +1,5 @@
 import { dirname, isAbsolute, join, relative } from "node:path";
+import { failureDetail } from "../../failure-detail.ts";
 import { Refusal } from "../../init-support.ts";
 import type { FileSystem, Ports, RunResult } from "../../ports.ts";
 import { serializeSettings } from "../../settings.ts";
@@ -238,7 +239,7 @@ export type CheckstyleRead =
 /** Reads Checkstyle rule counts after a `checkstyle:check` run. */
 export function readCheckstyleCounts(ports: Ports, root: string, run: RunResult): CheckstyleRead {
   if (run.exitCode === null || (run.exitCode !== 0 && run.exitCode !== 1)) {
-    const detail = (run.stderr || run.stdout).trim();
+    const detail = failureDetail("mvn", run);
     return {
       status: "error",
       message: `checkstyle:check failed (exit code ${String(run.exitCode)})${detail === "" ? "" : `:\n${detail}`}`,
@@ -248,18 +249,19 @@ export function readCheckstyleCounts(ports: Ports, root: string, run: RunResult)
   if (ports.fs.exists(reportPath)) {
     const counts = parseCheckstyleXml(ports.fs, root, ports.fs.readText(reportPath));
     if (run.exitCode !== 0 && Object.keys(counts).length === 0) {
+      const detail = failureDetail("mvn", run);
       return {
         status: "error",
-        message:
-          "checkstyle:check exited non-zero with no violations in target/checkstyle-result.xml",
+        message: `checkstyle:check exited non-zero with no violations in target/checkstyle-result.xml${detail === "" ? "" : `:\n${detail}`}`,
       };
     }
     return { status: "ok", counts };
   }
   if (run.exitCode === 0) return { status: "ok", counts: {} };
+  const detail = failureDetail("mvn", run);
   return {
     status: "error",
-    message: "checkstyle:check failed without writing target/checkstyle-result.xml",
+    message: `checkstyle:check failed without writing target/checkstyle-result.xml${detail === "" ? "" : `:\n${detail}`}`,
   };
 }
 
@@ -525,7 +527,7 @@ function measureJavaViolations(
   const mvn = mavenCommand(ports, root);
   const formatRun = runSpotlessInCopy(ports, root);
   if (formatRun.exitCode !== 0 || formatRun.files === undefined) {
-    const detail = (formatRun.stderr || formatRun.stdout).trim();
+    const detail = failureDetail(mvn, formatRun);
     throw new JavaToolFailure(
       `\`${mvn} ${[...MAVEN_PREFIX, "spotless:apply"].join(" ")}\` failed${detail === "" ? "" : `:\n${detail}`}`,
     );
@@ -533,7 +535,7 @@ function measureJavaViolations(
 
   const compileRun = ports.runner.run(mvn, [...MAVEN_PREFIX, "clean", "test-compile"], root);
   if (compileRun.exitCode !== 0) {
-    const detail = (compileRun.stderr || compileRun.stdout).trim();
+    const detail = failureDetail(mvn, compileRun);
     throw new JavaToolFailure(
       `\`${mvn} ${[...MAVEN_PREFIX, "clean", "test-compile"].join(" ")}\` failed${detail === "" ? "" : `:\n${detail}`}`,
     );
@@ -719,7 +721,7 @@ export function shrinkJavaBaselines(
       if (hasErrorProne) {
         const compileRun = ports.runner.run(mvn, [...MAVEN_PREFIX, "clean", "test-compile"], root);
         if (compileRun.exitCode !== 0) {
-          const detail = (compileRun.stderr || compileRun.stdout).trim();
+          const detail = failureDetail(mvn, compileRun);
           throw new JavaToolFailure(
             `\`${mvn} ${[...MAVEN_PREFIX, "clean", "test-compile"].join(" ")}\` failed${detail === "" ? "" : `:\n${detail}`}`,
           );
@@ -760,7 +762,7 @@ export function shrinkJavaBaselines(
     if (formatBaseline.length > 0) {
       const formatRun = runSpotlessInCopy(ports, root);
       if (formatRun.exitCode !== 0 || formatRun.files === undefined) {
-        const detail = (formatRun.stderr || formatRun.stdout).trim();
+        const detail = failureDetail(mvn, formatRun);
         throw new JavaToolFailure(
           `\`${mvn} ${[...MAVEN_PREFIX, "spotless:apply"].join(" ")}\` failed${detail === "" ? "" : `:\n${detail}`}`,
         );
