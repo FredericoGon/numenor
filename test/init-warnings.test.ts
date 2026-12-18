@@ -71,7 +71,7 @@ function javaRunner(failBaselines: boolean): ProcessRunner {
 const JAVA = ["init", "--java", "--pattern", "hexagonal", "--package", "com.myapp"];
 
 describe("init warns about ignored files and files outside the project", () => {
-  it("names an ignored file the project's own package", () => {
+  it("names an ignored file of the project", () => {
     const dir = repo({ "pom.xml": POM });
     writeFileSync(join(dir, ".git/info/exclude"), "pom.xml\n!numenor.json\n");
     sh(dir, "git", "rm", "-q", "--cached", "pom.xml");
