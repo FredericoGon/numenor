@@ -4,9 +4,16 @@
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A Java `init` whose baselines step fails prints undo commands; running them leaves `git status` clean (test)
-- [ ] The same for a Python and a TypeScript `init` that fail after writing
-- [ ] In a subfolder adoption, paths outside the folder (the root guidance file) are included
-- [ ] A refusal before writing (for example missing JSpecify) prints no undo
+- [x] A Java `init` whose baselines step fails prints undo commands; running them leaves `git status` clean (test)
+- [x] The same for a Python and a TypeScript `init` that fail after writing
+- [x] In a subfolder adoption, paths outside the folder (the root guidance file) are included
+- [x] A refusal before writing (for example missing JSpecify) prints no undo
+
+## Comments
+
+- New `src/core/init-undo.ts`: `recordWrites` wraps the file system for the length of `init` and remembers each write as an edited tracked file (known at HEAD → `git restore`) or a new file / topmost new folder (`rm -r`). Each language's `init*` now wraps an inner run and, on a `Refusal`, appends the commands via `refusedResult`; nothing written means no undo.
+- Files written by tools, not by `init` (`uv.lock`, `package-lock.json`), are noted with `undo.note` before the tool runs; `rm -r` entries that don't exist at the end are left out.
+- The subfolder criterion (root guidance file as `../CLAUDE.md`) is tested on the recorder directly, because every real failure happens before the guidance file is written.
+- Tests: `test/init-undo.test.ts`.

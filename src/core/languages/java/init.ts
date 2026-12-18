@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { adoptionCheckSection, type UsualCauses } from "../../adoption-check.ts";
 import type { WrittenFile } from "../../adoption-docs.ts";
 import { readProjectSettings, runCheckSteps, type StepResult } from "../../check.ts";
+import { recordWrites, refusedResult } from "../../init-undo.ts";
 import { indentOf, jsonObject, Refusal, type InitResult } from "../../init-support.ts";
 import type { Ports } from "../../ports.ts";
 import { initFolder } from "../../project-folder.ts";
@@ -250,13 +251,13 @@ function summary(
   return lines.join("\n");
 }
 
-export function initJava(
+function runJavaInit(
   args: readonly string[],
   cwd: string,
   kitVersion: string,
   ports: Ports,
 ): InitResult {
-  try {
+  {
     const options = parseArgs(args);
     const location = initFolder(ports, cwd);
     if (location === undefined) throw new Refusal("not inside a git repository");
@@ -332,10 +333,22 @@ export function initJava(
     }
     const { results } = runCheckSteps(root, kitVersion, writtenSettings, ports);
     return { exitCode: 0, stdout: summary(plan, counts, docs, results), stderr: "" };
+  }
+}
+
+export function initJava(
+  args: readonly string[],
+  cwd: string,
+  kitVersion: string,
+  ports: Ports,
+): InitResult {
+  const location = initFolder(ports, cwd);
+  const undo = location === undefined ? undefined : recordWrites(ports, location);
+  try {
+    if (undo === undefined) throw new Refusal("not inside a git repository");
+    return runJavaInit(args, cwd, kitVersion, undo.ports);
   } catch (error) {
-    if (error instanceof Refusal) {
-      return { exitCode: 1, stdout: "", stderr: `numenor init: ${error.message}\n` };
-    }
+    if (error instanceof Refusal) return refusedResult(error.message, undo);
     throw error;
   }
 }

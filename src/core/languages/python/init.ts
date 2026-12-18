@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { adoptionCheckSection, type UsualCauses } from "../../adoption-check.ts";
 import type { WrittenFile } from "../../adoption-docs.ts";
 import { readProjectSettings, runCheckSteps, type StepResult } from "../../check.ts";
+import { recordWrites, refusedResult, type UndoRecorder } from "../../init-undo.ts";
 import { indentOf, jsonObject, Refusal, type InitResult } from "../../init-support.ts";
 import type { Ports } from "../../ports.ts";
 import { initFolder } from "../../project-folder.ts";
@@ -312,13 +313,14 @@ function summary(
   return lines.join("\n");
 }
 
-export function initPython(
+function runPythonInit(
   args: readonly string[],
   cwd: string,
   kitVersion: string,
   ports: Ports,
+  undo: UndoRecorder,
 ): InitResult {
-  try {
+  {
     const options = parseArgs(args);
     const location = initFolder(ports, cwd);
     if (location === undefined) throw new Refusal("not inside a git repository");
@@ -326,6 +328,7 @@ export function initPython(
     checkEnvironment(ports, root);
     const plan = planInit(ports, root, options, kitVersion);
     for (const [path, text] of plan.files) ports.fs.writeText(join(root, path), text);
+    undo.note(join(root, "uv.lock"));
     const lock = ports.runner.run("uv", ["lock"], root);
     if (lock.exitCode !== 0) {
       throw new Refusal(`the files were written, but \`uv lock\` failed:\n${lock.stderr.trim()}`);
@@ -347,10 +350,22 @@ export function initPython(
     if (typeof settings === "string") throw new Refusal(`the files were written, but ${settings}`);
     const { results } = runCheckSteps(root, kitVersion, settings, ports);
     return { exitCode: 0, stdout: summary(plan, counts, docs, results), stderr: "" };
+  }
+}
+
+export function initPython(
+  args: readonly string[],
+  cwd: string,
+  kitVersion: string,
+  ports: Ports,
+): InitResult {
+  const location = initFolder(ports, cwd);
+  const undo = location === undefined ? undefined : recordWrites(ports, location);
+  try {
+    if (undo === undefined) throw new Refusal("not inside a git repository");
+    return runPythonInit(args, cwd, kitVersion, undo.ports, undo);
   } catch (error) {
-    if (error instanceof Refusal) {
-      return { exitCode: 1, stdout: "", stderr: `numenor init: ${error.message}\n` };
-    }
+    if (error instanceof Refusal) return refusedResult(error.message, undo);
     throw error;
   }
 }

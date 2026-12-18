@@ -2,6 +2,7 @@ import { dirname, join } from "node:path";
 import { adoptionCheckSection, type UsualCauses } from "../../adoption-check.ts";
 import type { WrittenFile } from "../../adoption-docs.ts";
 import { readProjectSettings, runCheckSteps, type StepResult } from "../../check.ts";
+import { recordWrites, refusedResult, type UndoRecorder } from "../../init-undo.ts";
 import { indentOf, jsonObject, Refusal, type InitResult } from "../../init-support.ts";
 import { initFolder, type ProjectLocation } from "../../project-folder.ts";
 import { findTypescriptLegacyFiles } from "./placement.ts";
@@ -365,13 +366,14 @@ function summary(
   return lines.join("\n");
 }
 
-export function initTypescript(
+function runTypescriptInit(
   args: readonly string[],
   cwd: string,
   kitVersion: string,
   ports: Ports,
+  undo: UndoRecorder,
 ): InitResult {
-  try {
+  {
     const options = parseArgs(args);
     const location = initFolder(ports, cwd);
     if (location === undefined) throw new Refusal("not inside a git repository");
@@ -381,6 +383,7 @@ export function initTypescript(
     for (const [path, text] of plan.files) ports.fs.writeText(join(root, path), text);
     const docs = typescriptAdoptionDocs(ports, location, plan.legacyModules.length);
     for (const doc of docs) ports.fs.writeText(join(root, doc.path), doc.text);
+    undo.note(join(root, "package-lock.json"));
     const install = ports.runner.run("npm", ["install"], root);
     if (install.exitCode !== 0) {
       throw new Refusal(
@@ -392,10 +395,22 @@ export function initTypescript(
     if (typeof settings === "string") throw new Refusal(`the files were written, but ${settings}`);
     const { results } = runCheckSteps(root, kitVersion, settings, ports);
     return { exitCode: 0, stdout: summary(plan, docs, counts, results), stderr: "" };
+  }
+}
+
+export function initTypescript(
+  args: readonly string[],
+  cwd: string,
+  kitVersion: string,
+  ports: Ports,
+): InitResult {
+  const location = initFolder(ports, cwd);
+  const undo = location === undefined ? undefined : recordWrites(ports, location);
+  try {
+    if (undo === undefined) throw new Refusal("not inside a git repository");
+    return runTypescriptInit(args, cwd, kitVersion, undo.ports, undo);
   } catch (error) {
-    if (error instanceof Refusal) {
-      return { exitCode: 1, stdout: "", stderr: `numenor init: ${error.message}\n` };
-    }
+    if (error instanceof Refusal) return refusedResult(error.message, undo);
     throw error;
   }
 }
