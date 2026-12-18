@@ -191,6 +191,7 @@ describe("Java pom.xml text editing and kit generation", () => {
     expect(profile).toContain("<version>1.5.1</version>");
     expect(profile).toContain("<arg>-XDaddTypeAnnotationsToSymbol=true</arg>");
     expect(profile).toContain("-XepAllErrorsAsWarnings");
+    expect(profile).toContain("-Xep:StringConcatToTextBlock:OFF");
     expect(profile).toContain("<arg>-Xmaxwarns</arg>");
     expect(profile).toContain("<arg>10000</arg>");
   });

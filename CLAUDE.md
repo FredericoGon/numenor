@@ -32,3 +32,7 @@ Run `npm run check` before finishing.
 
 - regenerate only what you changed: `npm run fixtures -- <project> [<project> ...]`;
 - always run it under a time limit, for example `timeout 300 npm run fixtures -- legacy`, and retry once if it times out.
+
+## Real-tools tests
+
+`test/e2e.test.ts` holds the opt-in real-tools tests, including the Java project (built inline in the test). Run them with `NUMENOR_E2E=1 npx vitest run test/e2e.test.ts -t Java` in the background: they take longer than a foreground command's 2-minute limit.

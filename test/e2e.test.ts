@@ -564,6 +564,32 @@ public class LegacyHelper {
 `,
       );
 
+      // Lombok @NonNull constructor parameter: Error Prone's StringConcatToTextBlock crashes on the
+      // generated null-check unless the kit turns that check off.
+      write(
+        dir,
+        "src/main/java/com/myapp/adapters/web/GreetingException.java",
+        `package com.myapp.adapters.web;
+
+import lombok.NonNull;
+
+/** Exception whose constructor takes a Lombok non-null message. */
+public class GreetingException extends RuntimeException {
+
+    private static final long serialVersionUID = 1L;
+
+    /**
+     * Creates the exception.
+     *
+     * @param message the message
+     */
+    public GreetingException(@NonNull String message) {
+        super(message);
+    }
+}
+`,
+      );
+
       git(dir, "init", "-q", "-b", "main");
       git(dir, "config", "user.email", "t@example.com");
       git(dir, "config", "user.name", "t");
