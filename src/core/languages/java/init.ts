@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { adoptionCheckSection, type UsualCauses } from "../../adoption-check.ts";
 import { existingPaths, type WrittenFile, writtenFileLists } from "../../adoption-docs.ts";
 import { readProjectSettings, runCheckSteps, type StepResult } from "../../check.ts";
+import { recordWrites, refusedResult } from "../../init-undo.ts";
 import { failureDetail } from "../../failure-detail.ts";
 import { indentOf, jsonObject, Refusal, type InitResult } from "../../init-support.ts";
 import type { Ports } from "../../ports.ts";
@@ -253,100 +254,110 @@ function summary(
   return lines.join("\n");
 }
 
+function runJavaInit(
+  args: readonly string[],
+  cwd: string,
+  kitVersion: string,
+  ports: Ports,
+): InitResult {
+  const options = parseArgs(args);
+  const location = initFolder(ports, cwd);
+  if (location === undefined) throw new Refusal("not inside a git repository");
+  const root = location.folder;
+
+  const uncommitted = uncommittedChangesProblem(ports, root);
+  if (uncommitted !== undefined) throw new Refusal(uncommitted);
+
+  if (ports.fs.exists(join(root, "numenor.json"))) {
+    throw new Refusal("numenor.json exists: this project has already adopted the kit");
+  }
+
+  const pomPath = join(root, "pom.xml");
+  if (!ports.fs.exists(pomPath)) {
+    throw new Refusal("there is no pom.xml in this folder; run `init` in the project folder");
+  }
+
+  const kit = javaKit(ports);
+  const pomXml = ports.fs.readText(pomPath);
+  if (hasModulesElement(pomXml)) {
+    throw new Refusal(
+      "pom.xml declares <modules>: v1 supports only single-module Maven projects (ADR 0012)",
+    );
+  }
+
+  const classpathProcessor = findClasspathOnlyProcessor(pomXml);
+  if (classpathProcessor !== undefined) {
+    throw new Refusal(
+      `pom.xml declares ${classpathProcessor} in <dependencies> without <annotationProcessorPaths>; configure <annotationProcessorPaths> on maven-compiler-plugin first (ADR 0012)`,
+    );
+  }
+
+  const editedPom = insertMarkedProfile(pomXml, renderPomProfile(kit));
+
+  const errorProneVersion = kit.versions["com.google.errorprone:error_prone_core"] ?? "2.53.0";
+  const mvn = checkMavenAndJdk(ports, root, errorProneVersion);
+  checkDependencies(ports, root, mvn);
+
+  const legacyModules = findJavaLegacyFiles(ports.fs, root, options.package);
+  const settings: JavaSettings = {
+    version: 1,
+    language: "java",
+    pattern: "hexagonal",
+    package: options.package,
+    buildTool: "maven",
+    baseBranch: options.baseBranch,
+    legacyModules,
+  };
+
+  const plan: Plan = { files: new Map(), leftAlone: [], notes: [], legacyModules };
+  plan.files.set("pom.xml", editedPom);
+  planPackageJson(ports, root, plan);
+  const generated = generateJavaNumenorDir(kitVersion, kit, settings);
+  for (const [path, text] of Object.entries(generated)) plan.files.set(path, text);
+  plan.files.set("numenor.json", serializeSettings(settings));
+  for (const [path, text] of layerFiles(ports, root, options.package)) {
+    plan.files.set(path, text);
+  }
+
+  const existedBefore = existingPaths(ports, root, plan.files.keys());
+  for (const [path, text] of plan.files) ports.fs.writeText(join(root, path), text);
+  const counts = recordBaselinesOrRefuse(ports, root, settings);
+  const docs = javaAdoptionDocs(
+    ports,
+    location,
+    options.package,
+    plan.legacyModules.length,
+    counts,
+  );
+  for (const path of existingPaths(
+    ports,
+    root,
+    docs.map((doc) => doc.path),
+  )) {
+    existedBefore.add(path);
+  }
+  for (const doc of docs) ports.fs.writeText(join(root, doc.path), doc.text);
+  const writtenSettings = readProjectSettings(ports, root);
+  if (typeof writtenSettings === "string") {
+    throw new Refusal(`the files were written, but ${writtenSettings}`);
+  }
+  const { results } = runCheckSteps(root, kitVersion, writtenSettings, ports);
+  return { exitCode: 0, stdout: summary(plan, counts, docs, existedBefore, results), stderr: "" };
+}
+
 export function initJava(
   args: readonly string[],
   cwd: string,
   kitVersion: string,
   ports: Ports,
 ): InitResult {
+  const location = initFolder(ports, cwd);
+  const undo = location === undefined ? undefined : recordWrites(ports, location);
   try {
-    const options = parseArgs(args);
-    const location = initFolder(ports, cwd);
-    if (location === undefined) throw new Refusal("not inside a git repository");
-    const root = location.folder;
-
-    const uncommitted = uncommittedChangesProblem(ports, root);
-    if (uncommitted !== undefined) throw new Refusal(uncommitted);
-
-    if (ports.fs.exists(join(root, "numenor.json"))) {
-      throw new Refusal("numenor.json exists: this project has already adopted the kit");
-    }
-
-    const pomPath = join(root, "pom.xml");
-    if (!ports.fs.exists(pomPath)) {
-      throw new Refusal("there is no pom.xml in this folder; run `init` in the project folder");
-    }
-
-    const kit = javaKit(ports);
-    const pomXml = ports.fs.readText(pomPath);
-    if (hasModulesElement(pomXml)) {
-      throw new Refusal(
-        "pom.xml declares <modules>: v1 supports only single-module Maven projects (ADR 0012)",
-      );
-    }
-
-    const classpathProcessor = findClasspathOnlyProcessor(pomXml);
-    if (classpathProcessor !== undefined) {
-      throw new Refusal(
-        `pom.xml declares ${classpathProcessor} in <dependencies> without <annotationProcessorPaths>; configure <annotationProcessorPaths> on maven-compiler-plugin first (ADR 0012)`,
-      );
-    }
-
-    const editedPom = insertMarkedProfile(pomXml, renderPomProfile(kit));
-
-    const errorProneVersion = kit.versions["com.google.errorprone:error_prone_core"] ?? "2.53.0";
-    const mvn = checkMavenAndJdk(ports, root, errorProneVersion);
-    checkDependencies(ports, root, mvn);
-
-    const legacyModules = findJavaLegacyFiles(ports.fs, root, options.package);
-    const settings: JavaSettings = {
-      version: 1,
-      language: "java",
-      pattern: "hexagonal",
-      package: options.package,
-      buildTool: "maven",
-      baseBranch: options.baseBranch,
-      legacyModules,
-    };
-
-    const plan: Plan = { files: new Map(), leftAlone: [], notes: [], legacyModules };
-    plan.files.set("pom.xml", editedPom);
-    planPackageJson(ports, root, plan);
-    const generated = generateJavaNumenorDir(kitVersion, kit, settings);
-    for (const [path, text] of Object.entries(generated)) plan.files.set(path, text);
-    plan.files.set("numenor.json", serializeSettings(settings));
-    for (const [path, text] of layerFiles(ports, root, options.package)) {
-      plan.files.set(path, text);
-    }
-
-    const existedBefore = existingPaths(ports, root, plan.files.keys());
-    for (const [path, text] of plan.files) ports.fs.writeText(join(root, path), text);
-    const counts = recordBaselinesOrRefuse(ports, root, settings);
-    const docs = javaAdoptionDocs(
-      ports,
-      location,
-      options.package,
-      plan.legacyModules.length,
-      counts,
-    );
-    for (const path of existingPaths(
-      ports,
-      root,
-      docs.map((doc) => doc.path),
-    )) {
-      existedBefore.add(path);
-    }
-    for (const doc of docs) ports.fs.writeText(join(root, doc.path), doc.text);
-    const writtenSettings = readProjectSettings(ports, root);
-    if (typeof writtenSettings === "string") {
-      throw new Refusal(`the files were written, but ${writtenSettings}`);
-    }
-    const { results } = runCheckSteps(root, kitVersion, writtenSettings, ports);
-    return { exitCode: 0, stdout: summary(plan, counts, docs, existedBefore, results), stderr: "" };
+    if (undo === undefined) throw new Refusal("not inside a git repository");
+    return runJavaInit(args, cwd, kitVersion, undo.ports);
   } catch (error) {
-    if (error instanceof Refusal) {
-      return { exitCode: 1, stdout: "", stderr: `numenor init: ${error.message}\n` };
-    }
+    if (error instanceof Refusal) return refusedResult(error.message, undo);
     throw error;
   }
 }

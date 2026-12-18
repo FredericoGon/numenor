@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { adoptionCheckSection, type UsualCauses } from "../../adoption-check.ts";
 import { existingPaths, type WrittenFile, writtenFileLists } from "../../adoption-docs.ts";
 import { readProjectSettings, runCheckSteps, type StepResult } from "../../check.ts";
+import { recordWrites, refusedResult, type UndoRecorder } from "../../init-undo.ts";
 import { failureDetail } from "../../failure-detail.ts";
 import { indentOf, jsonObject, Refusal, type InitResult } from "../../init-support.ts";
 import type { Ports } from "../../ports.ts";
@@ -316,55 +317,67 @@ function summary(
   return lines.join("\n");
 }
 
+function runPythonInit(
+  args: readonly string[],
+  cwd: string,
+  kitVersion: string,
+  ports: Ports,
+  undo: UndoRecorder,
+): InitResult {
+  const options = parseArgs(args);
+  const location = initFolder(ports, cwd);
+  if (location === undefined) throw new Refusal("not inside a git repository");
+  const root = location.folder;
+  checkEnvironment(ports, root);
+  const plan = planInit(ports, root, options, kitVersion);
+  const existedBefore = existingPaths(ports, root, [...plan.files.keys(), "uv.lock"]);
+  for (const [path, text] of plan.files) ports.fs.writeText(join(root, path), text);
+  undo.note(join(root, "uv.lock"));
+  const lock = ports.runner.run("uv", ["lock"], root);
+  if (lock.exitCode !== 0) {
+    throw new Refusal(
+      `the files were written, but \`uv lock\` failed:\n${failureDetail("uv", lock)}`,
+    );
+  }
+  let counts: BaselineCounts;
+  try {
+    counts = recordBaselines(ports, root);
+  } catch (error) {
+    if (error instanceof ToolFailure) {
+      throw new Refusal(
+        `the files were written, but the baselines could not be recorded: ${error.message}`,
+      );
+    }
+    throw error;
+  }
+  const docs = pythonAdoptionDocs(ports, location, options.package, plan.legacyModules, counts);
+  for (const path of existingPaths(
+    ports,
+    root,
+    docs.map((doc) => doc.path),
+  )) {
+    existedBefore.add(path);
+  }
+  for (const doc of docs) ports.fs.writeText(join(root, doc.path), doc.text);
+  const settings = readProjectSettings(ports, root);
+  if (typeof settings === "string") throw new Refusal(`the files were written, but ${settings}`);
+  const { results } = runCheckSteps(root, kitVersion, settings, ports);
+  return { exitCode: 0, stdout: summary(plan, counts, docs, existedBefore, results), stderr: "" };
+}
+
 export function initPython(
   args: readonly string[],
   cwd: string,
   kitVersion: string,
   ports: Ports,
 ): InitResult {
+  const location = initFolder(ports, cwd);
+  const undo = location === undefined ? undefined : recordWrites(ports, location);
   try {
-    const options = parseArgs(args);
-    const location = initFolder(ports, cwd);
-    if (location === undefined) throw new Refusal("not inside a git repository");
-    const root = location.folder;
-    checkEnvironment(ports, root);
-    const plan = planInit(ports, root, options, kitVersion);
-    const existedBefore = existingPaths(ports, root, [...plan.files.keys(), "uv.lock"]);
-    for (const [path, text] of plan.files) ports.fs.writeText(join(root, path), text);
-    const lock = ports.runner.run("uv", ["lock"], root);
-    if (lock.exitCode !== 0) {
-      throw new Refusal(
-        `the files were written, but \`uv lock\` failed:\n${failureDetail("uv", lock)}`,
-      );
-    }
-    let counts: BaselineCounts;
-    try {
-      counts = recordBaselines(ports, root);
-    } catch (error) {
-      if (error instanceof ToolFailure) {
-        throw new Refusal(
-          `the files were written, but the baselines could not be recorded: ${error.message}`,
-        );
-      }
-      throw error;
-    }
-    const docs = pythonAdoptionDocs(ports, location, options.package, plan.legacyModules, counts);
-    for (const path of existingPaths(
-      ports,
-      root,
-      docs.map((doc) => doc.path),
-    )) {
-      existedBefore.add(path);
-    }
-    for (const doc of docs) ports.fs.writeText(join(root, doc.path), doc.text);
-    const settings = readProjectSettings(ports, root);
-    if (typeof settings === "string") throw new Refusal(`the files were written, but ${settings}`);
-    const { results } = runCheckSteps(root, kitVersion, settings, ports);
-    return { exitCode: 0, stdout: summary(plan, counts, docs, existedBefore, results), stderr: "" };
+    if (undo === undefined) throw new Refusal("not inside a git repository");
+    return runPythonInit(args, cwd, kitVersion, undo.ports, undo);
   } catch (error) {
-    if (error instanceof Refusal) {
-      return { exitCode: 1, stdout: "", stderr: `numenor init: ${error.message}\n` };
-    }
+    if (error instanceof Refusal) return refusedResult(error.message, undo);
     throw error;
   }
 }
