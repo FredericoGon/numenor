@@ -12,5 +12,6 @@
   ],
   "setup": [
     "npm install"
-  ]
+  ],
+  "check": ["npm run check"]
 }
