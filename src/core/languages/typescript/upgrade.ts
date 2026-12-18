@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { failureDetail } from "../../failure-detail.ts";
 import { indentOf } from "../../init-support.ts";
 import type { CliResult } from "../../cli.ts";
 import type { Ports } from "../../ports.ts";
@@ -69,7 +70,7 @@ export function upgradeTypescript(
   const install = ports.runner.run("npm", ["install"], root);
   if (install.exitCode !== 0) {
     return upgradeFailure(
-      `the kit-owned files were rewritten, but \`npm install\` failed:\n${install.stderr.trim()}`,
+      `the kit-owned files were rewritten, but \`npm install\` failed:\n${failureDetail("npm", install)}`,
     );
   }
   try {

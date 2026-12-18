@@ -418,7 +418,9 @@ describe("numenor check on a Java project (replayed tool output)", () => {
     const result = runCheck(dir, { checkstyle: CAPTURED.checkstyle.fail });
 
     expect(result.exitCode).toBe(1);
-    expect(result.stdout).toContain("checkstyle:check: FAILED (exit code 1)");
+    expect(result.stdout).toContain(
+      "checkstyle:check: FAILED (exit code 1: Failed to execute goal org.apache.maven.plugins:maven-checkstyle-plugin:3.6.0:check (default-cli) on project myapp: Failed during checkstyle execution: There are 14 errors reported by Checkstyle 14.5.0 with .numenor/checkstyle.xml ruleset.)",
+    );
     expect(result.stdout).toContain("1 of 12 steps failed.");
   });
 
@@ -550,7 +552,9 @@ describe("numenor check on a Java project (replayed tool output)", () => {
       tests: { exitCode: 1, stdout: "[ERROR] Tests run: 1, Failures: 1\n", stderr: "" },
     });
     expect(failingTests.exitCode).toBe(1);
-    expect(failingTests.stdout).toContain("mvn test: FAILED (exit code 1)");
+    expect(failingTests.stdout).toContain(
+      "mvn test: FAILED (exit code 1: Tests run: 1, Failures: 1)",
+    );
     expect(failingTests.stdout).toContain("1 of 12 steps failed.");
   });
 

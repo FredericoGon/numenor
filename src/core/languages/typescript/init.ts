@@ -2,6 +2,7 @@ import { dirname, join } from "node:path";
 import { adoptionCheckSection, type UsualCauses } from "../../adoption-check.ts";
 import type { WrittenFile } from "../../adoption-docs.ts";
 import { readProjectSettings, runCheckSteps, type StepResult } from "../../check.ts";
+import { failureDetail } from "../../failure-detail.ts";
 import { indentOf, jsonObject, Refusal, type InitResult } from "../../init-support.ts";
 import { initFolder, type ProjectLocation } from "../../project-folder.ts";
 import { findTypescriptLegacyFiles } from "./placement.ts";
@@ -384,7 +385,7 @@ export function initTypescript(
     const install = ports.runner.run("npm", ["install"], root);
     if (install.exitCode !== 0) {
       throw new Refusal(
-        `the files were written, but \`npm install\` failed:\n${install.stderr.trim()}`,
+        `the files were written, but \`npm install\` failed:\n${failureDetail("npm", install)}`,
       );
     }
     const counts = recordBaselinesOrRefuse(ports, root);

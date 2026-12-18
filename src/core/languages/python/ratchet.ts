@@ -1,4 +1,5 @@
 import { isAbsolute, join, relative } from "node:path";
+import { failureDetail } from "../../failure-detail.ts";
 import type { Ports } from "../../ports.ts";
 import { serializeSettings } from "../../settings.ts";
 import type { StaleEntry } from "../../stale-entry.ts";
@@ -72,7 +73,7 @@ function runJson(ports: Ports, root: string, args: readonly string[], okCodes: n
   const run = ports.runner.run("uv", args, root);
   const command = ["uv", ...args].join(" ");
   if (run.exitCode === null || !okCodes.includes(run.exitCode)) {
-    throw new ToolFailure(`\`${command}\` failed:\n${(run.stderr || run.stdout).trim()}`);
+    throw new ToolFailure(`\`${command}\` failed:\n${failureDetail("uv", run)}`);
   }
   try {
     return JSON.parse(run.stdout);
@@ -299,7 +300,7 @@ export function recordBaselines(ports: Ports, root: string): BaselineCounts {
   const write = ports.runner.run("uv", TYPES_WRITE_BASELINE, root);
   if (write.exitCode === null || write.exitCode > 1) {
     throw new ToolFailure(
-      `\`uv ${TYPES_WRITE_BASELINE.join(" ")}\` failed:\n${write.stderr.trim()}`,
+      `\`uv ${TYPES_WRITE_BASELINE.join(" ")}\` failed:\n${failureDetail("uv", write)}`,
     );
   }
   const types = readTypeBaseline(ports, root);
@@ -346,7 +347,7 @@ export function addNewViolations(ports: Ports, root: string): string[] {
   const write = ports.runner.run("uv", TYPES_WRITE_BASELINE, root);
   if (write.exitCode === null || write.exitCode > 1) {
     throw new ToolFailure(
-      `\`uv ${TYPES_WRITE_BASELINE.join(" ")}\` failed:\n${write.stderr.trim()}`,
+      `\`uv ${TYPES_WRITE_BASELINE.join(" ")}\` failed:\n${failureDetail("uv", write)}`,
     );
   }
   for (const [key, count] of typeCounts(readTypeBaseline(ports, root))) {

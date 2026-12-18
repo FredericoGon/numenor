@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { failureSummaryLine } from "../../failure-detail.ts";
 import { hasCommonSettings, INCOMPLETE_SETTINGS, serializeSettings } from "../../settings.ts";
 import type { Language, Step } from "../language.ts";
 import { pythonDebt } from "./debt.ts";
@@ -70,7 +71,7 @@ export const pythonLanguage: Language<PythonSettings> = {
     if (parsed.brokenContracts.length > 0) {
       return `broken — ${parsed.brokenContracts.map((c) => c.name).join("; ")}`;
     }
-    return parsed.error;
+    return parsed.error ?? failureSummaryLine(item.tool, run);
   },
 
   staleEntries: (ports, root) => findStale(ports, root),
