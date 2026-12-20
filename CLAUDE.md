@@ -24,7 +24,7 @@ This repo is public. Nothing in it names the projects that adopt Númenor, peopl
 
 ## Before finishing
 
-Run `npm run check` before finishing.
+Run `npx prettier --write <files you changed>` first, then `npm run check` before finishing. The check runs `prettier --check .`, and hand-written edits often fail it.
 
 ## Regenerating fixtures
 
