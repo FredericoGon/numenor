@@ -36,3 +36,7 @@ Run `npx prettier --write <files you changed>` first, then `npm run check` befor
 ## Real-tools tests
 
 `test/e2e.test.ts` holds the opt-in real-tools tests, including the Java project (built inline in the test). Run them with `NUMENOR_E2E=1 npx vitest run test/e2e.test.ts -t Java` in the background: they take longer than a foreground command's 2-minute limit.
+
+## Step counts in check tests
+
+The loosening guard is skipped when the check runs on the base branch (or at its commit with a detached HEAD), and when the base branch has not adopted Númenor yet; on any other branch it runs. So a summary such as "All N steps passed, K skipped." depends on the branch the test's repository is on: set up that branch before writing the expected counts.
