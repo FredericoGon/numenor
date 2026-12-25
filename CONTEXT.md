@@ -44,6 +44,10 @@ Running `numenor upgrade` to move a project to a newer version of the kit. It re
 `numenor check`, run as `npm run check`: format check, lint, type check, import rules and tests in one command, plus the ratchet's own checks.
 _Avoid_: lint (which is one part of it), CI
 
+**Check log**:
+The full output of the last check in a project folder, kept in a file that the next check replaces. The check itself prints only a line per step and the details of what failed.
+_Avoid_: report, build log
+
 ## The ratchet
 
 **Baseline**:
