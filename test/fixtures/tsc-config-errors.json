@@ -1,0 +1,28 @@
+{
+  "note": "Output of tsc 6.0.3 (`tsc --noEmit --pretty false -p .numenor/tsconfig.json`) on a throwaway project whose src/core/bad.ts has one type error, with the project path replaced by <project>.",
+  "missingKitConfig": {
+    "exitCode": 1,
+    "stdout": "error TS5058: The specified path does not exist: '.numenor/tsconfig.json'.\n",
+    "stderr": ""
+  },
+  "missingProjectConfig": {
+    "exitCode": 2,
+    "stdout": "error TS5083: Cannot read file '<project>/tsconfig.json'.\nerror TS18003: No inputs were found in config file '<project>/.numenor/tsconfig.json'. Specified 'include' paths were '[\"**/*\"]' and 'exclude' paths were '[]'.\n",
+    "stderr": ""
+  },
+  "noInputs": {
+    "exitCode": 2,
+    "stdout": "error TS18003: No inputs were found in config file '<project>/.numenor/tsconfig.json'. Specified 'include' paths were '[\"../nowhere\"]' and 'exclude' paths were '[]'.\n",
+    "stderr": ""
+  },
+  "removedOption": {
+    "exitCode": 2,
+    "stdout": ".numenor/tsconfig.json(3,3): error TS5102: Option 'charset' has been removed. Please remove it from your configuration.\n",
+    "stderr": ""
+  },
+  "unknownOption": {
+    "exitCode": 2,
+    "stdout": "tsconfig.json(1,70): error TS5023: Unknown compiler option 'nope'.\nsrc/core/bad.ts(1,14): error TS2322: Type 'string' is not assignable to type 'number'.\n",
+    "stderr": ""
+  }
+}
