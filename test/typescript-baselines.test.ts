@@ -251,6 +251,52 @@ describe("TypeScript baselines (core, in-memory)", () => {
     expect(report.error).toContain("boom");
   });
 
+  it("reports could not be measured when a reused tsc run crashes or fails without diagnostics", () => {
+    const fs = memoryFs({
+      ".numenor-baseline/types.json": JSON.stringify({
+        files: { "src/core/bad.ts": { TS2322: 1 } },
+      }),
+    });
+    const ports = portsOf(fs, scripted({}, fs).runner);
+
+    const noDiagnostics = findStaleTypescript(ports, ROOT, "types", {
+      exitCode: 1,
+      stdout: "",
+      stderr: "npm error could not determine executable to run\n",
+    });
+    expect(noDiagnostics.stale).toEqual([]);
+    expect(noDiagnostics.runs).toEqual([]);
+    expect(noDiagnostics.error).toContain("without reporting TypeScript errors");
+    expect(noDiagnostics.error).toContain("could not determine executable to run");
+
+    const crashed = findStaleTypescript(ports, ROOT, "types", {
+      exitCode: 134,
+      stdout: "",
+      stderr: "FATAL ERROR: Reached heap limit\n",
+    });
+    expect(crashed.stale).toEqual([]);
+    expect(crashed.runs).toEqual([]);
+    expect(crashed.error).toContain("did not complete");
+    expect(crashed.error).toContain("Reached heap limit");
+
+    const fixed = findStaleTypescript(ports, ROOT, "types", {
+      exitCode: 0,
+      stdout: "",
+      stderr: "",
+    });
+    expect(fixed.error).toBeUndefined();
+    expect(fixed.runs).toEqual([]);
+    expect(fixed.stale).toEqual([{ kind: "types", file: "src/core/bad.ts", rule: "TS2322" }]);
+
+    const emptyPorts = portsOf(memoryFs({}), scripted({}, fs).runner);
+    const emptyBaseline = findStaleTypescript(emptyPorts, ROOT, "types", {
+      exitCode: null,
+      stdout: "",
+      stderr: "",
+    });
+    expect(emptyBaseline).toEqual({ stale: [], runs: [] });
+  });
+
   it("reports per-file debt and totals", () => {
     const fs = memoryFs({
       ".prettierignore":

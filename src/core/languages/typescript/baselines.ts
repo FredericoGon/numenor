@@ -217,9 +217,8 @@ function measureFormat(ports: Ports, root: string, runs?: LoggedRun[]): string[]
   }
 }
 
-function measureTypes(ports: Ports, root: string, run?: RunResult): TypeCounts {
-  const result = run ?? runOrFail(ports, root, "npx", TSC_MEASURE, [0, 1, 2]);
-  return parseTscOutput(result.stdout);
+function measureTypes(ports: Ports, root: string): TypeCounts {
+  return parseTscOutput(runOrFail(ports, root, "npx", TSC_MEASURE, [0, 1, 2]).stdout);
 }
 
 /** Entries of `baseline` that `now` no longer has, or has fewer of: file, code and surplus. */

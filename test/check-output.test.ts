@@ -200,9 +200,11 @@ describe("check step lines, timing and check log", () => {
     const [lintBaseCmd, formatBaseCmd, typeBaseCmd] = record.steps
       .slice(5)
       .map((step) => `$ ${step.command}`);
+    const pytestEntry = log.indexOf("passed   pytest (0.5 s)");
     const lintBaseEntry = log.indexOf("passed   lint baseline has no stale entries (0.5 s)");
     const formatBaseEntry = log.indexOf("passed   format baseline has no stale entries (0.5 s)");
     const typeBaseEntry = log.indexOf("passed   type baseline has no stale entries (0.5 s)");
+    expect(log.indexOf(lintBaseCmd ?? "")).toBeGreaterThan(pytestEntry);
     expect(log.indexOf(lintBaseCmd ?? "")).toBeLessThan(lintBaseEntry);
     expect(log.indexOf(formatBaseCmd ?? "")).toBeGreaterThan(lintBaseEntry);
     expect(log.indexOf(formatBaseCmd ?? "")).toBeLessThan(formatBaseEntry);
