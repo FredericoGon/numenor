@@ -15,7 +15,7 @@ const COMMANDS: readonly { name: string; summary: string; available?: true }[] =
   { name: "init", summary: "adopt the kit in a project", available: true },
   {
     name: "check",
-    summary: "run the format, lint, type, architecture and test checks",
+    summary: "run the format, lint, type, architecture and test checks (--verbose)",
     available: true,
   },
   { name: "upgrade", summary: "move a project to the installed kit version", available: true },
@@ -56,7 +56,7 @@ export function runCli(
   if (first === "init") return init(args.slice(1), cwd, version, ports);
   if (first === "upgrade") return upgrade(args.slice(1), cwd, version, ports);
   if (first === "baseline") return baseline(args.slice(1), cwd, version, ports);
-  if (first === "check") return check(cwd, version, ports);
+  if (first === "check") return check(args.slice(1), cwd, version, ports, usage());
   if (first === "approve-loosening") return approveLoosening(args.slice(1), cwd, ports);
   if (first !== undefined && COMMANDS.some((command) => command.name === first)) {
     return { exitCode: 1, stdout: "", stderr: `numenor ${first}: not yet available\n` };
