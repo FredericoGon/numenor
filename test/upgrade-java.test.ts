@@ -406,6 +406,8 @@ describe("addNewJavaViolations", () => {
       fs,
       git: memoryGit(ROOT, fs),
       runner,
+      output: { write: () => undefined },
+      clock: { now: () => 0 },
       languages: LANGUAGES,
       kit: () => KIT_V2,
     };
@@ -468,6 +470,8 @@ describe("addNewJavaViolations", () => {
       fs,
       git: memoryGit(ROOT, fs),
       runner,
+      output: { write: () => undefined },
+      clock: { now: () => 0 },
       languages: LANGUAGES,
       kit: () => KIT_V2,
     };
@@ -549,7 +553,7 @@ describe("numenor upgrade on a Java project", { timeout: 30_000 }, () => {
 
     const check = run(dir, "0.5.0", KIT_V2, strictRunner, "check");
 
-    expect(check.stdout).toContain("passed  loosening guard");
+    expect(check.stdout).toContain("passed   loosening guard");
     expect(check).toMatchObject({ exitCode: 0 });
   });
 
@@ -598,7 +602,7 @@ describe("numenor upgrade on a Java project", { timeout: 30_000 }, () => {
     const check = run(dir, "0.5.0", KIT_V2, strictRunner, "check");
 
     expect(check.exitCode).toBe(1);
-    expect(check.stdout).toContain("FAILED  loosening guard");
+    expect(check.stdout).toContain("FAILED   loosening guard");
   });
 
   it("restores a hand-edited marked pom region and lists it", () => {
@@ -638,7 +642,7 @@ describe("numenor upgrade on a Java project", { timeout: 30_000 }, () => {
     sh(dir, "git", "add", "-A");
     sh(dir, "git", "commit", "-q", "-m", "upgrade with kit install");
     const check = run(dir, "0.5.0", KIT_V2, strictRunner, "check");
-    expect(check.stdout).toContain("passed  loosening guard");
+    expect(check.stdout).toContain("passed   loosening guard");
     expect(check).toMatchObject({ exitCode: 0 });
   });
 
@@ -681,7 +685,7 @@ describe("numenor upgrade on a Java project", { timeout: 30_000 }, () => {
     sh(dir, "git", "add", "-A");
     sh(dir, "git", "commit", "-q", "-m", "upgrade to 0.4.0");
     const check = run(dir, "0.4.0", KIT_V1, quietRunner, "check");
-    expect(check.stdout).toContain("passed  loosening guard");
+    expect(check.stdout).toContain("passed   loosening guard");
     expect(check).toMatchObject({ exitCode: 0 });
   });
 
@@ -762,7 +766,7 @@ describe("numenor upgrade on a Java project", { timeout: 30_000 }, () => {
     sh(dirname(project), "git", "commit", "-q", "-m", "upgrade service");
 
     const check = run(project, "0.5.0", KIT_V2, strictRunner, "check");
-    expect(check.stdout).toContain("passed  loosening guard");
+    expect(check.stdout).toContain("passed   loosening guard");
     expect(check).toMatchObject({ exitCode: 0 });
   });
 });

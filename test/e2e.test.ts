@@ -91,7 +91,10 @@ describe.skipIf(!enabled)("end to end with real uv and tools (NUMENOR_E2E=1)", (
       git(dir, "commit", "-q", "-m", "approve loosening");
 
       const approved = numenor(dir, "check");
-      expect(approved.stdout).toContain("approved in");
+      expect(readFileSync(join(dir, "node_modules/.cache/numenor/check.log"), "utf8")).toContain(
+        "approved in",
+      );
+      expect(approved.stdout).toContain("passed   loosening guard");
       expect(approved.exitCode).toBe(0);
     },
     TEN_MINUTES,
@@ -247,7 +250,10 @@ describe.skipIf(!enabled)("end to end with real uv and tools (NUMENOR_E2E=1)", (
       git(repo, "commit", "-q", "-m", "approve loosening");
 
       const approved = numenor(dir, "check");
-      expect(approved.stdout).toContain("approved in");
+      expect(readFileSync(join(dir, "node_modules/.cache/numenor/check.log"), "utf8")).toContain(
+        "approved in",
+      );
+      expect(approved.stdout).toContain("passed   loosening guard");
       expect(approved.exitCode).toBe(0);
 
       // Upgrade: `main` holds an older kit, whose limit of 10 parameters lets a legacy function pass.
@@ -475,7 +481,7 @@ describe.skipIf(!enabled)("end to end with real uv and tools (NUMENOR_E2E=1)", (
 </project>
 `;
 
-      write(dir, ".gitignore", "target/\n");
+      write(dir, ".gitignore", "target/\nnode_modules/\n");
       write(dir, "pom.xml", pomXml);
       cpSync(join(fixturesDir, "boot3-clean/src"), join(dir, "src"), { recursive: true });
       cpSync(
@@ -616,9 +622,10 @@ public class GreetingException extends RuntimeException {
       expect(clean.stderr).toBe("");
       expect(clean.exitCode).toBe(0);
       expect(clean.stdout).toContain("All 11 steps passed, 1 skipped.");
-      expect(clean.stdout).toContain("Running com.myapp.ProjectArchTest");
-      expect(clean.stdout).not.toContain("GreetingMapperImpl");
-      expect(clean.stdout).not.toContain("bad_openapi_dto");
+      const cleanLog = readFileSync(join(dir, "node_modules/.cache/numenor/check.log"), "utf8");
+      expect(cleanLog).toContain("Running com.myapp.ProjectArchTest");
+      expect(cleanLog).not.toContain("GreetingMapperImpl");
+      expect(cleanLog).not.toContain("bad_openapi_dto");
       expect(existsSync(compiledArchClass)).toBe(false);
 
       // Architecture violations in core: outside world (File, IOException, JPA, tx, web), adapter, legacy, cycle.
@@ -719,7 +726,7 @@ public class Beta {
 
       const archFail = numenor(dir, "check");
       expect(archFail.exitCode).toBe(1);
-      expect(archFail.stdout).toContain("archunit: FAILED");
+      expect(archFail.stdout).toMatch(/FAILED {3}archunit \(/);
       expect(archFail.stdout).toContain("coreDoesNotDependOnOutsideWorld");
       expect(archFail.stdout).toContain("layersRespectDependencyDirection");
       expect(archFail.stdout).toContain("corePackagesAreFreeOfCycles");
@@ -773,7 +780,7 @@ public class CompileIssues {
 
       const compileFail = numenor(dir, "check");
       expect(compileFail.exitCode).toBe(1);
-      expect(compileFail.stdout).toContain("clean test-compile: FAILED (exit code 0:");
+      expect(compileFail.stdout).toContain("  clean test-compile (exit code 0:");
       expect(compileFail.stdout).toContain("ArrayEquals");
       expect(compileFail.stdout).toContain("NullAway");
       expect(compileFail.stdout).toContain("1 of 12 steps failed, 1 skipped.");
@@ -799,11 +806,11 @@ public class CompileIssues {
 
       const multiFail = numenor(dir, "check");
       expect(multiFail.exitCode).toBe(1);
-      expect(multiFail.stdout).toContain("spotless: FAILED");
-      expect(multiFail.stdout).toContain("checkstyle:check: FAILED");
-      expect(multiFail.stdout).toContain("layer packages are @NullMarked: FAILED");
+      expect(multiFail.stdout).toMatch(/FAILED {3}spotless \(/);
+      expect(multiFail.stdout).toMatch(/FAILED {3}checkstyle:check \(/);
+      expect(multiFail.stdout).toMatch(/FAILED {3}layer packages are @NullMarked \(/);
       expect(multiFail.stdout).toContain("  src/main/java/com/myapp/core/unmarked");
-      expect(multiFail.stdout).toContain("module placement: FAILED");
+      expect(multiFail.stdout).toMatch(/FAILED {3}module placement \(/);
       expect(multiFail.stdout).toContain("  src/main/java/com/myapp/Outside.java");
       expect(existsSync(compiledArchClass)).toBe(false);
 
@@ -892,7 +899,10 @@ public class Suppressed {
 
       const approved = numenor(dir, "check");
       expect(approved.stderr).toBe("");
-      expect(approved.stdout).toContain("approved in");
+      expect(readFileSync(join(dir, "node_modules/.cache/numenor/check.log"), "utf8")).toContain(
+        "approved in",
+      );
+      expect(approved.stdout).toContain("passed   loosening guard");
       expect(approved.stdout).toContain("All 12 steps passed.");
       expect(approved.exitCode).toBe(0);
       expect(existsSync(compiledArchClass)).toBe(false);

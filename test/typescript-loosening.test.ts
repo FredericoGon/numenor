@@ -82,7 +82,10 @@ function expectLoosening(dir: string, text: string, wholeCheckPasses = true): vo
   if (approved.exitCode !== 0) throw new Error(approved.stderr);
   expect(approved.exitCode).toBe(0);
   const passed = run(dir, "check");
-  expect(passed.stdout).toContain("loosening(s) approved in docs/adr/");
+  expect(passed.stdout).toContain("passed   loosening guard");
+  expect(readFileSync(join(dir, "node_modules/.cache/numenor/check.log"), "utf8")).toContain(
+    "loosening(s) approved in docs/adr/",
+  );
   if (wholeCheckPasses) expect(passed.exitCode).toBe(0);
 }
 

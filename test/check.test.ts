@@ -121,15 +121,21 @@ function check(setup: ReturnType<typeof adopted>) {
   });
 }
 
+function checkLog(dir: string): string {
+  return readFileSync(join(dir, "node_modules/.cache/numenor/check.log"), "utf8");
+}
+
 describe("numenor check", () => {
-  it("passes on a clean adopted project and prints the five commands", () => {
+  it("passes on a clean adopted project and writes the five commands to the check log", () => {
     const setup = adopted("clean");
 
     const result = check(setup);
 
     expect(result.exitCode).toBe(0);
+    const log = checkLog(setup.dir);
     for (const step of setup.record.steps.slice(0, 5)) {
-      expect(result.stdout).toContain(`$ ${step.command}`);
+      expect(log).toContain(`$ ${step.command}`);
+      expect(result.stdout).not.toContain(`$ ${step.command}`);
     }
     expect(setup.record.steps.slice(0, 5).map((step) => step.command)).toEqual([
       "uv run --group numenor ruff format --check",
@@ -139,6 +145,8 @@ describe("numenor check", () => {
       "uv run --group numenor python -m pytest -o strict=true --import-mode=importlib -ra --cov --cov-branch",
     ]);
     expect(result.stdout).toContain("All 10 steps passed, 1 skipped.");
+    expect(result.stdout).toContain("Full output: node_modules/.cache/numenor/check.log");
+    expect(result.stdout).not.toContain("Summary:");
   });
 
   it("shows a lint error, a type error and a failing test in one summary", () => {
@@ -147,10 +155,11 @@ describe("numenor check", () => {
     const result = check(setup);
 
     expect(result.exitCode).toBe(1);
-    expect(result.stdout).toMatch(/FAILED {2}ruff check/);
-    expect(result.stdout).toMatch(/FAILED {2}basedpyright/);
-    expect(result.stdout).toMatch(/FAILED {2}pytest/);
-    expect(result.stdout).toMatch(/passed {2}lint-imports/);
+    expect(result.stdout).toMatch(/FAILED {3}ruff check/);
+    expect(result.stdout).toMatch(/FAILED {3}basedpyright/);
+    expect(result.stdout).toMatch(/FAILED {3}pytest/);
+    expect(result.stdout).toMatch(/passed {3}lint-imports/);
+    expect(result.stdout).toContain("Failed steps:");
     expect(result.stdout).toContain("3 of 11 steps failed, 1 skipped.");
     expect(result.stdout).toContain("F401");
   });
@@ -165,8 +174,8 @@ describe("numenor check", () => {
     expect(result.exitCode).toBe(1);
     expect(result.stdout).toContain("  .numenor/ruff.toml");
     expect(result.stdout).not.toContain("  .numenor/basedpyright.toml");
-    expect(result.stdout).toMatch(/FAILED {2}\.numenor\/ is up to date/);
-    expect(result.stdout).toContain("$ uv run --group numenor python -m pytest");
+    expect(result.stdout).toMatch(/FAILED {3}\.numenor\/ is up to date/);
+    expect(checkLog(setup.dir)).toContain("$ uv run --group numenor python -m pytest");
   });
 
   it("fails when a file in .numenor/ is missing", () => {
@@ -227,7 +236,9 @@ describe("numenor check", () => {
     });
 
     expect(result.exitCode).toBe(0);
-    expect(result.stdout).toContain("pytest: passed (exit code 5)");
+    expect(result.stdout).toMatch(/passed {3}pytest \(/);
+    expect(result.stdout).not.toContain("pytest: passed (exit code 5)");
+    expect(checkLog(setup.dir)).toContain("pytest: passed (exit code 5)");
   });
 
   it("refuses in a project that has not adopted the kit", () => {
@@ -310,11 +321,11 @@ describe("the baselines", () => {
     const result = check(setup);
 
     expect(result.exitCode).toBe(1);
-    expect(result.stdout).toMatch(/FAILED {2}ruff check/);
+    expect(result.stdout).toMatch(/FAILED {3}ruff check/);
     expect(result.stdout).toContain("myapp/fresh.py");
-    expect(result.stdout).toMatch(/FAILED {2}basedpyright/);
+    expect(result.stdout).toMatch(/FAILED {3}basedpyright/);
     expect(result.stdout).not.toContain("myapp/legacy.py:1:8");
-    expect(result.stdout).toMatch(/passed {2}lint baseline has no stale entries/);
+    expect(result.stdout).toMatch(/passed {3}lint baseline has no stale entries/);
   });
 
   it("fail the check as stale once a baselined violation is fixed, until baseline --shrink", () => {
@@ -323,9 +334,9 @@ describe("the baselines", () => {
     const stale = check(setup);
 
     expect(stale.exitCode).toBe(1);
-    expect(stale.stdout).toMatch(/FAILED {2}lint baseline has no stale entries/);
-    expect(stale.stdout).toMatch(/FAILED {2}format baseline has no stale entries/);
-    expect(stale.stdout).toMatch(/FAILED {2}type baseline has no stale entries/);
+    expect(stale.stdout).toMatch(/FAILED {3}lint baseline has no stale entries/);
+    expect(stale.stdout).toMatch(/FAILED {3}format baseline has no stale entries/);
+    expect(stale.stdout).toMatch(/FAILED {3}type baseline has no stale entries/);
     expect(stale.stdout).toContain("lint baseline: myapp/legacy.py F401");
     expect(stale.stdout).toContain("format baseline: myapp/legacy.py");
     expect(stale.stdout).toContain("type baseline: myapp/legacy.py reportReturnType");
@@ -466,8 +477,8 @@ describe("the architecture ratchet", () => {
     const result = check(setup);
 
     expect(result.exitCode).toBe(0);
-    expect(result.stdout).toMatch(/passed {2}lint-imports/);
-    expect(result.stdout).toMatch(/passed {2}module placement/);
+    expect(result.stdout).toMatch(/passed {3}lint-imports/);
+    expect(result.stdout).toMatch(/passed {3}module placement/);
     expect(result.stdout).toContain("All 10 steps passed, 1 skipped.");
   });
 
@@ -475,7 +486,7 @@ describe("the architecture ratchet", () => {
     const importsLegacy = check(adopted("arch", "core-imports-legacy"));
     expect(importsLegacy.exitCode).toBe(1);
     expect(importsLegacy.stdout).toContain(
-      "FAILED  lint-imports (exit code 1: broken — Core imports no legacy module and no I/O library)",
+      "  lint-imports (exit code 1: broken — Core imports no legacy module and no I/O library)",
     );
     expect(importsLegacy.stdout).toContain("myapp.core is not allowed to import legacy_pkg:");
     expect(importsLegacy.stdout).toContain("myapp.core is not allowed to import myapp.old_util:");
@@ -484,14 +495,14 @@ describe("the architecture ratchet", () => {
     const importsRequests = check(adopted("arch", "core-imports-requests"));
     expect(importsRequests.exitCode).toBe(1);
     expect(importsRequests.stdout).toContain(
-      "FAILED  lint-imports (exit code 1: broken — Core imports no legacy module and no I/O library)",
+      "  lint-imports (exit code 1: broken — Core imports no legacy module and no I/O library)",
     );
     expect(importsRequests.stdout).toContain("myapp.core is not allowed to import requests:");
 
     const adapterToEntrypoint = check(adopted("arch", "adapters-imports-entrypoints"));
     expect(adapterToEntrypoint.exitCode).toBe(1);
     expect(adapterToEntrypoint.stdout).toContain(
-      "FAILED  lint-imports (exit code 1: broken — Layers: entrypoints, then adapters, then core; Adapters do not import entrypoints)",
+      "  lint-imports (exit code 1: broken — Layers: entrypoints, then adapters, then core; Adapters do not import entrypoints)",
     );
   });
 
@@ -501,8 +512,8 @@ describe("the architecture ratchet", () => {
     const result = check(setup);
 
     expect(result.exitCode).toBe(1);
-    expect(result.stdout).toMatch(/passed {2}lint-imports/);
-    expect(result.stdout).toMatch(/FAILED {2}module placement \(1 outside layers\)/);
+    expect(result.stdout).toMatch(/passed {3}lint-imports/);
+    expect(result.stdout).toContain("  module placement (1 outside layers)");
     expect(result.stdout).toContain("  extra_script");
   });
 
@@ -512,13 +523,13 @@ describe("the architecture ratchet", () => {
     const stale = check(setup);
 
     expect(stale.exitCode).toBe(1);
-    expect(stale.stdout).toMatch(/FAILED {2}module placement \(1 stale\)/);
+    expect(stale.stdout).toContain("  module placement (1 stale)");
     expect(stale.stdout).toContain(
       "architecture baseline: myapp.old_util (module no longer exists)",
     );
     expect(stale.stdout).toContain("numenor baseline --shrink");
     expect(stale.stdout).toContain(
-      "FAILED  lint-imports (exit code 1: Module 'myapp.old_util' does not exist.)",
+      "  lint-imports (exit code 1: Module 'myapp.old_util' does not exist.)",
     );
 
     const shrink = main(["baseline", "--shrink"], {
@@ -566,7 +577,7 @@ describe("the loosening guard and approve-loosening", { timeout: 30_000 }, () =>
 
     const baseCheck = check(onBase);
     expect(baseCheck.exitCode).toBe(0);
-    expect(baseCheck.stdout).toContain('loosening guard: skipped (on base branch "main").');
+    expect(baseCheck.stdout).toContain('skipped  loosening guard (on base branch "main")');
 
     const record = captured("clean");
     const adoptDir = mkdtempSync(join(tmpdir(), "numenor-adopt-branch-"));
@@ -595,7 +606,7 @@ describe("the loosening guard and approve-loosening", { timeout: 30_000 }, () =>
     });
     expect(adoptCheck.exitCode).toBe(0);
     expect(adoptCheck.stdout).toContain(
-      'loosening guard: skipped (base branch "main" has not adopted Númenor yet).',
+      'skipped  loosening guard (base branch "main" has not adopted Númenor yet)',
     );
   });
 
@@ -612,9 +623,7 @@ describe("the loosening guard and approve-loosening", { timeout: 30_000 }, () =>
 
     expect(result.exitCode).toBe(1);
     expect(result.stdout).toContain('Base branch "missing-trunk" could not be found');
-    expect(result.stdout).toMatch(
-      /FAILED {2}loosening guard \(base branch "missing-trunk" not found\)/,
-    );
+    expect(result.stdout).toContain('  loosening guard (base branch "missing-trunk" not found)');
 
     const approve = main(["approve-loosening", "--reason", "test"], {
       version: setup.record.kitVersion,
@@ -684,7 +693,7 @@ describe("the loosening guard and approve-loosening", { timeout: 30_000 }, () =>
     const result = check(setup);
 
     expect(result.exitCode).toBe(1);
-    expect(result.stdout).toMatch(/FAILED {2}loosening guard \(4 unapproved\)/);
+    expect(result.stdout).toContain("  loosening guard (4 unapproved)");
     expect(result.stdout).toContain("  lint baseline: added myapp/extra_lint.py E501");
     expect(result.stdout).toContain("  format baseline: added myapp/extra_format.py");
     expect(result.stdout).toContain(
@@ -738,7 +747,8 @@ describe("the loosening guard and approve-loosening", { timeout: 30_000 }, () =>
     sh(setup.dir, "git", "commit", "-q", "-m", "approve");
     const approved = check(setup);
     expect(approved.exitCode).toBe(0);
-    expect(approved.stdout).toContain("approved in");
+    expect(approved.stdout).not.toContain("approved in");
+    expect(checkLog(setup.dir)).toContain("approved in");
 
     writeFileSync(file, original);
     expect(check(setup).exitCode).toBe(0);
@@ -811,7 +821,7 @@ describe("the loosening guard and approve-loosening", { timeout: 30_000 }, () =>
     );
     const extraLoosening = check(setup);
     expect(extraLoosening.exitCode).toBe(1);
-    expect(extraLoosening.stdout).toMatch(/FAILED {2}loosening guard \(3 unapproved\)/);
+    expect(extraLoosening.stdout).toContain("  loosening guard (3 unapproved)");
     expect(extraLoosening.stdout).toContain('  ruff config: added ignore "F401"');
 
     // A second approval picks the next free ADR number (0002) and passes again.

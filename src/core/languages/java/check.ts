@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { failureSummaryLine } from "../../failure-detail.ts";
 import type { FileSystem, Ports } from "../../ports.ts";
-import type { Step, StepResult, StepRun } from "../language.ts";
+import type { ExtraCheck, Step, StepJudgement, StepRun } from "../language.ts";
 import {
   CHECKSTYLE_REPORT,
   cleanupCompiledArchitectureTest,
@@ -94,119 +94,108 @@ function architectureRulesRan(output: string): boolean {
   });
 }
 
-function judgeArchitecture(item: Step, output: string, out: string[]): boolean {
+function judgeArchitecture(item: Step, output: string): StepJudgement {
   // `maven.test.failure.ignore` makes Maven exit 0 although rules are broken.
-  if (parseArchUnitFailures(output).length > 0) return false;
-  if (architectureRulesRan(output)) return true;
-  out.push(
-    `${item.name}: Maven finished without running all the layer rules (NumenorArchitectureTest).`,
-    "A setting in pom.xml or .mvn/ skips or filters tests: look for skipTests, maven.test.skip,",
-    "or Surefire's groups, excludedGroups, includes and excludes.",
-  );
-  return false;
+  if (parseArchUnitFailures(output).length > 0) return { ok: false };
+  if (architectureRulesRan(output)) return { ok: true };
+  return {
+    ok: false,
+    lines: [
+      `${item.name}: Maven finished without running all the layer rules (NumenorArchitectureTest).`,
+      "A setting in pom.xml or .mvn/ skips or filters tests: look for skipTests, maven.test.skip,",
+      "or Surefire's groups, excludedGroups, includes and excludes.",
+    ],
+  };
 }
 
-function judgeFormat(ports: Ports, root: string, item: Step, run: StepRun, out: string[]): boolean {
-  if (run.exitCode !== 0 || run.files === undefined) return false;
+function judgeFormat(ports: Ports, root: string, item: Step, run: StepRun): StepJudgement {
+  if (run.exitCode !== 0 || run.files === undefined) return { ok: false };
   const baseline = readJavaFormatBaseline(ports, root);
   const uncovered = uncoveredFormat(baseline, run.files);
   if (uncovered.length === 0) {
-    if (run.files.length > 0) {
-      out.push(`${item.name}: passed (every unformatted file is in the format baseline)`);
-    }
-    return true;
+    return run.files.length > 0
+      ? {
+          ok: true,
+          lines: [`${item.name}: passed (every unformatted file is in the format baseline)`],
+        }
+      : { ok: true };
   }
-  out.push(
-    `${item.name}: unformatted files not in the format baseline:`,
-    ...uncovered.map((file) => `  ${file}`),
-    `Run \`${item.tool} -Pnumenor spotless:apply\` to format them.`,
-  );
-  return false;
+  return {
+    ok: false,
+    lines: [
+      `${item.name}: unformatted files not in the format baseline:`,
+      ...uncovered.map((file) => `  ${file}`),
+      `Run \`${item.tool} -Pnumenor spotless:apply\` to format them.`,
+    ],
+  };
 }
 
-function judgeCompile(
-  ports: Ports,
-  root: string,
-  item: Step,
-  run: StepRun,
-  out: string[],
-): boolean {
-  if (run.exitCode !== 0) return false;
+function judgeCompile(ports: Ports, root: string, item: Step, run: StepRun): StepJudgement {
+  if (run.exitCode !== 0) return { ok: false };
   const output = `${run.stdout}\n${run.stderr}`;
   const { errorProne, nullAway } = countErrorProneDiagnostics(ports.fs, root, output);
   const baseline = readJavaLintBaseline(ports, root);
   const uncovered = uncoveredLint(baseline, errorProne);
   if (nullAway.length === 0 && uncovered.length === 0) {
-    if (Object.keys(errorProne).length > 0) {
-      out.push(`${item.name}: passed (every Error Prone diagnostic is in the lint baseline)`);
-    }
-    return true;
+    return Object.keys(errorProne).length > 0
+      ? {
+          ok: true,
+          lines: [`${item.name}: passed (every Error Prone diagnostic is in the lint baseline)`],
+        }
+      : { ok: true };
   }
+  const lines: string[] = [];
   if (nullAway.length > 0) {
-    out.push(
+    lines.push(
       `${item.name}: ${String(nullAway.length)} [NullAway] diagnostic${nullAway.length === 1 ? "" : "s"} found (never baselined):`,
       ...nullAway.map((diagnostic) => `  ${describeDiagnostic(diagnostic)}`),
     );
   }
   if (uncovered.length > 0) {
-    out.push(
+    lines.push(
       `${item.name}: Error Prone diagnostics not covered by the lint baseline:`,
       ...uncovered.map(
         (v) => `  ${v.file} ${v.rule} (${String(v.extra)} more than the baseline records)`,
       ),
     );
   }
-  return false;
+  return { ok: false, lines };
 }
 
-function judgeCheckstyle(
-  ports: Ports,
-  root: string,
-  item: Step,
-  run: StepRun,
-  out: string[],
-): boolean {
+function judgeCheckstyle(ports: Ports, root: string, item: Step, run: StepRun): StepJudgement {
   const report = readCheckstyleCounts(ports, root, run);
-  if (report.status === "error") return false;
+  if (report.status === "error") return { ok: false };
   const baseline = readJavaLintBaseline(ports, root);
   const uncovered = uncoveredLint(baseline, report.counts);
   if (uncovered.length === 0) {
-    if (Object.keys(report.counts).length > 0) {
-      out.push(`${item.name}: passed (every violation is in the lint baseline)`);
-    }
-    return true;
+    return Object.keys(report.counts).length > 0
+      ? { ok: true, lines: [`${item.name}: passed (every violation is in the lint baseline)`] }
+      : { ok: true };
   }
-  out.push(
-    `${item.name}: violations not covered by the lint baseline:`,
-    ...uncovered.map(
-      (v) => `  ${v.file} ${v.rule} (${String(v.extra)} more than the baseline records)`,
-    ),
-  );
-  return false;
+  return {
+    ok: false,
+    lines: [
+      `${item.name}: violations not covered by the lint baseline:`,
+      ...uncovered.map(
+        (v) => `  ${v.file} ${v.rule} (${String(v.extra)} more than the baseline records)`,
+      ),
+    ],
+  };
 }
 
-export function judgeJavaStep(
-  ports: Ports,
-  root: string,
-  item: Step,
-  run: StepRun,
-  out: string[],
-): boolean {
+export function judgeJavaStep(ports: Ports, root: string, item: Step, run: StepRun): StepJudgement {
   try {
-    if (item.name === JAVA_STEP_NAMES.format) return judgeFormat(ports, root, item, run, out);
-    if (item.name === JAVA_STEP_NAMES.compile) return judgeCompile(ports, root, item, run, out);
-    if (item.name === JAVA_STEP_NAMES.checkstyle) {
-      return judgeCheckstyle(ports, root, item, run, out);
-    }
-    if (run.exitCode !== 0) return false;
+    if (item.name === JAVA_STEP_NAMES.format) return judgeFormat(ports, root, item, run);
+    if (item.name === JAVA_STEP_NAMES.compile) return judgeCompile(ports, root, item, run);
+    if (item.name === JAVA_STEP_NAMES.checkstyle) return judgeCheckstyle(ports, root, item, run);
+    if (run.exitCode !== 0) return { ok: false };
     if (item.name === JAVA_STEP_NAMES.architecture) {
-      return judgeArchitecture(item, `${run.stdout}\n${run.stderr}`, out);
+      return judgeArchitecture(item, `${run.stdout}\n${run.stderr}`);
     }
-    return true;
+    return { ok: true };
   } catch (error) {
     if (error instanceof JavaToolFailure) {
-      out.push(`${item.name}: ${error.message}`);
-      return false;
+      return { ok: false, lines: [`${item.name}: ${error.message}`] };
     }
     throw error;
   }
@@ -382,23 +371,27 @@ export function checkNullMarkedPackages(
   ports: Ports,
   root: string,
   settings: JavaSettings,
-  out: string[],
-): readonly StepResult[] {
-  const unmarked = findUnmarkedLayerPackages(ports.fs, root, settings.package);
-  const layersDir = `src/main/java/${javaPackagePath(settings.package)}`;
-  if (unmarked.length > 0) {
-    out.push(
-      `${JAVA_STEP_NAMES.nullMarked}: FAILED. These packages under ${layersDir}/{core,adapters,entrypoints} have no @NullMarked package-info.java:`,
-      ...unmarked.map((pkg) => `  ${pkg}`),
-      "Add a package-info.java marked @NullMarked (org.jspecify.annotations.NullMarked) to each package.",
-      "",
-    );
-  }
+): readonly ExtraCheck[] {
   return [
     {
       name: JAVA_STEP_NAMES.nullMarked,
-      ok: unmarked.length === 0,
-      detail: unmarked.length === 0 ? "" : `${String(unmarked.length)} unmarked`,
+      run() {
+        const unmarked = findUnmarkedLayerPackages(ports.fs, root, settings.package);
+        const layersDir = `src/main/java/${javaPackagePath(settings.package)}`;
+        const lines =
+          unmarked.length === 0
+            ? []
+            : [
+                `${JAVA_STEP_NAMES.nullMarked}: FAILED. These packages under ${layersDir}/{core,adapters,entrypoints} have no @NullMarked package-info.java:`,
+                ...unmarked.map((pkg) => `  ${pkg}`),
+                "Add a package-info.java marked @NullMarked (org.jspecify.annotations.NullMarked) to each package.",
+              ];
+        return {
+          ok: unmarked.length === 0,
+          detail: unmarked.length === 0 ? "" : `${String(unmarked.length)} unmarked`,
+          lines,
+        };
+      },
     },
   ];
 }

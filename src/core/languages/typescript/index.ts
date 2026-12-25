@@ -102,18 +102,16 @@ export const typescriptLanguage: Language<TypescriptSettings> = {
     if (item.name !== "npm test" || hasTestScript(ports, root)) return undefined;
     return { reason: "package.json has no `test` script", detail: "no test script" };
   },
-  judgeStep(ports, root, item, run, out) {
+  judgeStep(ports, root, item, run) {
     let ok = (item.passCodes ?? [0]).includes(run.exitCode ?? -1);
-    if (item.name !== TSC_NAME || ok) return ok;
+    if (item.name !== TSC_NAME || ok) return { ok };
     // tsc exits non-zero on errors the type baseline may cover.
-    const uncovered = uncoveredErrors(
-      readTypescriptTypeBaseline(ports, root),
-      parseTscOutput(run.stdout),
-    );
-    ok = uncovered.length === 0 && Object.keys(parseTscOutput(run.stdout)).length > 0;
-    if (!ok && uncovered.length > 0) out.push(...describeUncovered(uncovered));
-    if (ok) out.push(`${item.name}: passed (every error is in the type baseline)`);
-    return ok;
+    const parsed = parseTscOutput(run.stdout);
+    const uncovered = uncoveredErrors(readTypescriptTypeBaseline(ports, root), parsed);
+    ok = uncovered.length === 0 && Object.keys(parsed).length > 0;
+    if (!ok && uncovered.length > 0) return { ok, lines: describeUncovered(uncovered) };
+    if (ok) return { ok, lines: [`${item.name}: passed (every error is in the type baseline)`] };
+    return { ok };
   },
   failureNote: () => undefined,
 

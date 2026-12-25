@@ -697,7 +697,7 @@ describe("numenor in a subfolder of its repository", () => {
     const run = () => main(["check"], { version: "0.0.0", cwd: sub, ports: { runner: uv.runner } });
     const outside = run();
     expect(outside.stderr).toBe("");
-    expect(outside.stdout).toContain("passed  loosening guard");
+    expect(outside.stdout).toContain("passed   loosening guard");
     expect(outside.exitCode).toBe(0);
 
     const settings = JSON.parse(readFileSync(join(sub, "numenor.json"), "utf8")) as {
@@ -707,6 +707,6 @@ describe("numenor in a subfolder of its repository", () => {
     writeFileSync(join(sub, "numenor.json"), JSON.stringify(settings, null, 2));
     const grown = run();
     expect(grown.exitCode).toBe(1);
-    expect(grown.stdout).toContain("FAILED  loosening guard");
+    expect(grown.stdout).toContain("FAILED   loosening guard");
   });
 });

@@ -87,6 +87,8 @@ function portsOf(fs: FileSystem, runner: ProcessRunner): Ports {
   return {
     fs,
     runner,
+    output: { write: () => undefined },
+    clock: { now: () => 0 },
     git: { topLevel: (cwd: string) => cwd } as Ports["git"],
     languages: LANGUAGES,
     kit: () => ({
@@ -483,9 +485,9 @@ describe("TypeScript baselines (commands end to end)", { timeout: 30_000 }, () =
 
     expect(result.exitCode).toBe(1);
     expect(result.stdout).toContain("src/core/bad.ts TS2322 (1 more than the baseline records)");
-    expect(result.stdout).toMatch(/FAILED {2}tsc --noEmit/);
-    expect(result.stdout).toMatch(/FAILED {2}eslint/);
-    expect(result.stdout).not.toMatch(/FAILED {2}prettier/);
+    expect(result.stdout).toMatch(/FAILED {3}tsc --noEmit/);
+    expect(result.stdout).toMatch(/FAILED {3}eslint/);
+    expect(result.stdout).not.toMatch(/FAILED {3}prettier/);
   });
 
   it("reports the TypeScript debt per file with totals", () => {

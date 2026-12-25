@@ -55,6 +55,16 @@ export interface ProcessRunner {
   run(command: string, args: readonly string[], cwd: string): RunResult;
 }
 
+export interface Output {
+  /** Writes `text` synchronously to standard output. */
+  write(text: string): void;
+}
+
+export interface Clock {
+  /** Current time in milliseconds. */
+  now(): number;
+}
+
 /** What every language's kit holds; a language narrows it to its own presets. */
 export interface Kit {
   /** Page path under `.numenor/pages/` (for example `architecture/hexagonal.md`) to content. */
@@ -71,6 +81,8 @@ export interface Ports {
   readonly fs: FileSystem;
   readonly git: Git;
   readonly runner: ProcessRunner;
+  readonly output: Output;
+  readonly clock: Clock;
   /** The kit's presets for the language with this registry key, as shipped in `kit/<language>/`. */
   readonly kit: (language: string) => Kit;
   /** The languages the kit supports, by `settings.language`. */

@@ -156,7 +156,7 @@ describe("numenor upgrade on a TypeScript project", { timeout: 30_000 }, () => {
 
     const check = run(dir, "0.2.0", KIT_V2, strict, "check");
 
-    expect(check.stdout).toContain("passed  loosening guard");
+    expect(check.stdout).toContain("passed   loosening guard");
     expect(check).toMatchObject({ exitCode: 0 });
   });
 
@@ -170,7 +170,7 @@ describe("numenor upgrade on a TypeScript project", { timeout: 30_000 }, () => {
     const check = run(dir, "0.2.0", KIT_V2, strict, "check");
 
     expect(check.exitCode).toBe(1);
-    expect(check.stdout).toContain("FAILED  loosening guard");
+    expect(check.stdout).toContain("FAILED   loosening guard");
   });
 
   it("changes only kit-owned files and baselines", () => {
