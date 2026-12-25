@@ -12,11 +12,32 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { ProcessRunner } from "../src/core/ports.ts";
+import { nodeFileSystem } from "../src/adapters/filesystem.ts";
+import {
+  readRuffBaselines,
+  ruffConfigFor,
+  UNBASELINED_CONFIG,
+  writeRuffBaselines,
+} from "../src/core/languages/python/ruff-config.ts";
+import type { FileSystem, Ports, ProcessRunner } from "../src/core/ports.ts";
 import { main } from "../src/entrypoints/main.ts";
 
 const here = new URL(".", import.meta.url).pathname;
 const INIT = ["init", "--python", "--pattern", "hexagonal", "--package", "myapp"];
+const CHECK_COMMANDS = [
+  "uv run --group numenor ruff format --check",
+  "uv run --group numenor ruff check",
+  "uv run --group numenor basedpyright",
+  "uv run --group numenor lint-imports --config .numenor/importlinter.toml",
+  "uv run --group numenor python -m pytest -o strict=true --import-mode=importlib -ra --cov --cov-branch",
+];
+const LINT_BASELINE_COMMAND =
+  "uv run --group numenor ruff check --config .numenor-ruff-unbaselined.toml --output-format json";
+const FORMAT_BASELINE_COMMAND =
+  "uv run --group numenor ruff format --check --config .numenor-ruff-unbaselined.toml --output-format json";
+const TYPES_BASELINE_COMMAND =
+  "uv run --group numenor basedpyright --outputjson --baselinefile .basedpyright/none.json";
+const TYPES_WRITE_BASELINE_COMMAND = "uv run --group numenor basedpyright --writebaseline";
 const temps: string[] = [];
 
 afterEach(() => {
@@ -30,6 +51,7 @@ interface Captured {
   readonly initSteps: readonly Step[];
   readonly tools: Record<string, string>;
   readonly steps: readonly Step[];
+  readonly shrinkSteps?: readonly Step[];
   readonly afterShrinkSteps?: readonly Step[];
 }
 
@@ -125,39 +147,89 @@ function checkLog(dir: string): string {
   return readFileSync(join(dir, "node_modules/.cache/numenor/check.log"), "utf8");
 }
 
-describe("numenor check", () => {
-  it("runs the exact Python check commands in order and writes all of them to the check log", () => {
-    const setup = adopted("clean");
-    const calls: string[] = [];
-    const runner: ProcessRunner = {
+function recordRunner(inner: ProcessRunner): { runner: ProcessRunner; calls: string[] } {
+  const calls: string[] = [];
+  return {
+    calls,
+    runner: {
       run(command, args, cwd) {
         calls.push([command, ...args].join(" "));
-        return setup.runner.run(command, args, cwd);
+        return inner.run(command, args, cwd);
       },
-    };
+    },
+  };
+}
+
+function watchTempRuffConfig(): {
+  fs: FileSystem;
+  writes: number;
+  removals: number;
+} {
+  const state = {
+    writes: 0,
+    removals: 0,
+    fs: {
+      ...nodeFileSystem,
+      writeText(path: string, content: string) {
+        if (path.endsWith(UNBASELINED_CONFIG)) state.writes++;
+        nodeFileSystem.writeText(path, content);
+      },
+      remove(path: string) {
+        if (path.endsWith(UNBASELINED_CONFIG)) state.removals++;
+        nodeFileSystem.remove(path);
+      },
+    } satisfies FileSystem,
+  };
+  return state;
+}
+
+/** Extracts the log text of one step: from the end of `previousStep` to the end of `step`. */
+function logSection(log: string, previousStep: string, step: string): string {
+  const prevMatch = new RegExp(`(?:passed|FAILED|skipped) +${previousStep} \\([^\\n]*\\)\\n`).exec(
+    log,
+  );
+  const stepMatch = new RegExp(`(?:passed|FAILED|skipped) +${step} \\([^\\n]*\\)\\n`).exec(log);
+  expect(prevMatch).not.toBeNull();
+  expect(stepMatch).not.toBeNull();
+  const start = (prevMatch?.index ?? 0) + (prevMatch?.[0].length ?? 0);
+  const end = stepMatch?.index ?? 0;
+  expect(end).toBeGreaterThanOrEqual(start);
+  return log.slice(start, end);
+}
+
+describe("numenor check", () => {
+  it("runs each tool once when the baselines are empty, writes them to the log, and writes no temporary Ruff config", () => {
+    const setup = adopted("clean");
+    const { runner, calls } = recordRunner(setup.runner);
+    const tempConfig = watchTempRuffConfig();
 
     const result = main(["check"], {
       version: setup.record.kitVersion,
       cwd: setup.dir,
-      ports: { runner },
+      ports: { runner, fs: tempConfig.fs },
     });
 
     expect(result.exitCode).toBe(0);
-    expect(calls).toEqual([
-      "uv run --group numenor ruff format --check",
-      "uv run --group numenor ruff check",
-      "uv run --group numenor basedpyright",
-      "uv run --group numenor lint-imports --config .numenor/importlinter.toml",
-      "uv run --group numenor python -m pytest -o strict=true --import-mode=importlib -ra --cov --cov-branch",
-      "uv run --group numenor ruff check --config .numenor-ruff-unbaselined.toml --output-format json",
-      "uv run --group numenor ruff format --check --config .numenor-ruff-unbaselined.toml --output-format json",
-      "uv run --group numenor basedpyright --outputjson --baselinefile .basedpyright/none.json",
-    ]);
+    expect(calls).toEqual(CHECK_COMMANDS);
+    expect(tempConfig.writes).toBe(0);
+    expect(tempConfig.removals).toBe(0);
+    expect(existsSync(join(setup.dir, UNBASELINED_CONFIG))).toBe(false);
+
     const log = checkLog(setup.dir);
-    for (const step of setup.record.steps) {
-      expect(log).toContain(`$ ${step.command}`);
-      expect(result.stdout).not.toContain(`$ ${step.command}`);
+    for (const command of CHECK_COMMANDS) {
+      expect(log).toContain(`$ ${command}`);
+      expect(result.stdout).not.toContain(`$ ${command}`);
     }
+    expect(logSection(log, "pytest", "lint baseline has no stale entries")).not.toContain("$ ");
+    expect(
+      logSection(log, "lint baseline has no stale entries", "format baseline has no stale entries"),
+    ).not.toContain("$ ");
+    expect(
+      logSection(log, "format baseline has no stale entries", "type baseline has no stale entries"),
+    ).not.toContain("$ ");
+    expect(result.stdout).toMatch(/passed {3}lint baseline has no stale entries/);
+    expect(result.stdout).toMatch(/passed {3}format baseline has no stale entries/);
+    expect(result.stdout).toMatch(/passed {3}type baseline has no stale entries/);
     expect(result.stdout).toContain("All 10 steps passed, 1 skipped.");
     expect(result.stdout).toContain("Full output: node_modules/.cache/numenor/check.log");
     expect(result.stdout).not.toContain("Summary:");
@@ -304,6 +376,190 @@ describe("the baselines", () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toContain("All 10 steps passed, 1 skipped.");
+  });
+
+  it("runs all three tools again when all three baselines have entries and logs each under its baseline step", () => {
+    const setup = adopted("legacy");
+    const { runner, calls } = recordRunner(setup.runner);
+    const tempConfig = watchTempRuffConfig();
+
+    const result = main(["check"], {
+      version: setup.record.kitVersion,
+      cwd: setup.dir,
+      ports: { runner, fs: tempConfig.fs },
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(calls).toEqual([
+      ...CHECK_COMMANDS,
+      LINT_BASELINE_COMMAND,
+      FORMAT_BASELINE_COMMAND,
+      TYPES_BASELINE_COMMAND,
+    ]);
+    expect(tempConfig.writes).toBe(2);
+    expect(tempConfig.removals).toBe(2);
+    expect(existsSync(join(setup.dir, UNBASELINED_CONFIG))).toBe(false);
+
+    const log = checkLog(setup.dir);
+    const stepStdout = (command: string): string => {
+      const found = setup.record.steps.find((step) => step.command === command);
+      expect(found).toBeDefined();
+      return (found?.stdout ?? "").replaceAll("<project>", setup.dir);
+    };
+    const lintSection = logSection(log, "pytest", "lint baseline has no stale entries");
+    expect(lintSection).toContain(`$ ${LINT_BASELINE_COMMAND}\n`);
+    expect(lintSection).toContain(stepStdout(LINT_BASELINE_COMMAND));
+
+    const formatSection = logSection(
+      log,
+      "lint baseline has no stale entries",
+      "format baseline has no stale entries",
+    );
+    expect(formatSection).toContain(`$ ${FORMAT_BASELINE_COMMAND}\n`);
+    expect(formatSection).toContain(stepStdout(FORMAT_BASELINE_COMMAND));
+
+    const typesSection = logSection(
+      log,
+      "format baseline has no stale entries",
+      "type baseline has no stale entries",
+    );
+    expect(typesSection).toContain(`$ ${TYPES_BASELINE_COMMAND}\n`);
+    expect(typesSection).toContain(stepStdout(TYPES_BASELINE_COMMAND));
+  });
+
+  it.each<{
+    only: "lint" | "format" | "types";
+    expectedCommand: string;
+    tempConfigWrites: number;
+  }>([
+    { only: "lint", expectedCommand: LINT_BASELINE_COMMAND, tempConfigWrites: 1 },
+    { only: "format", expectedCommand: FORMAT_BASELINE_COMMAND, tempConfigWrites: 1 },
+    { only: "types", expectedCommand: TYPES_BASELINE_COMMAND, tempConfigWrites: 0 },
+  ])(
+    "runs only the $only baseline tool when only the $only baseline has entries",
+    ({ only, expectedCommand, tempConfigWrites }) => {
+      const setup = adopted("legacy");
+      const ports = { fs: nodeFileSystem } as Ports;
+      const ruffConfig = ruffConfigFor(ports, setup.dir);
+      const ruff = readRuffBaselines(ports, setup.dir, ruffConfig);
+      writeRuffBaselines(ports, setup.dir, ruffConfig, {
+        lint: only === "lint" ? ruff.lint : new Map(),
+        format: only === "format" ? ruff.format : [],
+      });
+      if (only === "lint") {
+        writeFileSync(join(setup.dir, ".basedpyright/baseline.json"), '{"files":{}}\n');
+      } else if (only === "format") {
+        rmSync(join(setup.dir, ".basedpyright/baseline.json"));
+      }
+
+      const { runner, calls } = recordRunner(setup.runner);
+      const tempConfig = watchTempRuffConfig();
+
+      const result = main(["check"], {
+        version: setup.record.kitVersion,
+        cwd: setup.dir,
+        ports: { runner, fs: tempConfig.fs },
+      });
+
+      expect(result.exitCode).toBe(0);
+      expect(calls).toEqual([...CHECK_COMMANDS, expectedCommand]);
+      expect(tempConfig.writes).toBe(tempConfigWrites);
+      expect(tempConfig.removals).toBe(tempConfigWrites);
+      expect(existsSync(join(setup.dir, UNBASELINED_CONFIG))).toBe(false);
+
+      const log = checkLog(setup.dir);
+      const sections = {
+        lint: logSection(log, "pytest", "lint baseline has no stale entries"),
+        format: logSection(
+          log,
+          "lint baseline has no stale entries",
+          "format baseline has no stale entries",
+        ),
+        types: logSection(
+          log,
+          "format baseline has no stale entries",
+          "type baseline has no stale entries",
+        ),
+      };
+      const expectedStdout = (
+        setup.record.steps.find((step) => step.command === expectedCommand)?.stdout ?? ""
+      ).replaceAll("<project>", setup.dir);
+      expect(sections[only]).toContain(`$ ${expectedCommand}\n`);
+      expect(sections[only]).toContain(expectedStdout);
+      for (const kind of ["lint", "format", "types"] as const) {
+        if (kind !== only) expect(sections[kind]).not.toContain("$ ");
+      }
+    },
+  );
+
+  it("fails only the stale baseline step and skips the other two when only one baseline has entries", () => {
+    const setup = adopted("legacy", "fixed");
+    const ports = { fs: nodeFileSystem } as Ports;
+    const ruffConfig = ruffConfigFor(ports, setup.dir);
+    const ruff = readRuffBaselines(ports, setup.dir, ruffConfig);
+    writeRuffBaselines(ports, setup.dir, ruffConfig, { lint: ruff.lint, format: [] });
+    rmSync(join(setup.dir, ".basedpyright/baseline.json"));
+
+    const { runner, calls } = recordRunner(setup.runner);
+    const result = main(["check"], {
+      version: setup.record.kitVersion,
+      cwd: setup.dir,
+      ports: { runner },
+    });
+
+    expect(result.exitCode).toBe(1);
+    expect(calls).toEqual([...CHECK_COMMANDS, LINT_BASELINE_COMMAND]);
+    expect(result.stdout).toMatch(/FAILED {3}lint baseline has no stale entries/);
+    expect(result.stdout).toContain("lint baseline: myapp/legacy.py F401");
+    expect(result.stdout).toMatch(/passed {3}format baseline has no stale entries/);
+    expect(result.stdout).toMatch(/passed {3}type baseline has no stale entries/);
+  });
+
+  it("keeps running all three measurement commands in baseline --shrink and upgrade even when baselines are empty", () => {
+    const legacy = adopted("legacy");
+    const legacyShrink = recordRunner(legacy.runner);
+    const legacyShrinkResult = main(["baseline", "--shrink"], {
+      version: legacy.record.kitVersion,
+      cwd: legacy.dir,
+      ports: { runner: legacyShrink.runner },
+    });
+    expect(legacyShrinkResult.exitCode).toBe(0);
+    expect(legacyShrink.calls).toEqual([
+      LINT_BASELINE_COMMAND,
+      FORMAT_BASELINE_COMMAND,
+      TYPES_BASELINE_COMMAND,
+    ]);
+
+    const arch = adopted("arch", "moved-to-adapters");
+    const archShrink = recordRunner(replay(arch.record.shrinkSteps ?? []));
+    const archShrinkResult = main(["baseline", "--shrink"], {
+      version: arch.record.kitVersion,
+      cwd: arch.dir,
+      ports: { runner: archShrink.runner },
+    });
+    expect(archShrinkResult.exitCode).toBe(0);
+    expect(archShrink.calls).toEqual([
+      LINT_BASELINE_COMMAND,
+      FORMAT_BASELINE_COMMAND,
+      TYPES_BASELINE_COMMAND,
+    ]);
+
+    const clean = adopted("clean");
+    sh(clean.dir, "git", "add", "-A");
+    sh(clean.dir, "git", "commit", "-q", "-m", "adopt");
+    const upgradeRun = recordRunner(replay(clean.record.initSteps));
+    const upgradeResult = main(["upgrade"], {
+      version: clean.record.kitVersion,
+      cwd: clean.dir,
+      ports: { runner: upgradeRun.runner },
+    });
+    expect(upgradeResult.exitCode).toBe(0);
+    expect(upgradeRun.calls).toEqual([
+      "uv lock",
+      LINT_BASELINE_COMMAND,
+      FORMAT_BASELINE_COMMAND,
+      TYPES_WRITE_BASELINE_COMMAND,
+    ]);
   });
 
   it("report their counts at the end of init", () => {
@@ -630,7 +886,7 @@ describe("the architecture ratchet", () => {
     const shrink = main(["baseline", "--shrink"], {
       version: setup.record.kitVersion,
       cwd: setup.dir,
-      ports: { runner: setup.runner },
+      ports: { runner: replay(setup.record.shrinkSteps ?? []) },
     });
 
     expect(shrink.exitCode).toBe(0);

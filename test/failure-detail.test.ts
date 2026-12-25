@@ -544,7 +544,10 @@ describe("replayed tool failures end to end", () => {
     const ruffError = findStale(
       memoryPorts(
         root,
-        { "pyproject.toml": "[tool.ruff]\n" },
+        {
+          "pyproject.toml":
+            '[tool.ruff]\n[tool.ruff.lint.extend-per-file-ignores]\n"myapp/a.py" = ["F401"]\n',
+        },
         { run: () => ({ exitCode: 2, stdout: "", stderr: "ruff failed: invalid config\n" }) },
       ),
       root,
@@ -555,7 +558,19 @@ describe("replayed tool failures end to end", () => {
     const pyrightError = findStale(
       memoryPorts(
         root,
-        { "pyproject.toml": "[tool.ruff]\n" },
+        {
+          "pyproject.toml": "[tool.ruff]\n",
+          ".basedpyright/baseline.json": JSON.stringify({
+            files: {
+              "./myapp/a.py": [
+                {
+                  code: "reportUnknownVariableType",
+                  range: { startColumn: 0, endColumn: 1, lineCount: 1 },
+                },
+              ],
+            },
+          }),
+        },
         {
           run: (_command, args) =>
             args.includes("basedpyright")

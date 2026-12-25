@@ -118,9 +118,15 @@ function capture(name: string, overlay: string | undefined, version: string): vo
     const steps: Step[] = [];
     main(["check"], { version, cwd: dir, ports: { runner: recorder(steps, dir) } });
 
+    let shrinkSteps: Step[] | undefined;
     let afterShrinkSteps: Step[] | undefined;
     if (overlay !== undefined && hasRemovals) {
-      const shrink = main(["baseline", "--shrink"], { version, cwd: dir });
+      shrinkSteps = [];
+      const shrink = main(["baseline", "--shrink"], {
+        version,
+        cwd: dir,
+        ports: { runner: recorder(shrinkSteps, dir) },
+      });
       if (shrink.exitCode !== 0) {
         throw new Error(`baseline --shrink failed on ${name}.${overlay}: ${shrink.stderr}`);
       }
@@ -137,6 +143,7 @@ function capture(name: string, overlay: string | undefined, version: string): vo
       typeBaseline,
       initSteps,
       steps,
+      ...(shrinkSteps === undefined ? {} : { shrinkSteps }),
       ...(afterShrinkSteps === undefined ? {} : { afterShrinkSteps }),
     };
     writeFileSync(join(captured, `${label}.json`), `${JSON.stringify(record, null, 2)}\n`);
