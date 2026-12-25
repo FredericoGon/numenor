@@ -217,8 +217,46 @@ function measureFormat(ports: Ports, root: string, runs?: LoggedRun[]): string[]
   }
 }
 
-function measureTypes(ports: Ports, root: string): TypeCounts {
-  return parseTscOutput(runOrFail(ports, root, "npx", TSC_MEASURE, [0, 1, 2]).stdout);
+interface TypeMeasurement {
+  readonly counts: TypeCounts;
+  /**
+   * Set when `tsc` failed and every error it reported is about its configuration. Some of those
+   * errors (a missing config, a removed option) stop `tsc` before it checks the source files, so
+   * such a run does not show that a source file has no errors.
+   */
+  readonly configFailure?: ToolFailure;
+}
+
+/** `tsc` reports a configuration error without a file, or in the JSON file it read. */
+function isConfigError(file: string): boolean {
+  return file === "" || file.endsWith(".json");
+}
+
+function typesOf(run: RunResult): TypeMeasurement {
+  if (run.exitCode === null || ![0, 1, 2].includes(run.exitCode)) {
+    const detail = failureDetail("npx", run);
+    throw new ToolFailure(
+      `tsc --noEmit did not complete; type baseline could not be measured${detail === "" ? "" : `:\n${detail}`}`,
+    );
+  }
+  const counts = parseTscOutput(run.stdout);
+  if (run.exitCode === 0) return { counts };
+  const files = Object.keys(counts);
+  if (files.length === 0) {
+    const detail = failureDetail("npx", run);
+    throw new ToolFailure(
+      `tsc --noEmit failed without reporting TypeScript errors; type baseline could not be measured${detail === "" ? "" : `:\n${detail}`}`,
+    );
+  }
+  if (!files.every(isConfigError)) return { counts };
+  const configFailure = new ToolFailure(
+    `tsc --noEmit reported only configuration errors, which can keep it from checking the source files; fix them first:\n${run.stdout.trim()}`,
+  );
+  return { counts, configFailure };
+}
+
+function measureTypes(ports: Ports, root: string, runs?: LoggedRun[]): TypeMeasurement {
+  return typesOf(runOrFail(ports, root, "npx", TSC_MEASURE, [0, 1, 2], runs));
 }
 
 /** Entries of `baseline` that `now` no longer has, or has fewer of: file, code and surplus. */
@@ -305,12 +343,10 @@ function staleFormat(ports: Ports, root: string, runs?: LoggedRun[]): StaleEntry
     .map((file) => ({ kind: "format", file }));
 }
 
-function staleTypes(recorded: TypeCounts, now: TypeCounts): StaleEntry[] {
-  return surplus(recorded, now).map(([file, code]) => ({
-    kind: "types" as const,
-    file,
-    rule: code,
-  }));
+function staleTypes(recorded: TypeCounts, now: TypeMeasurement): StaleEntry[] {
+  const stale = surplus(recorded, now.counts);
+  if (stale.length > 0 && now.configFailure !== undefined) throw now.configFailure;
+  return stale.map(([file, code]) => ({ kind: "types" as const, file, rule: code }));
 }
 
 function staleTypesFor(
@@ -321,28 +357,7 @@ function staleTypesFor(
 ): StaleEntry[] {
   const recorded = readTypescriptTypeBaseline(ports, root);
   if (Object.keys(recorded).length === 0) return [];
-  if (tscRun !== undefined) {
-    if (tscRun.exitCode === null || ![0, 1, 2].includes(tscRun.exitCode)) {
-      const detail = failureDetail("npx", tscRun);
-      throw new ToolFailure(
-        `tsc --noEmit did not complete; type baseline could not be measured${detail === "" ? "" : `:\n${detail}`}`,
-      );
-    }
-    const now = parseTscOutput(tscRun.stdout);
-    if (tscRun.exitCode !== 0 && Object.keys(now).length === 0) {
-      const detail = failureDetail("npx", tscRun);
-      throw new ToolFailure(
-        `tsc --noEmit failed without reporting TypeScript errors; type baseline could not be measured${detail === "" ? "" : `:\n${detail}`}`,
-      );
-    }
-    return staleTypes(recorded, now);
-  }
-  const run = runOrFail(ports, root, "npx", TSC_MEASURE, [0, 1, 2], runs);
-  const now = parseTscOutput(run.stdout);
-  if (run.exitCode !== 0 && Object.keys(now).length === 0) {
-    const detail = failureDetail("npx", run);
-    throw new ToolFailure(`\`npx ${TSC_MEASURE.join(" ")}\` failed:\n${detail}`);
-  }
+  const now = tscRun === undefined ? measureTypes(ports, root, runs) : typesOf(tscRun);
   return staleTypes(recorded, now);
 }
 
@@ -372,7 +387,10 @@ export interface TypescriptShrinkReport {
   readonly error?: string;
 }
 
-/** Removes the stale entries of all four baselines and returns what it removed. */
+/**
+ * Removes the stale entries of all four baselines and returns what it removed. Every tool runs
+ * before the first baseline is written, so a tool that fails leaves them all unchanged.
+ */
 export function shrinkTypescriptBaselines(
   ports: Ports,
   root: string,
@@ -380,22 +398,22 @@ export function shrinkTypescriptBaselines(
   settings: TypescriptSettings,
 ): TypescriptShrinkReport {
   try {
-    const lint = pruneLint(ports, root, true);
+    const recorded = readTypescriptTypeBaseline(ports, root);
+    const now = measureTypes(ports, root);
+    const types = staleTypes(recorded, now);
     const format = staleFormat(ports, root);
+    const lint = pruneLint(ports, root, true);
     if (format.length > 0) {
       const gone = new Set(format.map((entry) => entry.file));
       const kept = readTypescriptFormatBaseline(ports, root).filter((file) => !gone.has(file));
       writeFormatBaseline(ports, root, kept);
     }
-    const now = measureTypes(ports, root);
-    const recorded = readTypescriptTypeBaseline(ports, root);
-    const types = staleTypes(recorded, now);
     if (types.length > 0) {
       const next: TypeCounts = {};
       for (const [file, codes] of Object.entries(recorded)) {
         next[file] = Object.fromEntries(
           Object.entries(codes)
-            .map(([code, count]) => [code, Math.min(count, now[file]?.[code] ?? 0)] as const)
+            .map(([code, count]) => [code, Math.min(count, now.counts[file]?.[code] ?? 0)] as const)
             .filter(([, count]) => count > 0),
         );
       }
@@ -455,12 +473,20 @@ function ignoreSuppressionsFile(ports: Ports, root: string): void {
   ports.fs.writeText(path, `${text}${separator}${SUPPRESSIONS_FILE}\n`);
 }
 
+/** Whether `tsc` only reported that the project has no source files yet, which hides nothing. */
+function hasNoInputs(counts: TypeCounts): boolean {
+  return Object.values(counts).every((codes) =>
+    Object.keys(codes).every((code) => code === "TS18003"),
+  );
+}
+
 export function recordTypescriptBaselines(ports: Ports, root: string): TypescriptBaselineCounts {
   ignoreSuppressionsFile(ports, root);
   runOrFail(ports, root, "npx", ESLINT_SUPPRESS_ALL);
   const format = measureFormat(ports, root);
   writeFormatBaseline(ports, root, format);
-  const types = measureTypes(ports, root);
+  const { counts: types, configFailure } = measureTypes(ports, root);
+  if (configFailure !== undefined && !hasNoInputs(types)) throw configFailure;
   writeTypeBaseline(ports, root, types);
   return {
     lint: total(readTypescriptLintBaseline(ports, root)),
@@ -490,6 +516,18 @@ function grew(
  * line per entry. Existing entries stay; only `shrinkTypescriptBaselines` removes them.
  */
 export function addNewTypescriptViolations(ports: Ports, root: string): string[] {
+  const typesBefore = readTypescriptTypeBaseline(ports, root);
+  const { counts: now, configFailure } = measureTypes(ports, root);
+  const merged: TypeCounts = { ...typesBefore };
+  for (const [file, codes] of Object.entries(now)) {
+    merged[file] = { ...merged[file] };
+    for (const [code, count] of Object.entries(codes)) {
+      merged[file][code] = Math.max(count, typesBefore[file]?.[code] ?? 0);
+    }
+  }
+  const typeAdded = grew(typesBefore, merged, "type baseline");
+  if (typeAdded.length > 0 && configFailure !== undefined) throw configFailure;
+
   const lintBefore = readTypescriptLintBaseline(ports, root);
   runOrFail(ports, root, "npx", ESLINT_SUPPRESS_ALL);
   const added = grew(lintBefore, readTypescriptLintBaseline(ports, root), "lint baseline");
@@ -499,16 +537,6 @@ export function addNewTypescriptViolations(ports: Ports, root: string): string[]
   if (newFiles.length > 0) writeFormatBaseline(ports, root, [...recorded, ...newFiles]);
   added.push(...[...newFiles].sort(compare).map((file) => `format baseline: ${file}`));
 
-  const typesBefore = readTypescriptTypeBaseline(ports, root);
-  const now = measureTypes(ports, root);
-  const merged: TypeCounts = { ...typesBefore };
-  for (const [file, codes] of Object.entries(now)) {
-    merged[file] = { ...merged[file] };
-    for (const [code, count] of Object.entries(codes)) {
-      merged[file][code] = Math.max(count, typesBefore[file]?.[code] ?? 0);
-    }
-  }
-  const typeAdded = grew(typesBefore, merged, "type baseline");
   if (typeAdded.length > 0) writeTypeBaseline(ports, root, merged);
   return [...added, ...typeAdded];
 }

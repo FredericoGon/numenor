@@ -114,6 +114,35 @@ describe("numenor check on a TypeScript project", () => {
     expect(result.stdout).toContain("All 9 steps passed, 2 skipped.");
   });
 
+  it("does not call the type baseline stale when tsc finds no config, and shrink leaves it", () => {
+    const types = `${JSON.stringify({ files: { "src/core/bad.ts": { TS2322: 1 } } }, null, 2)}\n`;
+    const { dir } = adopted();
+    write(dir, { ".numenor-baseline/types.json": types });
+    rmSync(join(dir, ".numenor/tsconfig.json"));
+    const { missingKitConfig } = JSON.parse(
+      readFileSync(join(import.meta.dirname, "fixtures/tsc-config-errors.json"), "utf8"),
+    ) as { missingKitConfig: RunResult };
+    const base = replay([]);
+    const runner: ProcessRunner = {
+      run: (command, args, cwd) =>
+        args.includes("tsc") ? missingKitConfig : base.run(command, args, cwd),
+    };
+    const options = { version: "0.0.0", cwd: dir, ports: { runner } };
+
+    const checked = main(["check"], options);
+    expect(checked.exitCode).toBe(1);
+    expect(checked.stdout).toContain(
+      "  type baseline has no stale entries (could not be measured)",
+    );
+    expect(checked.stdout).toContain("error TS5058: The specified path does not exist");
+    expect(checked.stdout).not.toContain("numenor baseline --shrink");
+
+    const shrunk = main(["baseline", "--shrink"], options);
+    expect(shrunk.exitCode).toBe(1);
+    expect(shrunk.stderr).toContain("error TS5058: The specified path does not exist");
+    expect(readFileSync(join(dir, ".numenor-baseline/types.json"), "utf8")).toBe(types);
+  });
+
   it("runs the TypeScript tools in order, writes each command to the check log, and passes", () => {
     const { dir } = adopted();
     const calls: string[] = [];

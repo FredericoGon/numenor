@@ -8,6 +8,7 @@ import type { FileSystem, Ports, ProcessRunner, RunResult } from "../src/core/po
 import { LANGUAGES } from "../src/core/languages/registry.ts";
 import type { TypescriptSettings } from "../src/core/languages/typescript/settings.ts";
 import {
+  addNewTypescriptViolations,
   findStaleTypescript,
   parseTscOutput,
   recordTypescriptBaselines,
@@ -25,6 +26,14 @@ const TSC_OUTPUT = [
 ].join("\n");
 const ESLINT_SUPPRESSIONS =
   '{\n  "src/core/bad.ts": {\n    "@typescript-eslint/no-unused-vars": {\n      "count": 1\n    },\n    "no-var": {\n      "count": 1\n    }\n  }\n}';
+
+/** Output of the real tsc when its configuration is broken. */
+const CONFIG_ERRORS = JSON.parse(
+  readFileSync(join(import.meta.dirname, "fixtures/tsc-config-errors.json"), "utf8"),
+) as Record<
+  "missingKitConfig" | "missingProjectConfig" | "noInputs" | "removedOption" | "unknownOption",
+  RunResult
+>;
 
 const ROOT = "/repo";
 type Counts = Record<string, Record<string, { count: number }>>;
@@ -314,6 +323,116 @@ describe("TypeScript baselines (core, in-memory)", () => {
     expect(report).toContain("  lint: @typescript-eslint/no-unused-vars, no-var");
     expect(report).toContain("src/old.ts (1)");
     expect(report).toMatch(/lint: 2\n {2}types: 2\n {2}architecture: 1\n {2}overall: 6/);
+  });
+});
+
+describe("type baseline when tsc reports configuration errors", () => {
+  const BASELINE_FILES = {
+    ".prettierignore":
+      "# >>> numenor baseline (managed by numenor: `numenor baseline --shrink`)\nsrc/a.ts\n# <<< numenor baseline\n",
+    ".numenor-baseline/types.json": JSON.stringify({
+      files: { "src/core/bad.ts": { TS2322: 1 }, "src/core/fixed.ts": { TS2345: 1 } },
+    }),
+    "eslint-suppressions.json": ESLINT_SUPPRESSIONS,
+  };
+
+  /** A project where every lint and format entry is stale, and `tsc` answers `tsc`. */
+  function project(tsc: RunResult, files: Record<string, string> = BASELINE_FILES) {
+    const fs = memoryFs(files);
+    const { runner } = scripted(
+      {
+        "--prune-suppressions": (f) => {
+          f.writeText(`${ROOT}/eslint-suppressions.pruned.tmp.json`, "{}");
+          return { exitCode: 0, stdout: "", stderr: "" };
+        },
+        "tsc --noEmit": tsc,
+      },
+      fs,
+    );
+    return { fs, ports: portsOf(fs, runner) };
+  }
+
+  it.each(["missingKitConfig", "missingProjectConfig", "noInputs", "removedOption"] as const)(
+    "does not call entries stale, and shrinks nothing: %s",
+    (name) => {
+      const tsc = CONFIG_ERRORS[name];
+      const { fs, ports } = project(tsc);
+      const before = new Map(fs.files);
+
+      for (const reused of [tsc, undefined]) {
+        const report = findStaleTypescript(ports, ROOT, "types", reused);
+        expect(report.stale).toEqual([]);
+        expect(report.error).toContain("only configuration errors");
+        expect(report.error).toContain(tsc.stdout.trim());
+      }
+
+      const shrunk = shrinkTypescriptBaselines(ports, ROOT, "0.0.0", SETTINGS);
+      expect(shrunk.stale).toEqual([]);
+      expect(shrunk.error).toContain(tsc.stdout.trim());
+      expect(fs.files).toEqual(before);
+    },
+  );
+
+  it("still measures and shrinks when tsc reports source errors beside the configuration error", () => {
+    const { fs, ports } = project(CONFIG_ERRORS.unknownOption);
+    const stale = [{ kind: "types", file: "src/core/fixed.ts", rule: "TS2345" }];
+
+    expect(findStaleTypescript(ports, ROOT, "types")).toMatchObject({ stale });
+    const shrunk = shrinkTypescriptBaselines(ports, ROOT, "0.0.0", SETTINGS);
+
+    expect(shrunk.error).toBeUndefined();
+    expect(shrunk.stale).toEqual(expect.arrayContaining(stale));
+    expect(JSON.parse(fs.readText(`${ROOT}/.numenor-baseline/types.json`))).toEqual({
+      files: { "src/core/bad.ts": { TS2322: 1 } },
+    });
+  });
+
+  it("removes the whole type baseline once tsc passes", () => {
+    const { fs, ports } = project({ exitCode: 0, stdout: "", stderr: "" });
+
+    expect(shrinkTypescriptBaselines(ports, ROOT, "0.0.0", SETTINGS).error).toBeUndefined();
+    expect(fs.exists(`${ROOT}/.numenor-baseline/types.json`)).toBe(false);
+  });
+
+  it("accepts a recorded configuration error that hides no other entry", () => {
+    const { ports } = project(CONFIG_ERRORS.removedOption, {
+      ".numenor-baseline/types.json": JSON.stringify({
+        files: { ".numenor/tsconfig.json": { TS5102: 1 } },
+      }),
+    });
+
+    expect(findStaleTypescript(ports, ROOT, "types")).toMatchObject({ stale: [] });
+    expect(findStaleTypescript(ports, ROOT, "types").error).toBeUndefined();
+    expect(addNewTypescriptViolations(ports, ROOT)).toEqual([]);
+  });
+
+  it("shrinks nothing when tsc could not be started by npx", () => {
+    const { fs, ports } = project({ exitCode: 1, stdout: "", stderr: "npm error canceled\n" });
+    const before = new Map(fs.files);
+
+    const shrunk = shrinkTypescriptBaselines(ports, ROOT, "0.0.0", SETTINGS);
+
+    expect(shrunk.error).toContain("npm error canceled");
+    expect(fs.files).toEqual(before);
+  });
+
+  it("does not record a configuration error that hides the source errors", () => {
+    const init = project(CONFIG_ERRORS.removedOption, {});
+    expect(() => recordTypescriptBaselines(init.ports, ROOT)).toThrow("only configuration errors");
+    expect(init.fs.exists(`${ROOT}/.numenor-baseline/types.json`)).toBe(false);
+
+    const upgrade = project(CONFIG_ERRORS.removedOption);
+    const before = new Map(upgrade.fs.files);
+    expect(() => addNewTypescriptViolations(upgrade.ports, ROOT)).toThrow(
+      "only configuration errors",
+    );
+    expect(upgrade.fs.files).toEqual(before);
+  });
+
+  it("lets a project without source files adopt the kit", () => {
+    const { ports } = project(CONFIG_ERRORS.noInputs, {});
+
+    expect(recordTypescriptBaselines(ports, ROOT).types).toBe(1);
   });
 });
 
