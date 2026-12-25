@@ -1,6 +1,6 @@
 {
   "project": "clean",
-  "kitVersion": "0.0.0",
+  "kitVersion": "0.4.1",
   "tools": {
     "ruff": "ruff 0.17.7",
     "basedpyright": "basedpyright 1.40.2\nbased on pyright 1.1.414",
@@ -24,13 +24,13 @@
       "command": "uv lock",
       "exitCode": 0,
       "stdout": "",
-      "stderr": "Using CPython 3.14.10 interpreter at: /usr/bin/python3\nResolved 18 packages in 14ms\n"
+      "stderr": "Using CPython 3.14.10 interpreter at: /usr/bin/python3\nResolved 18 packages in 707ms\n"
     },
     {
       "command": "uv run --group numenor ruff check --config .numenor-ruff-unbaselined.toml --output-format json",
       "exitCode": 0,
       "stdout": "[]",
-      "stderr": "Using CPython 3.14.10 interpreter at: /usr/bin/python3\nCreating virtual environment at: .venv\nInstalled 16 packages in 384ms\n"
+      "stderr": "Using CPython 3.14.10 interpreter at: /usr/bin/python3\nCreating virtual environment at: .venv\nDownloading pygments (1.2MiB)\nDownloading ruff (10.2MiB)\nDownloading grimp (2.2MiB)\nDownloading nodejs-wheel-binaries (58.3MiB)\nDownloading basedpyright (13.1MiB)\n Downloaded pygments\n Downloaded grimp\n Downloaded ruff\n Downloaded basedpyright\n Downloaded nodejs-wheel-binaries\nInstalled 16 packages in 366ms\n"
     },
     {
       "command": "uv run --group numenor ruff format --check --config .numenor-ruff-unbaselined.toml --output-format json",
@@ -43,13 +43,11 @@
       "exitCode": 0,
       "stdout": "updated ./.basedpyright/baseline.json with 0 errors (error count didn't change)\n0 errors, 0 warnings, 0 notes\n",
       "stderr": ""
-    }
-  ],
-  "steps": [
+    },
     {
       "command": "uv run --group numenor ruff format --check",
       "exitCode": 0,
-      "stdout": "7 files already formatted\n",
+      "stdout": "13 files already formatted\n",
       "stderr": ""
     },
     {
@@ -73,25 +71,39 @@
     {
       "command": "uv run --group numenor python -m pytest -o strict=true --import-mode=importlib -ra --cov --cov-branch",
       "exitCode": 0,
-      "stdout": "============================= test session starts ==============================\nplatform linux -- Python 3.14.10, pytest-9.2.0, pluggy-1.7.0\nrootdir: <project>\nconfigfile: pyproject.toml\nplugins: cov-7.1.0\ncollected 1 item\n\ntests/test_greeting.py .                                                 [100%]\n\n================================ tests coverage ================================\n_______________ coverage: platform linux, python 3.14.10-final-0 _______________\n\nName                     Stmts   Miss Branch BrPart  Cover\n----------------------------------------------------------\nmyapp/__init__.py            0      0      0      0   100%\nmyapp/greeting.py            2      0      0      0   100%\ntests/test_greeting.py       3      0      0      0   100%\n----------------------------------------------------------\nTOTAL                        5      0      0      0   100%\n============================== 1 passed in 0.03s ===============================\n",
+      "stdout": "============================= test session starts ==============================\nplatform linux -- Python 3.14.10, pytest-9.2.0, pluggy-1.7.0\nrootdir: <project>\nconfigfile: pyproject.toml\nplugins: cov-7.1.0\ncollected 1 item\n\ntests/test_greeting.py .                                                 [100%]\n\n================================ tests coverage ================================\n_______________ coverage: platform linux, python 3.14.10-final-0 _______________\n\nName                     Stmts   Miss Branch BrPart  Cover\n----------------------------------------------------------\nmyapp/__init__.py            0      0      0      0   100%\nmyapp/greeting.py            2      0      0      0   100%\ntests/test_greeting.py       3      0      0      0   100%\n----------------------------------------------------------\nTOTAL                        5      0      0      0   100%\n============================== 1 passed in 0.04s ===============================\n",
+      "stderr": ""
+    }
+  ],
+  "steps": [
+    {
+      "command": "uv run --group numenor ruff format --check",
+      "exitCode": 0,
+      "stdout": "13 files already formatted\n",
       "stderr": ""
     },
     {
-      "command": "uv run --group numenor ruff check --config .numenor-ruff-unbaselined.toml --output-format json",
+      "command": "uv run --group numenor ruff check",
       "exitCode": 0,
-      "stdout": "[]",
+      "stdout": "All checks passed!\n",
       "stderr": ""
     },
     {
-      "command": "uv run --group numenor ruff format --check --config .numenor-ruff-unbaselined.toml --output-format json",
+      "command": "uv run --group numenor basedpyright",
       "exitCode": 0,
-      "stdout": "[]",
+      "stdout": "0 errors, 0 warnings, 0 notes\n",
       "stderr": ""
     },
     {
-      "command": "uv run --group numenor basedpyright --outputjson --baselinefile .basedpyright/none.json",
+      "command": "uv run --group numenor lint-imports --config .numenor/importlinter.toml",
       "exitCode": 0,
-      "stdout": "\n{\n    \"version\": \"1.40.2\",\n    \"time\": \"1797093933286\",\n    \"generalDiagnostics\": [],\n    \"summary\": {\n        \"filesAnalyzed\": 6,\n        \"errorCount\": 0,\n        \"warningCount\": 0,\n        \"informationCount\": 0,\n        \"timeInSec\": 0.246\n    }\n}\n",
+      "stdout": "\n╔══╗─────────▶╔╗ ╔╗      ╔╗◀───┐\n╚╣╠╝◀─────┐  ╔╝╚╗║║────▶╔╝╚╗   │\n ║║   ╔══╦══╦╩╗╔╝║║  ╔╦═╩╗╔╝╔═╦══╗\n ║║╔══╣╔╗║╔╗║╔╣║ ║║ ╔╬╣╔╗║║ ║│║╔═╝\n╔╣╠╣║║║╚╝║╚╝║║║╚╗║╚═╝║║║║║╚╗║═╣║\n╚══╩╩╩╣╔═╩══╩╝╚═╝╚═══╩╩╝╚╩═╩╩═╩╝\n  └──▶║║                    ▲ \n      ╚╝────────────────────┘\n\n\n---------\nContracts\n---------\n\nAnalyzed 5 files, 0 dependencies.\n---------------------------------\n\nLayers: entrypoints, then adapters, then core KEPT\nCore imports no legacy module and no I/O library KEPT\nAdapters do not import entrypoints KEPT\n\nContracts: 3 kept, 0 broken.\n",
+      "stderr": "DeprecationWarning: The option 'config' is deprecated. Pass the config file as a positional argument instead.\n"
+    },
+    {
+      "command": "uv run --group numenor python -m pytest -o strict=true --import-mode=importlib -ra --cov --cov-branch",
+      "exitCode": 0,
+      "stdout": "============================= test session starts ==============================\nplatform linux -- Python 3.14.10, pytest-9.2.0, pluggy-1.7.0\nrootdir: <project>\nconfigfile: pyproject.toml\nplugins: cov-7.1.0\ncollected 1 item\n\ntests/test_greeting.py .                                                 [100%]\n\n================================ tests coverage ================================\n_______________ coverage: platform linux, python 3.14.10-final-0 _______________\n\nName                     Stmts   Miss Branch BrPart  Cover\n----------------------------------------------------------\nmyapp/__init__.py            0      0      0      0   100%\nmyapp/greeting.py            2      0      0      0   100%\ntests/test_greeting.py       3      0      0      0   100%\n----------------------------------------------------------\nTOTAL                        5      0      0      0   100%\n============================== 1 passed in 0.04s ===============================\n",
       "stderr": ""
     }
   ]

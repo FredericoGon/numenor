@@ -248,22 +248,34 @@ function staleFrom(baselines: RuffBaselines, types: TypeBaseline, found: Violati
   ];
 }
 
+function hasLintEntries(lint: ReadonlyMap<string, readonly string[]>): boolean {
+  return [...lint.values()].some((rules) => rules.length > 0);
+}
+
+function hasTypeEntries(types: TypeBaseline): boolean {
+  return Object.values(types.files).some((entries) => entries.length > 0);
+}
+
 /** Entries in one baseline (`lint`, `format` or `types`) that no longer match a violation. */
 export function findStale(ports: Ports, root: string, kind: StaleBaselineKind): StaleReport {
   const runs: LoggedRun[] = [];
   try {
     if (kind === "lint") {
-      const found = withoutRuffBaselines(ports, root, () => measureLint(ports, root, runs));
       const ruff = readRuffBaselines(ports, root, ruffConfigFor(ports, root));
+      if (!hasLintEntries(ruff.lint)) return { stale: [] };
+      const found = withoutRuffBaselines(ports, root, () => measureLint(ports, root, runs));
       return { stale: staleLintFrom(ruff.lint, found), runs };
     }
     if (kind === "format") {
-      const found = withoutRuffBaselines(ports, root, () => measureFormat(ports, root, runs));
       const ruff = readRuffBaselines(ports, root, ruffConfigFor(ports, root));
+      if (ruff.format.length === 0) return { stale: [] };
+      const found = withoutRuffBaselines(ports, root, () => measureFormat(ports, root, runs));
       return { stale: staleFormatFrom(ruff.format, found), runs };
     }
+    const types = readTypeBaseline(ports, root);
+    if (!hasTypeEntries(types)) return { stale: [] };
     const found = measureTypes(ports, root, runs);
-    return { stale: staleTypesFrom(readTypeBaseline(ports, root), found), runs };
+    return { stale: staleTypesFrom(types, found), runs };
   } catch (error) {
     if (error instanceof ToolFailure) return { stale: [], error: error.message, runs };
     throw error;

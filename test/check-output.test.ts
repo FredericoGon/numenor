@@ -139,7 +139,7 @@ function bufferOutput(): {
 
 describe("check step lines, timing and check log", () => {
   it("prints exact step lines, times (seconds and minutes), summary and log path on a passing check", () => {
-    const { dir, record } = adoptedPython("clean");
+    const { dir, record } = adoptedPython("legacy");
     let now = 0;
     const clock: Clock = { now: () => now };
     const seen = new Set<string>();
@@ -243,7 +243,7 @@ describe("check step lines, timing and check log", () => {
   });
 
   it("writes each step line to the output port before the next tool starts", () => {
-    const { dir, record } = adoptedPython("clean");
+    const { dir, record } = adoptedPython("legacy");
     const out = bufferOutput();
     const seenBeforeTool = new Map<string, string>();
     const runner = replayPython(record.steps, undefined, {
