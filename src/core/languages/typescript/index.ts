@@ -8,6 +8,7 @@ import {
   findStaleTypescript,
   parseTscOutput,
   readTypescriptTypeBaseline,
+  runEslintStep,
   shrinkTypescriptBaselines,
   uncoveredErrors,
   uncoveredTscLines,
@@ -23,14 +24,16 @@ import { upgradeTypescript } from "./upgrade.ts";
 
 const NPX = ["--no-install"];
 
+const ESLINT_NAME = "eslint";
 const TSC_NAME = "tsc --noEmit";
 
 /** The tool steps of the check for a TypeScript project, in the order they run. */
 export const TYPESCRIPT_STEPS: readonly Step[] = [
   { name: "prettier --check", tool: "npx", args: [...NPX, "prettier", "--check", "."] },
   {
-    // Stale suppressions are reported by their own step, not by the lint step.
-    name: "eslint",
+    // Default args when there is no suppressions file; `runStep` switches to `--prune-suppressions`
+    // on a temporary copy when `eslint-suppressions.json` exists.
+    name: ESLINT_NAME,
     tool: "npx",
     args: [...NPX, "eslint", ".", "--pass-on-unpruned-suppressions"],
   },
@@ -92,6 +95,10 @@ export const typescriptLanguage: Language<TypescriptSettings> = {
     if (item.name !== "npm test" || hasTestScript(ports, root)) return undefined;
     return { reason: "package.json has no `test` script", detail: "no test script" };
   },
+  runStep(ports, root, item) {
+    if (item.name === ESLINT_NAME) return runEslintStep(ports, root, item);
+    return ports.runner.run(item.tool, item.args, root);
+  },
   judgeStep(ports, root, item, run) {
     let ok = (item.passCodes ?? [0]).includes(run.exitCode ?? -1);
     if (item.name !== TSC_NAME || ok) return { ok };
@@ -112,7 +119,9 @@ export const typescriptLanguage: Language<TypescriptSettings> = {
   failureNote: () => undefined,
 
   staleEntries(ports, root, _settings, kind, runs) {
-    return findStaleTypescript(ports, root, kind, runs.get(TSC_NAME));
+    const run =
+      kind === "lint" ? runs.get(ESLINT_NAME) : kind === "types" ? runs.get(TSC_NAME) : undefined;
+    return findStaleTypescript(ports, root, kind, run);
   },
   shrinkBaselines: shrinkTypescriptBaselines,
   debt: typescriptDebt,

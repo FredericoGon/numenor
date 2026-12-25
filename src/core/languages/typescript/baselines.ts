@@ -3,7 +3,7 @@ import { failureDetail } from "../../failure-detail.ts";
 import { checkTypescriptPlacement } from "./placement.ts";
 import type { Ports, RunResult } from "../../ports.ts";
 import type { StaleEntry } from "../../stale-entry.ts";
-import type { LoggedRun, StaleBaselineKind, StaleReport } from "../language.ts";
+import type { LoggedRun, StaleBaselineKind, StaleReport, Step, StepRun } from "../language.ts";
 import { serializeTypescriptSettings, type TypescriptSettings } from "./settings.ts";
 import { typescriptKit } from "./kit.ts";
 import { generateTypescriptNumenorDir } from "./kit-files.ts";
@@ -48,6 +48,14 @@ function prettierListCommand(ports: Ports, root: string, ignoreFile: string): st
 }
 
 export const ESLINT_SUPPRESS_ALL = [...NPX, "eslint", ".", "--suppress-all"];
+const ESLINT_PRUNE_ARGS = [
+  ...NPX,
+  "eslint",
+  ".",
+  "--prune-suppressions",
+  "--suppressions-location",
+  SUPPRESSIONS_PRUNED_FILE,
+];
 export const TSC_MEASURE = [
   ...[...NPX, "tsc", "--noEmit", "--pretty", "false"],
   ...["-p", ".numenor/tsconfig.json"],
@@ -241,7 +249,12 @@ function writeTypeBaseline(ports: Ports, root: string, counts: TypeCounts): void
 /** Rewrites a suppressions file in a stable layout, so the pruned copy compares and reads cleanly. */
 function normalizeSuppressions(ports: Ports, path: string): void {
   if (!ports.fs.exists(path)) return;
-  const parsed: unknown = JSON.parse(ports.fs.readText(path));
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(ports.fs.readText(path));
+  } catch {
+    throw new ToolFailure(`${SUPPRESSIONS_PRUNED_FILE} is not valid JSON`);
+  }
   ports.fs.writeText(path, `${JSON.stringify(parsed, null, 2)}\n`);
 }
 
@@ -366,6 +379,68 @@ function lintStaleFromPruned(before: LintCounts, after: LintCounts): StaleEntry[
   return stale;
 }
 
+function readPrunedStale(ports: Ports, root: string, copy: string): StaleEntry[] {
+  const before = readTypescriptLintBaseline(ports, root);
+  normalizeSuppressions(ports, copy);
+  const after = countsOf(readJsonObject(ports, root, SUPPRESSIONS_PRUNED_FILE), (item) =>
+    isRecord(item) ? item.count : undefined,
+  );
+  return lintStaleFromPruned(before, after);
+}
+
+function eslintFailureMessage(tool: string, command: string, run: RunResult): string {
+  const reason =
+    run.exitCode === null ? "could not be started" : `exit code ${String(run.exitCode)}`;
+  const detail = failureDetail(tool, run);
+  return `\`${command}\` failed (${reason})${detail === "" ? "" : `:\n${detail}`}`;
+}
+
+/**
+ * Whether an `eslint --prune-suppressions` invocation did not complete linting (as opposed to
+ * ESLint exiting 1 after printing lint errors), including `npx --no-install` exiting 1 when ESLint
+ * is missing.
+ */
+function eslintDidNotComplete(run: RunResult): boolean {
+  return (
+    run.exitCode === null ||
+    ![0, 1].includes(run.exitCode) ||
+    (run.exitCode === 1 && run.stdout.trim() === "")
+  );
+}
+
+/**
+ * Runs the `eslint` check step. When the project has `eslint-suppressions.json`, copies it to a
+ * temporary file and runs ESLint once with `--prune-suppressions`, carrying the stale-entry
+ * result for the lint baseline step and always removing the copy afterwards.
+ */
+export function runEslintStep(ports: Ports, root: string, step: Step): StepRun {
+  const original = join(root, SUPPRESSIONS_FILE);
+  if (!ports.fs.exists(original)) return ports.runner.run(step.tool, step.args, root);
+  const copy = join(root, SUPPRESSIONS_PRUNED_FILE);
+  const command = [step.tool, ...ESLINT_PRUNE_ARGS].join(" ");
+  ports.fs.writeText(copy, ports.fs.readText(original));
+  try {
+    const run = ports.runner.run(step.tool, ESLINT_PRUNE_ARGS, root);
+    if (eslintDidNotComplete(run)) {
+      return {
+        ...run,
+        command,
+        stale: { stale: [], error: eslintFailureMessage(step.tool, command, run) },
+      };
+    }
+    try {
+      return { ...run, command, stale: { stale: readPrunedStale(ports, root, copy) } };
+    } catch (error) {
+      if (error instanceof ToolFailure) {
+        return { ...run, command, stale: { stale: [], error: error.message } };
+      }
+      throw error;
+    }
+  } finally {
+    ports.fs.remove(copy);
+  }
+}
+
 /**
  * Asks ESLint to prune a copy of the suppressions file; what the copy lost is stale. The copy is
  * written to the project's suppressions file only when `apply` is set.
@@ -376,23 +451,13 @@ function pruneLint(ports: Ports, root: string, apply: boolean, runs?: LoggedRun[
   const copy = join(root, SUPPRESSIONS_PRUNED_FILE);
   ports.fs.writeText(copy, ports.fs.readText(original));
   try {
-    runOrFail(
-      ports,
-      root,
-      "npx",
-      [
-        ...[...NPX, "eslint", ".", "--prune-suppressions"],
-        ...["--suppressions-location", SUPPRESSIONS_PRUNED_FILE],
-      ],
-      [0, 1],
-      runs,
-    );
-    const before = readTypescriptLintBaseline(ports, root);
-    normalizeSuppressions(ports, copy);
-    const after = countsOf(readJsonObject(ports, root, SUPPRESSIONS_PRUNED_FILE), (item) =>
-      isRecord(item) ? item.count : undefined,
-    );
-    const stale = lintStaleFromPruned(before, after);
+    const run = runOrFail(ports, root, "npx", ESLINT_PRUNE_ARGS, [0, 1], runs);
+    if (eslintDidNotComplete(run)) {
+      throw new ToolFailure(
+        eslintFailureMessage("npx", ["npx", ...ESLINT_PRUNE_ARGS].join(" "), run),
+      );
+    }
+    const stale = readPrunedStale(ports, root, copy);
     if (apply && stale.length > 0) ports.fs.writeText(original, ports.fs.readText(copy));
     return stale;
   } finally {
@@ -435,19 +500,23 @@ function staleTypesFor(
 
 /**
  * The entries of one baseline (`lint`, `format` or `types`) that no longer match a violation.
- * `tsc` is not run again when the check already ran it: pass its result as `tscRun`.
+ * `eslint` and `tsc` are not run again when the check already ran them: pass that step's result
+ * as `stepRun`.
  */
 export function findStaleTypescript(
   ports: Ports,
   root: string,
   kind: StaleBaselineKind,
-  tscRun?: RunResult,
+  stepRun?: StepRun,
 ): StaleReport {
   const runs: LoggedRun[] = [];
   try {
-    if (kind === "lint") return { stale: pruneLint(ports, root, false, runs), runs };
+    if (kind === "lint") {
+      if (stepRun?.stale !== undefined) return { ...stepRun.stale, runs };
+      return { stale: pruneLint(ports, root, false, runs), runs };
+    }
     if (kind === "format") return { stale: staleFormat(ports, root, runs), runs };
-    return { stale: staleTypesFor(ports, root, tscRun, runs), runs };
+    return { stale: staleTypesFor(ports, root, stepRun, runs), runs };
   } catch (error) {
     if (error instanceof ToolFailure) return { stale: [], error: error.message, runs };
     throw error;

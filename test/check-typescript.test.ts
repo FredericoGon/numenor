@@ -1,16 +1,21 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ProcessRunner, RunResult } from "../src/core/ports.ts";
 import { main } from "../src/entrypoints/main.ts";
 
+interface EslintPruneReplay extends RunResult {
+  readonly pruned: string;
+}
+
 interface Replay {
   readonly pass: RunResult;
   readonly fail: RunResult;
   readonly failMulti?: RunResult;
   readonly failNoFile?: RunResult;
+  readonly pruneWithNewViolation?: EslintPruneReplay;
 }
 const TOOLS = JSON.parse(
   readFileSync(join(import.meta.dirname, "fixtures/typescript-tools.json"), "utf8"),
@@ -161,7 +166,12 @@ describe("numenor check on a TypeScript project", () => {
       "npx --no-install depcruise src",
       "npm test",
     ]);
-    expect(checkLog(dir)).toContain("$ npx --no-install tsc --noEmit --pretty false");
+    const log = checkLog(dir);
+    expect(log).toContain("$ npx --no-install eslint . --pass-on-unpruned-suppressions\n");
+    expect(log).toContain("$ npx --no-install tsc --noEmit --pretty false");
+    const testsDone = log.indexOf("passed   npm test");
+    const lintDone = log.indexOf("passed   lint baseline has no stale entries");
+    expect(log.slice(testsDone, lintDone)).not.toContain("$ ");
     expect(result.stdout).toContain("All 10 steps passed, 1 skipped.");
     expect(result.stdout).toMatch(/passed {3}module placement/);
     expect(result.stdout).not.toMatch(/ruff|basedpyright|lint-imports|pytest|uv /);
@@ -318,42 +328,114 @@ describe("numenor check on a TypeScript project", () => {
     expect(result.exitCode).toBe(0);
     expect(calls).toEqual([
       "npx --no-install prettier --check .",
-      "npx --no-install eslint . --pass-on-unpruned-suppressions",
+      "npx --no-install eslint . --prune-suppressions --suppressions-location eslint-suppressions.pruned.tmp.json",
       "npx --no-install tsc --noEmit --pretty false -p .numenor/tsconfig.json",
       "npx --no-install depcruise src",
       "npm test",
-      "npx --no-install eslint . --prune-suppressions --suppressions-location eslint-suppressions.pruned.tmp.json",
       "npx --no-install prettier --list-different . --ignore-path .gitignore --ignore-path .numenor-prettierignore.tmp",
     ]);
-    expect(result.stdout).toContain("passed   lint baseline has no stale entries (0.3 s)\n");
+    expect(result.stdout).toContain("passed   eslint (0.3 s)\n");
+    expect(result.stdout).toContain("passed   lint baseline has no stale entries (0.0 s)\n");
     expect(result.stdout).toContain("passed   format baseline has no stale entries (0.2 s)\n");
     expect(result.stdout).toContain("passed   type baseline has no stale entries (0.0 s)\n");
 
     const log = checkLog(dir);
+    const prettierDone = log.indexOf("passed   prettier --check (0.0 s)");
+    const eslintDone = log.indexOf("passed   eslint (0.3 s)");
     const testsDone = log.indexOf("passed   npm test (0.0 s)");
-    const lintDone = log.indexOf("passed   lint baseline has no stale entries (0.3 s)");
+    const lintDone = log.indexOf("passed   lint baseline has no stale entries (0.0 s)");
     const formatDone = log.indexOf("passed   format baseline has no stale entries (0.2 s)");
     const typeDone = log.indexOf("passed   type baseline has no stale entries (0.0 s)");
+    const eslintSection = log.slice(prettierDone, eslintDone);
     const lintSection = log.slice(testsDone, lintDone);
     const formatSection = log.slice(lintDone, formatDone);
     const typeSection = log.slice(formatDone, typeDone);
-    expect(lintSection).toContain(
+    expect(eslintSection).toContain(
       "$ npx --no-install eslint . --prune-suppressions --suppressions-location eslint-suppressions.pruned.tmp.json",
     );
-    expect(lintSection).toContain("eslint prune stdout\n");
+    expect(eslintSection).not.toContain("--pass-on-unpruned-suppressions");
+    expect(eslintSection).toContain("eslint prune stdout\n");
+    // Lint and type baselines reused the eslint and tsc runs, so neither logs a command.
+    expect(lintSection).not.toContain("$ ");
     expect(formatSection).toContain(
       "$ npx --no-install prettier --list-different . --ignore-path .gitignore --ignore-path .numenor-prettierignore.tmp",
     );
     expect(formatSection).toContain("src/core/ugly.ts\n");
-    // Type baseline reused the tsc step's run, so it logs no command.
     expect(typeSection).not.toContain("$ ");
+    expect(existsSync(join(dir, "eslint-suppressions.pruned.tmp.json"))).toBe(false);
+  });
+
+  it("runs ESLint once to fail on a new violation and a stale entry together, without changing the suppressions file", () => {
+    const { dir } = adopted();
+    // Non-normalized layout so any accidental rewrite of the project's file is caught byte-for-byte.
+    const originalSuppressions =
+      '{"src/core/fixed.js":{"no-var":{"count":1}},"src/core/old.js":{"no-var":{"count":1}}}';
+    write(dir, { "eslint-suppressions.json": originalSuppressions });
+
+    const fixture = TOOLS.eslint?.pruneWithNewViolation;
+    if (fixture === undefined) throw new Error("no recorded eslint.pruneWithNewViolation");
+
+    const calls: string[] = [];
+    const base = replay([]);
+    let sawCopyContent = "";
+    const runner: ProcessRunner = {
+      run(command, args, cwd) {
+        calls.push(`${command} ${args.join(" ")}`);
+        if (args.includes("--prune-suppressions")) {
+          const location = join(cwd, args[args.indexOf("--suppressions-location") + 1] ?? "");
+          sawCopyContent = readFileSync(location, "utf8");
+          writeFileSync(location, fixture.pruned);
+          return {
+            exitCode: fixture.exitCode,
+            stdout: fixture.stdout.replaceAll("<project>", cwd),
+            stderr: fixture.stderr.replaceAll("<project>", cwd),
+          };
+        }
+        return base.run(command, args, cwd);
+      },
+    };
+
+    const result = main(["check"], {
+      version: "0.0.0",
+      cwd: dir,
+      ports: { runner, clock: { now: () => 0 } },
+    });
+
+    expect(result.exitCode).toBe(1);
+    expect(sawCopyContent).toBe(originalSuppressions);
+    expect(calls).toEqual([
+      "npx --no-install prettier --check .",
+      "npx --no-install eslint . --prune-suppressions --suppressions-location eslint-suppressions.pruned.tmp.json",
+      "npx --no-install tsc --noEmit --pretty false -p .numenor/tsconfig.json",
+      "npx --no-install depcruise src",
+      "npm test",
+    ]);
+    expect(result.stdout).toContain("FAILED   eslint (0.0 s)\n");
+    expect(result.stdout).toContain("src/core/fresh.js");
+    expect(result.stdout).toContain("Unexpected var, use let or const instead  no-var");
+    expect(result.stdout).toContain("FAILED   lint baseline has no stale entries (0.0 s)\n");
+    expect(result.stdout).toContain("lint baseline: src/core/fixed.js no-var (no violation)");
+    expect(result.stdout).toContain("Run `numenor baseline --shrink` to remove them.");
+    expect(result.stdout).not.toContain("src/core/old.js");
+    expect(result.stdout).toContain("  eslint (exit code 1)");
+    expect(result.stdout).toContain("  lint baseline has no stale entries (1 stale)");
+    expect(result.stdout).toContain("2 of 11 steps failed, 1 skipped.");
+    expect(readFileSync(join(dir, "eslint-suppressions.json"), "utf8")).toBe(originalSuppressions);
+    expect(existsSync(join(dir, "eslint-suppressions.pruned.tmp.json"))).toBe(false);
+
+    const log = checkLog(dir);
+    expect(log).toContain(
+      "$ npx --no-install eslint . --prune-suppressions --suppressions-location eslint-suppressions.pruned.tmp.json\n",
+    );
+    expect(log).not.toContain("--pass-on-unpruned-suppressions");
   });
 
   it("isolates a failing baseline tool to its own step in TypeScript and logs the failed run", () => {
     const { dir } = adopted();
+    const suppressions =
+      '{\n  "src/core/old.js": {\n    "no-var": {\n      "count": 1\n    }\n  }\n}\n';
     write(dir, {
-      "eslint-suppressions.json":
-        '{\n  "src/core/old.js": {\n    "no-var": {\n      "count": 1\n    }\n  }\n}\n',
+      "eslint-suppressions.json": suppressions,
       ".prettierignore": [
         "eslint-suppressions.json",
         "# >>> numenor baseline (managed by numenor: `numenor baseline --shrink`)",
@@ -365,7 +447,7 @@ describe("numenor check on a TypeScript project", () => {
     });
     const base = replay(["tsc"]);
 
-    // Case 1: ESLint prune crashes; format finds its stale entry and types passes.
+    // Case 1: ESLint crashes; lint baseline is unknown, format finds its stale entry and types passes.
     const eslintCrashes: ProcessRunner = {
       run(command, args, cwd) {
         if (args.includes("--prune-suppressions")) {
@@ -387,29 +469,92 @@ describe("numenor check on a TypeScript project", () => {
       ports: { runner: eslintCrashes, clock: { now: () => 0 } },
     });
     expect(lintFailed.exitCode).toBe(1);
+    expect(lintFailed.stdout).toContain("FAILED   eslint (0.0 s)\n");
     expect(lintFailed.stdout).toContain("FAILED   lint baseline has no stale entries (0.0 s)\n");
     expect(lintFailed.stdout).toContain("Oops! Something went wrong! ESLint: 10.17.0");
     expect(lintFailed.stdout).toContain("FAILED   format baseline has no stale entries (0.0 s)\n");
     expect(lintFailed.stdout).toContain("format baseline: src/core/ugly.ts (already formatted)");
     expect(lintFailed.stdout).toContain("numenor baseline --shrink");
     expect(lintFailed.stdout).toContain("passed   type baseline has no stale entries (0.0 s)\n");
+    expect(lintFailed.stdout).toContain("  eslint (exit code 2)");
     expect(lintFailed.stdout).toContain(
       "  lint baseline has no stale entries (could not be measured)",
     );
     expect(lintFailed.stdout).toContain("  format baseline has no stale entries (1 stale)");
-    expect(lintFailed.stdout).toContain("2 of 11 steps failed, 1 skipped.");
+    expect(lintFailed.stdout).toContain("3 of 11 steps failed, 1 skipped.");
+    expect(readFileSync(join(dir, "eslint-suppressions.json"), "utf8")).toBe(suppressions);
+    expect(existsSync(join(dir, "eslint-suppressions.pruned.tmp.json"))).toBe(false);
 
     const log = checkLog(dir);
-    const testsDone = log.indexOf("passed   npm test (0.0 s)");
-    const lintDone = log.indexOf("FAILED   lint baseline has no stale entries (0.0 s)");
-    const lintSection = log.slice(testsDone, lintDone);
-    expect(lintSection).toContain(
+    const prettierDone = log.indexOf("passed   prettier --check (0.0 s)");
+    const eslintDone = log.indexOf("FAILED   eslint (0.0 s)");
+    const eslintSection = log.slice(prettierDone, eslintDone);
+    expect(eslintSection).toContain(
       "$ npx --no-install eslint . --prune-suppressions --suppressions-location eslint-suppressions.pruned.tmp.json",
     );
-    expect(lintSection).toContain("eslint partial output\n");
-    expect(lintSection).toContain("Oops! Something went wrong! ESLint: 10.17.0\n");
+    expect(eslintSection).toContain("eslint partial output\n");
+    expect(eslintSection).toContain("Oops! Something went wrong! ESLint: 10.17.0\n");
 
-    // Case 2: tsc cannot be started; lint and format still measure and pass, only types is unknown.
+    // Case 2: ESLint cannot be started (null exit code or npx exit code 1 with no stdout);
+    // copy is still removed and lint baseline is unknown.
+    const eslintMissing: ProcessRunner = {
+      run(command, args, cwd) {
+        if (args.includes("--prune-suppressions"))
+          return { exitCode: null, stdout: "", stderr: "" };
+        if (args.includes("--list-different")) {
+          return { exitCode: 1, stdout: "src/core/ugly.ts\n", stderr: "" };
+        }
+        return base.run(command, args, cwd);
+      },
+    };
+    const missingResult = main(["check"], {
+      version: "0.0.0",
+      cwd: dir,
+      ports: { runner: eslintMissing, clock: { now: () => 0 } },
+    });
+    expect(missingResult.exitCode).toBe(1);
+    expect(missingResult.stdout).toContain("  eslint (could not be started)");
+    expect(missingResult.stdout).toContain(
+      "  lint baseline has no stale entries (could not be measured)",
+    );
+    expect(missingResult.stdout).toContain("2 of 11 steps failed, 1 skipped.");
+    expect(readFileSync(join(dir, "eslint-suppressions.json"), "utf8")).toBe(suppressions);
+    expect(existsSync(join(dir, "eslint-suppressions.pruned.tmp.json"))).toBe(false);
+    expect(checkLog(dir)).toContain(
+      "$ npx --no-install eslint . --prune-suppressions --suppressions-location eslint-suppressions.pruned.tmp.json\n",
+    );
+
+    const npxCanceled: ProcessRunner = {
+      run(command, args, cwd) {
+        if (args.includes("--prune-suppressions")) {
+          return {
+            exitCode: 1,
+            stdout: "",
+            stderr:
+              'npm error npx canceled due to missing packages and no YES option: ["eslint@10.17.0"]\n',
+          };
+        }
+        if (args.includes("--list-different")) {
+          return { exitCode: 1, stdout: "src/core/ugly.ts\n", stderr: "" };
+        }
+        return base.run(command, args, cwd);
+      },
+    };
+    const npxResult = main(["check"], {
+      version: "0.0.0",
+      cwd: dir,
+      ports: { runner: npxCanceled, clock: { now: () => 0 } },
+    });
+    expect(npxResult.exitCode).toBe(1);
+    expect(npxResult.stdout).toContain("  eslint (exit code 1)");
+    expect(npxResult.stdout).toContain(
+      "  lint baseline has no stale entries (could not be measured)",
+    );
+    expect(npxResult.stdout).toContain("npm error npx canceled due to missing packages");
+    expect(readFileSync(join(dir, "eslint-suppressions.json"), "utf8")).toBe(suppressions);
+    expect(existsSync(join(dir, "eslint-suppressions.pruned.tmp.json"))).toBe(false);
+
+    // Case 3: tsc cannot be started; lint and format still measure and pass, only types is unknown.
     const tscMissing: ProcessRunner = {
       run(command, args, cwd) {
         if (args.includes("tsc")) return { exitCode: null, stdout: "", stderr: "" };

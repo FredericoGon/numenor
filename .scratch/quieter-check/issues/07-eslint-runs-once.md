@@ -12,12 +12,18 @@ Before writing code, run ESLint at the version the kit pins (`kit/typescript/ver
 
 **Blocked by:** 06
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] With a suppressions file, the check runs ESLint once; the exact list of commands is asserted with and without a suppressions file
-- [ ] A new violation and a stale entry in the same run fail the `eslint` step and the lint baseline step respectively
-- [ ] `eslint-suppressions.json` is byte-for-byte unchanged after the check, and no temporary copy is left, also when ESLint fails or cannot be started
-- [ ] The log shows the ESLint command that really ran, with and without a suppressions file
-- [ ] ESLint crashing makes the lint baseline step report `could not be measured`
-- [ ] `numenor baseline --shrink` still prunes the suppressions file
-- [ ] Replayed-output tests in `test/check-typescript.test.ts` (or `test/typescript-baselines.test.ts`) cover the above, and an opt-in real-tools test in `test/e2e.test.ts` covers the single ESLint run with a new violation and a stale entry
+- [x] With a suppressions file, the check runs ESLint once; the exact list of commands is asserted with and without a suppressions file
+- [x] A new violation and a stale entry in the same run fail the `eslint` step and the lint baseline step respectively
+- [x] `eslint-suppressions.json` is byte-for-byte unchanged after the check, and no temporary copy is left, also when ESLint fails or cannot be started
+- [x] The log shows the ESLint command that really ran, with and without a suppressions file
+- [x] ESLint crashing makes the lint baseline step report `could not be measured`
+- [x] `numenor baseline --shrink` still prunes the suppressions file
+- [x] Replayed-output tests in `test/check-typescript.test.ts` (or `test/typescript-baselines.test.ts`) cover the above, and an opt-in real-tools test in `test/e2e.test.ts` covers the single ESLint run with a new violation and a stale entry
+
+## Comments
+
+- Verified against real ESLint 10.17.0 before implementing: running `eslint . --prune-suppressions --suppressions-location <copy>` with a new violation and a stale entry exits with code 1, reports the new violation on stdout, and writes the pruned suppressions JSON to `<copy>` (without a trailing newline, normalized by `normalizeSuppressions`). Captured real output added under `eslint.pruneWithNewViolation` in `test/fixtures/typescript-tools.json`.
+- Extended `StepRun` with optional `command` (logged by `src/core/check.ts` in preference to `commandLine(item)`) and `stale` (reused by `findStaleTypescript` for the lint baseline step).
+- Verified both `npm run check` and the new opt-in real-tools E2E test (`NUMENOR_E2E=1 npx vitest run test/e2e.test.ts -t "runs ESLint once"`) pass.
