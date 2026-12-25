@@ -293,6 +293,13 @@ describe("TypeScript baselines (core, in-memory)", () => {
     const report = findStaleTypescript(portsOf(fs, runner), ROOT, "lint");
 
     expect(report.error).toContain("boom");
+
+    const { runner: npxCanceled } = scripted(
+      { eslint: { exitCode: 1, stdout: "", stderr: "npm error npx canceled\n" } },
+      fs,
+    );
+    const canceled = findStaleTypescript(portsOf(fs, npxCanceled), ROOT, "lint");
+    expect(canceled.error).toContain("npm error npx canceled");
   });
 
   it("removes the temporary suppressions copy even if ESLint throws or writes invalid JSON", () => {

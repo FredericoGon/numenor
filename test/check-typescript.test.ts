@@ -495,7 +495,8 @@ describe("numenor check on a TypeScript project", () => {
     expect(eslintSection).toContain("eslint partial output\n");
     expect(eslintSection).toContain("Oops! Something went wrong! ESLint: 10.17.0\n");
 
-    // Case 2: ESLint cannot be started; copy is still removed and lint baseline is unknown.
+    // Case 2: ESLint cannot be started (null exit code or npx exit code 1 with no stdout);
+    // copy is still removed and lint baseline is unknown.
     const eslintMissing: ProcessRunner = {
       run(command, args, cwd) {
         if (args.includes("--prune-suppressions"))
@@ -522,6 +523,36 @@ describe("numenor check on a TypeScript project", () => {
     expect(checkLog(dir)).toContain(
       "$ npx --no-install eslint . --prune-suppressions --suppressions-location eslint-suppressions.pruned.tmp.json\n",
     );
+
+    const npxCanceled: ProcessRunner = {
+      run(command, args, cwd) {
+        if (args.includes("--prune-suppressions")) {
+          return {
+            exitCode: 1,
+            stdout: "",
+            stderr:
+              'npm error npx canceled due to missing packages and no YES option: ["eslint@10.17.0"]\n',
+          };
+        }
+        if (args.includes("--list-different")) {
+          return { exitCode: 1, stdout: "src/core/ugly.ts\n", stderr: "" };
+        }
+        return base.run(command, args, cwd);
+      },
+    };
+    const npxResult = main(["check"], {
+      version: "0.0.0",
+      cwd: dir,
+      ports: { runner: npxCanceled, clock: { now: () => 0 } },
+    });
+    expect(npxResult.exitCode).toBe(1);
+    expect(npxResult.stdout).toContain("  eslint (exit code 1)");
+    expect(npxResult.stdout).toContain(
+      "  lint baseline has no stale entries (could not be measured)",
+    );
+    expect(npxResult.stdout).toContain("npm error npx canceled due to missing packages");
+    expect(readFileSync(join(dir, "eslint-suppressions.json"), "utf8")).toBe(suppressions);
+    expect(existsSync(join(dir, "eslint-suppressions.pruned.tmp.json"))).toBe(false);
 
     // Case 3: tsc cannot be started; lint and format still measure and pass, only types is unknown.
     const tscMissing: ProcessRunner = {

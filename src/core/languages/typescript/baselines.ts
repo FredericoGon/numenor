@@ -396,6 +396,19 @@ function eslintFailureMessage(tool: string, command: string, run: RunResult): st
 }
 
 /**
+ * Whether an `eslint --prune-suppressions` invocation did not complete linting (as opposed to
+ * ESLint exiting 1 after printing lint errors), including `npx --no-install` exiting 1 when ESLint
+ * is missing.
+ */
+function eslintDidNotComplete(run: RunResult): boolean {
+  return (
+    run.exitCode === null ||
+    ![0, 1].includes(run.exitCode) ||
+    (run.exitCode === 1 && run.stdout.trim() === "")
+  );
+}
+
+/**
  * Runs the `eslint` check step. When the project has `eslint-suppressions.json`, copies it to a
  * temporary file and runs ESLint once with `--prune-suppressions`, carrying the stale-entry
  * result for the lint baseline step and always removing the copy afterwards.
@@ -408,7 +421,7 @@ export function runEslintStep(ports: Ports, root: string, step: Step): StepRun {
   ports.fs.writeText(copy, ports.fs.readText(original));
   try {
     const run = ports.runner.run(step.tool, ESLINT_PRUNE_ARGS, root);
-    if (run.exitCode === null || ![0, 1].includes(run.exitCode)) {
+    if (eslintDidNotComplete(run)) {
       return {
         ...run,
         command,
@@ -438,7 +451,12 @@ function pruneLint(ports: Ports, root: string, apply: boolean, runs?: LoggedRun[
   const copy = join(root, SUPPRESSIONS_PRUNED_FILE);
   ports.fs.writeText(copy, ports.fs.readText(original));
   try {
-    runOrFail(ports, root, "npx", ESLINT_PRUNE_ARGS, [0, 1], runs);
+    const run = runOrFail(ports, root, "npx", ESLINT_PRUNE_ARGS, [0, 1], runs);
+    if (eslintDidNotComplete(run)) {
+      throw new ToolFailure(
+        eslintFailureMessage("npx", ["npx", ...ESLINT_PRUNE_ARGS].join(" "), run),
+      );
+    }
     const stale = readPrunedStale(ports, root, copy);
     if (apply && stale.length > 0) ports.fs.writeText(original, ports.fs.readText(copy));
     return stale;
