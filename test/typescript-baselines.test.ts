@@ -13,6 +13,7 @@ import {
   recordTypescriptBaselines,
   shrinkTypescriptBaselines,
   uncoveredErrors,
+  uncoveredTscLines,
 } from "../src/core/languages/typescript/baselines.ts";
 import { main } from "../src/entrypoints/main.ts";
 
@@ -122,6 +123,32 @@ describe("TypeScript baselines (core, in-memory)", () => {
     ]);
     expect(uncoveredErrors(baseline, { "src/b.ts": { TS2322: 1 } })).toEqual([
       { file: "src/b.ts", code: "TS2322", extra: 1 },
+    ]);
+  });
+
+  it("extracts tsc lines for uncovered file/code pairs, including continuation lines and fileless errors", () => {
+    const output = [
+      "src/core/covered.ts(1,14): error TS2322: Type 'string' is not assignable to type 'number'.",
+      "  Continuation of covered error.",
+      ".\\src\\core\\bad.ts(6,14): error TS2322: Type 'Source' is not assignable to type 'Target'.",
+      "  The types of 'nested.port' are incompatible between these types.",
+      "    Type 'string' is not assignable to type 'number'.",
+      "error TS5058: The specified path does not exist: 'missing.json'.",
+      "Unindented trailing note.",
+      "  Indented line after non-error note.",
+      "",
+    ].join("\n");
+
+    expect(
+      uncoveredTscLines(output, [
+        { file: "src/core/bad.ts", code: "TS2322", extra: 1 },
+        { file: "", code: "TS5058", extra: 1 },
+      ]),
+    ).toEqual([
+      ".\\src\\core\\bad.ts(6,14): error TS2322: Type 'Source' is not assignable to type 'Target'.",
+      "  The types of 'nested.port' are incompatible between these types.",
+      "    Type 'string' is not assignable to type 'number'.",
+      "error TS5058: The specified path does not exist: 'missing.json'.",
     ]);
   });
 
@@ -534,7 +561,10 @@ describe("TypeScript baselines (commands end to end)", { timeout: 30_000 }, () =
     const result = run(dir, "check");
 
     expect(result.exitCode).toBe(1);
-    expect(result.stdout).toContain("src/core/bad.ts TS2322 (1 more than the baseline records)");
+    expect(result.stdout).toContain("tsc --noEmit: errors the type baseline does not cover:");
+    expect(result.stdout).toContain(
+      "src/core/bad.ts(1,14): error TS2322: Type 'string' is not assignable to type 'number'.",
+    );
     expect(result.stdout).toMatch(/FAILED {3}tsc --noEmit/);
     expect(result.stdout).toMatch(/FAILED {3}eslint/);
     expect(result.stdout).not.toMatch(/FAILED {3}prettier/);

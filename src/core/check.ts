@@ -7,6 +7,7 @@ import {
   languageOf,
   type Language,
   type Step,
+  type StepJudgement,
   type StepResult,
   type StepRun,
 } from "./languages/language.ts";
@@ -151,7 +152,7 @@ export function runCheckSteps(
       const run =
         language.runStep?.(ports, root, item) ?? ports.runner.run(item.tool, item.args, root);
       runs.set(item.name, run);
-      const judgement =
+      const judgement: StepJudgement =
         run.exitCode === null ? { ok: false } : language.judgeStep(ports, root, item, run);
       const ok = judgement.ok;
       const explanations = [...(judgement.lines ?? [])];
@@ -170,6 +171,9 @@ export function runCheckSteps(
         stdout: run.stdout,
         stderr: run.stderr,
         explanations,
+        ...(judgement.printedOutput === undefined
+          ? {}
+          : { printedOutput: judgement.printedOutput }),
       });
     }
   } finally {
