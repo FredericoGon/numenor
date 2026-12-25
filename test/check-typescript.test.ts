@@ -9,6 +9,8 @@ import { main } from "../src/entrypoints/main.ts";
 interface Replay {
   readonly pass: RunResult;
   readonly fail: RunResult;
+  readonly failMulti?: RunResult;
+  readonly failNoFile?: RunResult;
 }
 const TOOLS = JSON.parse(
   readFileSync(join(import.meta.dirname, "fixtures/typescript-tools.json"), "utf8"),
@@ -429,5 +431,154 @@ describe("numenor check on a TypeScript project", () => {
       "  type baseline has no stale entries (could not be measured)",
     );
     expect(typesFailed.stdout).toContain("2 of 11 steps failed, 1 skipped.");
+  });
+
+  describe("failing tsc step output with a type baseline", () => {
+    function tscRun(name: "failMulti" | "failNoFile"): RunResult {
+      const found = TOOLS.tsc?.[name];
+      if (found === undefined) throw new Error(`no recorded tsc.${name}`);
+      return found;
+    }
+
+    function runWithTsc(
+      dir: string,
+      tscResult: RunResult,
+      baseline?: Record<string, Record<string, number>>,
+    ) {
+      if (baseline !== undefined) {
+        write(dir, {
+          ".numenor-baseline/types.json": `${JSON.stringify({ files: baseline }, null, 2)}\n`,
+        });
+      }
+      const base = replay([]);
+      const runner: ProcessRunner = {
+        run(command, args, cwd) {
+          if (command === "npx" && args.includes("tsc")) return tscResult;
+          return base.run(command, args, cwd);
+        },
+      };
+      return main(["check"], {
+        version: "0.0.0",
+        cwd: dir,
+        ports: { runner, clock: { now: () => 0 } },
+      });
+    }
+
+    it("prints only the uncovered error when another file or code is covered, and logs full output", () => {
+      const { dir } = adopted();
+      const tsc = tscRun("failMulti");
+
+      const result = runWithTsc(dir, tsc, {
+        "src/core/bad.ts": { TS2322: 3 },
+        "src/core/covered.ts": { TS2322: 1, TS2375: 1 },
+      });
+
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout).toContain(
+        [
+          "FAILED   tsc --noEmit (0.0 s)",
+          "tsc --noEmit: errors the type baseline does not cover:",
+          "src/core/bad.ts(8,34): error TS2345: Argument of type 'string' is not assignable to parameter of type 'number'.",
+          "passed   depcruise (0.0 s)",
+        ].join("\n"),
+      );
+      expect(result.stdout).not.toContain("TS2322");
+      expect(result.stdout).not.toContain("src/core/covered.ts");
+      expect(result.stdout).not.toContain("Types of property 'name'");
+      expect(result.stdout).not.toContain("The types of 'nested.port'");
+      expect(checkLog(dir)).toContain(tsc.stdout);
+    });
+
+    it("prints all errors of a file and code that exceed the baseline, with their indented continuation lines", () => {
+      const { dir } = adopted();
+      const tsc = tscRun("failMulti");
+
+      const result = runWithTsc(dir, tsc, {
+        "src/core/bad.ts": { TS2322: 2, TS2345: 1 },
+        "src/core/covered.ts": { TS2322: 1, TS2375: 1 },
+      });
+
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout).toContain(
+        [
+          "FAILED   tsc --noEmit (0.0 s)",
+          "tsc --noEmit: errors the type baseline does not cover:",
+          "src/core/bad.ts(1,14): error TS2322: Type 'string' is not assignable to type 'number'.",
+          "src/core/bad.ts(2,14): error TS2322: Type 'string' is not assignable to type 'number'.",
+          "src/core/bad.ts(6,14): error TS2322: Type 'Source' is not assignable to type 'Target'.",
+          "  The types of 'nested.port' are incompatible between these types.",
+          "    Type 'string' is not assignable to type 'number'.",
+          "passed   depcruise (0.0 s)",
+        ].join("\n"),
+      );
+      expect(result.stdout).not.toContain("TS2345");
+      expect(result.stdout).not.toContain("src/core/covered.ts");
+      expect(result.stdout).not.toContain("Types of property 'name'");
+      expect(checkLog(dir)).toContain(tsc.stdout);
+    });
+
+    it("prints an uncovered error without a file under the heading", () => {
+      const { dir } = adopted();
+      const tsc = tscRun("failNoFile");
+
+      const result = runWithTsc(dir, tsc);
+
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout).toContain(
+        [
+          "FAILED   tsc --noEmit (0.0 s)",
+          "tsc --noEmit: errors the type baseline does not cover:",
+          "error TS5058: The specified path does not exist: 'missing.json'.",
+          "passed   depcruise (0.0 s)",
+        ].join("\n"),
+      );
+      expect(checkLog(dir)).toContain(tsc.stdout);
+    });
+
+    it("prints the last 100 lines when tsc fails without any parseable error", () => {
+      const { dir } = adopted();
+      const lines = Array.from({ length: 105 }, (_, i) => `crash line ${String(i + 1)}`);
+      const tsc: RunResult = { exitCode: 134, stdout: "", stderr: `${lines.join("\n")}\n` };
+
+      const result = runWithTsc(dir, tsc);
+
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout).toContain(
+        [
+          "FAILED   tsc --noEmit (0.0 s)",
+          "(5 earlier lines left out; the check log has them all)",
+          ...lines.slice(5),
+          "passed   depcruise (0.0 s)",
+        ].join("\n"),
+      );
+      expect(result.stdout).not.toContain("\ncrash line 5\n");
+      expect(result.stdout).not.toContain("errors the type baseline does not cover");
+      expect(checkLog(dir)).toContain(`${lines.join("\n")}\n`);
+    });
+
+    it("prints the heading and tsc's full output when the check log cannot be written", () => {
+      const { dir } = adopted();
+      const tsc = tscRun("failMulti");
+      write(dir, { "node_modules/.cache/numenor": "not a directory\n" });
+
+      const result = runWithTsc(dir, tsc, {
+        "src/core/bad.ts": { TS2322: 3 },
+        "src/core/covered.ts": { TS2322: 1, TS2375: 1 },
+      });
+
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout).toContain(
+        [
+          "FAILED   tsc --noEmit (0.0 s)",
+          "tsc --noEmit: errors the type baseline does not cover:",
+          tsc.stdout.trimEnd(),
+          "passed   depcruise (0.0 s)",
+        ].join("\n"),
+      );
+      expect(result.stdout).not.toContain("Full output:");
+      expect(result.stderr).toMatch(
+        /^numenor check: could not write the check log \(.+\); failing steps are printed in full\.\n$/,
+      );
+    });
   });
 });

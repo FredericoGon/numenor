@@ -10,7 +10,7 @@ import {
   readTypescriptTypeBaseline,
   shrinkTypescriptBaselines,
   uncoveredErrors,
-  type UncoveredError,
+  uncoveredTscLines,
 } from "./baselines.ts";
 import { typescriptDebt } from "./debt.ts";
 import { initTypescript } from "./init.ts";
@@ -65,16 +65,6 @@ function hasTestScript(ports: Ports, root: string): boolean {
   }
 }
 
-function describeUncovered(errors: readonly UncoveredError[]): string[] {
-  return [
-    "tsc --noEmit: errors the type baseline does not cover:",
-    ...errors.map(
-      (error) =>
-        `  ${error.file === "" ? "(no file)" : error.file} ${error.code} (${String(error.extra)} more than the baseline records)`,
-    ),
-  ];
-}
-
 const UPGRADE_FILES = [
   "numenor.json",
   "package.json",
@@ -109,7 +99,13 @@ export const typescriptLanguage: Language<TypescriptSettings> = {
     const parsed = parseTscOutput(run.stdout);
     const uncovered = uncoveredErrors(readTypescriptTypeBaseline(ports, root), parsed);
     ok = uncovered.length === 0 && Object.keys(parsed).length > 0;
-    if (!ok && uncovered.length > 0) return { ok, lines: describeUncovered(uncovered) };
+    if (!ok && uncovered.length > 0) {
+      return {
+        ok,
+        lines: [`${item.name}: errors the type baseline does not cover:`],
+        printedOutput: uncoveredTscLines(run.stdout, uncovered),
+      };
+    }
     if (ok) return { ok, lines: [`${item.name}: passed (every error is in the type baseline)`] };
     return { ok };
   },

@@ -22,6 +22,16 @@
       "exitCode": 2,
       "stdout": "src/core/bad.ts(1,14): error TS2322: Type 'string' is not assignable to type 'number'.\n",
       "stderr": ""
+    },
+    "failMulti": {
+      "exitCode": 2,
+      "stdout": "src/core/bad.ts(1,14): error TS2322: Type 'string' is not assignable to type 'number'.\nsrc/core/bad.ts(2,14): error TS2322: Type 'string' is not assignable to type 'number'.\nsrc/core/bad.ts(6,14): error TS2322: Type 'Source' is not assignable to type 'Target'.\n  The types of 'nested.port' are incompatible between these types.\n    Type 'string' is not assignable to type 'number'.\nsrc/core/bad.ts(8,34): error TS2345: Argument of type 'string' is not assignable to parameter of type 'number'.\nsrc/core/covered.ts(1,14): error TS2322: Type 'string' is not assignable to type 'number'.\nsrc/core/covered.ts(3,14): error TS2375: Type '{ name: undefined; }' is not assignable to type 'Opt' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.\n  Types of property 'name' are incompatible.\n    Type 'undefined' is not assignable to type 'string'.\n",
+      "stderr": ""
+    },
+    "failNoFile": {
+      "exitCode": 1,
+      "stdout": "error TS5058: The specified path does not exist: 'missing.json'.\n",
+      "stderr": ""
     }
   },
   "depcruise": {
