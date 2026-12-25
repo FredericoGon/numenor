@@ -32,3 +32,4 @@
 - The spec says every step has a time, but its example prints a skipped step with its reason only. The skipped line follows the example; the log keeps the skipped step's time.
 - The `Full output:` path is printed relative to the project folder, as in the spec's example.
 - Until ticket 06 the three baseline steps share one measurement; give its time to the first baseline step (`lint baseline has no stale entries`) and the measured time of the other two (near zero).
+- Until ticket 11, `init` calls `runCheckSteps` and must keep its current behaviour and tests: `runCheckSteps` may take the reporter as a parameter that `init` leaves quiet. Ticket 11 turns it on and keeps the log out of what `recordWrites` records.
