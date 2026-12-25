@@ -18,6 +18,7 @@ The change goes in `src/core/languages/python/ratchet.ts` and `index.ts`. Tests 
 - [ ] On a project with empty baselines, the check runs each of Ruff lint, Ruff format and basedpyright once (the exact list of commands is asserted)
 - [ ] On a project with entries in all three baselines, the check runs the three again, as today (the exact list is asserted)
 - [ ] With entries in only one baseline, only that tool runs again, and the temporary Ruff config is written only when a Ruff run needs it
+- [ ] The log holds the command and full output of each tool that runs again, under its baseline step, and no command for a baseline step that runs no tool
 - [ ] Stale entries still fail their baseline step
 - [ ] `numenor baseline --shrink` and `upgrade` run the same commands as before
 - [ ] Tests in `test/check.test.ts` cover the above with regenerated captured output

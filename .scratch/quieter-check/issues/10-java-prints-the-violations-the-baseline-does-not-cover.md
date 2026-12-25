@@ -8,6 +8,7 @@
 - Keep the short Númenor heading before the lines (the current "Error Prone diagnostics not covered by the lint baseline:", "violations not covered by the lint baseline:", the NullAway count line).
 - **Format:** the format step lists the uncovered files and the `spotless:apply` hint, as it does today (`judgeFormat`), and prints no Spotless output: Spotless runs in a copy, and its tail would not help.
 - If the compile or Checkstyle step fails without any uncovered violation (for example Maven or the compiler crashed, or the Checkstyle report is missing), it prints the last 100 lines as in ticket 02.
+- If the check log cannot be written (ticket 03), the compile and Checkstyle steps print their short heading and then the tool's full output, as ticket 09 does for `tsc`.
 
 Tests replay `test/fixtures/java/captured/java-tools.json` and the Checkstyle XML reports next to it. If a case needs output that is not there (for example two identical diagnostics in one file), capture it from the real tools on a throwaway copy of a project in `test/fixtures/java/projects/` (`boot3-violations` has deliberate violations) and add it, scrubbed to `<project>`, not written by hand. The real-tools Java test is in `test/e2e.test.ts`; run it in the background as `CLAUDE.md` says, if your sandbox has Maven and JDK 21.
 
@@ -19,6 +20,8 @@ Tests replay `test/fixtures/java/captured/java-tools.json` and the Checkstyle XM
 - [ ] Several identical Error Prone diagnostics in one file, beyond the baseline's count: all are printed
 - [ ] Every NullAway finding is printed
 - [ ] An uncovered Checkstyle violation next to a covered one: only the uncovered one's line is printed
+- [ ] Several identical Checkstyle violations in one file, beyond the baseline's count: all are printed
+- [ ] With a log that cannot be written, the full output of a failing compile or Checkstyle step is printed
 - [ ] The format step lists the uncovered files, as today
 - [ ] A compile or Checkstyle step that fails with no uncovered violation prints the last 100 lines
 - [ ] Tests in `test/check-java.test.ts` cover the above with captured output

@@ -7,12 +7,13 @@
 - Errors in files and codes the baseline covers are not printed.
 - Keep a short Númenor explanation before the lines, for example the current `tsc --noEmit: errors the type baseline does not cover:` heading, so the agent knows why these lines are shown.
 - If the step fails without any uncovered error (for example `tsc` crashed, could not read its config, or printed nothing `parseTscOutput` recognises), print the last 100 lines as in ticket 02.
+- If the check log cannot be written (ticket 03), print the short heading and then `tsc`'s full output, covered errors included, because there is no log to look in.
 
 Add the hook this needs to the `Language` interface (`src/core/languages/language.ts`): a way for `judgeStep` (or a new optional method) to give the lines to print in place of the tool's tail. Java uses the same hook in ticket 10; Python does not need it.
 
 Tool output in tests comes from real runs: `test/fixtures/typescript-tools.json` has a `tsc` `fail` entry; if it lacks a message with continuation lines, or several identical errors in one file, capture them from the real pinned `tsc` (`kit/typescript/versions.json`) on a throwaway project and add them, scrubbed to `<project>`.
 
-**Blocked by:** 02
+**Blocked by:** 02, 03
 
 **Status:** ready-for-agent
 
@@ -20,5 +21,6 @@ Tool output in tests comes from real runs: `test/fixtures/typescript-tools.json`
 - [ ] A file with more errors of one code than the baseline records: all of that file's errors with that code are printed
 - [ ] A message's indented continuation lines are printed with it
 - [ ] A `tsc` run that fails without any parseable error prints the last 100 lines
+- [ ] With a log that cannot be written, `tsc`'s full output is printed
 - [ ] The log still holds `tsc`'s full output
-- [ ] Tests in `test/check-typescript.test.ts` cover the four cases with captured `tsc` output
+- [ ] Tests in `test/check-typescript.test.ts` cover the five cases with captured `tsc` output
