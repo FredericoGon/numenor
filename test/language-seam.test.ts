@@ -62,7 +62,7 @@ function portsFor(
         return { exitCode: 0, stdout: "", stderr: "" };
       },
     },
-    output: { write: (text) => void printed.push(text) },
+    output: { write: (text) => void printed.push(text), writeError: () => undefined },
     clock: { now: () => 0 },
     kit: () => {
       throw new Error("the fake language needs no kit");

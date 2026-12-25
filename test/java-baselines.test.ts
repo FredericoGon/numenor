@@ -172,7 +172,7 @@ function portsOf(fs: FileSystem & { files: Map<string, string> }, runner: Proces
     fs,
     git: memoryGit(fs),
     runner,
-    output: { write: () => undefined },
+    output: { write: () => undefined, writeError: () => undefined },
     clock: { now: () => 0 },
     languages: LANGUAGES,
     kit: () => {

@@ -12,7 +12,8 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { Clock, Output, ProcessRunner, RunResult } from "../src/core/ports.ts";
+import { nodeFileSystem } from "../src/adapters/filesystem.ts";
+import type { Clock, FileSystem, Output, ProcessRunner, RunResult } from "../src/core/ports.ts";
 import { main } from "../src/entrypoints/main.ts";
 
 const here = new URL(".", import.meta.url).pathname;
@@ -115,15 +116,24 @@ function adoptedPython(project: string, variant?: string) {
   return { dir, record: changed };
 }
 
-function bufferOutput(): { readonly output: Output; readonly text: () => string } {
+function bufferOutput(): {
+  readonly output: Output;
+  readonly text: () => string;
+  readonly stderr: () => string;
+} {
   let content = "";
+  let errorContent = "";
   return {
     output: {
       write(chunk) {
         content += chunk;
       },
+      writeError(chunk) {
+        errorContent += chunk;
+      },
     },
     text: () => content,
+    stderr: () => errorContent,
   };
 }
 
@@ -498,6 +508,7 @@ describe("check output to a reader that is slow or stops early", { timeout: 30_0
       write(text) {
         writes.push({ text, log: readFileSync(join(dir, LOG_REL), "utf8") });
       },
+      writeError: () => undefined,
     };
 
     const result = main(["check"], {
@@ -643,5 +654,156 @@ describe("check output of a failing tool step is limited to 100 lines", () => {
     expect(text).toContain("(50 earlier lines left out; the check log has them all)\nline 51\n");
     expect(text).toContain("line 150\n");
     expect(text).not.toContain("\nline 50\n");
+  });
+});
+
+describe("when the check log cannot be written", () => {
+  function numbered(prefix: string, count: number): string {
+    return Array.from({ length: count }, (_, index) => `${prefix} ${String(index + 1)}\n`).join("");
+  }
+
+  function blockLogFolder(dir: string): void {
+    mkdirSync(join(dir, "node_modules/.cache"), { recursive: true });
+    writeFileSync(join(dir, "node_modules/.cache/numenor"), "not a directory\n");
+  }
+
+  it("warns once on stderr, runs every step, omits the log path and exits 0 on a passing check", () => {
+    const { dir, record } = adoptedPython("clean");
+    blockLogFolder(dir);
+
+    const result = main(["check"], {
+      version: record.kitVersion,
+      cwd: dir,
+      ports: { runner: replayPython(record.steps), clock: { now: () => 0 } },
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toBe(
+      [
+        "passed   .numenor/ is up to date (0.0 s)",
+        "passed   ruff format --check (0.0 s)",
+        "passed   ruff check (0.0 s)",
+        "passed   basedpyright (0.0 s)",
+        "passed   lint-imports (0.0 s)",
+        "passed   pytest (0.0 s)",
+        "passed   lint baseline has no stale entries (0.0 s)",
+        "passed   format baseline has no stale entries (0.0 s)",
+        "passed   type baseline has no stale entries (0.0 s)",
+        "passed   module placement (0.0 s)",
+        'skipped  loosening guard (on base branch "main")',
+        "",
+        "Finished in 0.0 s.",
+        "All 10 steps passed, 1 skipped.",
+        "",
+      ].join("\n"),
+    );
+    expect(result.stdout).not.toContain("Full output:");
+    expect(result.stdout).not.toContain("could not write the check log");
+    const warnings = result.stderr.trimEnd().split("\n");
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(
+      /^numenor check: could not write the check log \(.+\); failing steps are printed in full\.$/,
+    );
+  });
+
+  it("prints a failing step's full output without the 100-line limit, warns once and exits 1", () => {
+    const { dir, record } = adoptedPython("clean");
+    blockLogFolder(dir);
+    let ruffRuns = 0;
+    const runner = replayPython(record.steps, undefined, {
+      override(line, base) {
+        if (line.endsWith("ruff format --check")) {
+          return { exitCode: 1, stdout: numbered("fmt", 110), stderr: "" };
+        }
+        if (line.endsWith("ruff check")) {
+          ruffRuns += 1;
+          return ruffRuns === 1
+            ? { exitCode: 1, stdout: numbered("out", 80), stderr: numbered("err", 40) }
+            : base;
+        }
+        return base;
+      },
+    });
+
+    const result = main(["check"], {
+      version: record.kitVersion,
+      cwd: dir,
+      ports: { runner, clock: { now: () => 0 } },
+    });
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toContain(
+      `FAILED   ruff format --check (0.0 s)\n${numbered("fmt", 110)}`,
+    );
+    expect(result.stdout).toContain(
+      `FAILED   ruff check (0.0 s)\n${numbered("out", 80)}${numbered("err", 40)}`,
+    );
+    expect(result.stdout).not.toContain("left out");
+    expect(result.stdout).not.toContain("Full output:");
+    const warnings = result.stderr.trimEnd().split("\n");
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(
+      /^numenor check: could not write the check log \(.+\); failing steps are printed in full\.$/,
+    );
+  });
+
+  it("switches to full output with a single warning when writing the log fails partway through", () => {
+    const { dir, record } = adoptedPython("clean");
+    const logPath = join(dir, LOG_REL);
+    let logWrites = 0;
+    const failingFs: FileSystem = {
+      ...nodeFileSystem,
+      writeText(path, text) {
+        if (path === logPath) {
+          logWrites += 1;
+          // Allow start() (write 1), step 1 (.numenor/) (write 2), and step 2 (ruff format) (write 3).
+          // Fail from step 3 (ruff check) onwards.
+          if (logWrites >= 4) throw new Error("ENOSPC: no space left on device");
+        }
+        nodeFileSystem.writeText(path, text);
+      },
+    };
+    let ruffRuns = 0;
+    let pyrightRuns = 0;
+    const runner = replayPython(record.steps, undefined, {
+      override(line, base) {
+        if (line.endsWith("ruff format --check")) {
+          return { exitCode: 1, stdout: numbered("fmt", 120), stderr: "" };
+        }
+        if (line.endsWith("ruff check")) {
+          ruffRuns += 1;
+          return ruffRuns === 1 ? { exitCode: 1, stdout: numbered("lint", 120), stderr: "" } : base;
+        }
+        if (line.endsWith("basedpyright")) {
+          pyrightRuns += 1;
+          return pyrightRuns === 1
+            ? { exitCode: 1, stdout: numbered("type", 120), stderr: "" }
+            : base;
+        }
+        return base;
+      },
+    });
+
+    const result = main(["check"], {
+      version: record.kitVersion,
+      cwd: dir,
+      ports: { fs: failingFs, runner, clock: { now: () => 0 } },
+    });
+
+    expect(result.exitCode).toBe(1);
+    // Step 2 failed while the log was still writable, so its printed output used the 100-line limit.
+    expect(result.stdout).toContain(
+      "FAILED   ruff format --check (0.0 s)\n(20 earlier lines left out; the check log has them all)\nfmt 21\n",
+    );
+    expect(result.stdout).not.toContain("\nfmt 20\n");
+    // Step 3 (where writing failed) and step 4 (after it) both printed their full output.
+    expect(result.stdout).toContain(`FAILED   ruff check (0.0 s)\n${numbered("lint", 120)}`);
+    expect(result.stdout).toContain(`FAILED   basedpyright (0.0 s)\n${numbered("type", 120)}`);
+    expect(result.stdout).not.toContain("Full output:");
+    // Only one warning, with the caught error's message, and no further attempts to write the log.
+    expect(result.stderr).toBe(
+      "numenor check: could not write the check log (ENOSPC: no space left on device); failing steps are printed in full.\n",
+    );
+    expect(logWrites).toBe(4);
   });
 });

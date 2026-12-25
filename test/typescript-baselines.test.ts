@@ -87,7 +87,7 @@ function portsOf(fs: FileSystem, runner: ProcessRunner): Ports {
   return {
     fs,
     runner,
-    output: { write: () => undefined },
+    output: { write: () => undefined, writeError: () => undefined },
     clock: { now: () => 0 },
     git: { topLevel: (cwd: string) => cwd } as Ports["git"],
     languages: LANGUAGES,

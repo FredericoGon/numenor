@@ -9,5 +9,5 @@ const result = main(process.argv.slice(2), {
   ports: { output: nodeOutput },
 });
 if (result.stdout !== "") nodeOutput.write(result.stdout);
-if (result.stderr !== "") process.stderr.write(result.stderr);
+if (result.stderr !== "") nodeOutput.writeError(result.stderr);
 process.exitCode = result.exitCode;

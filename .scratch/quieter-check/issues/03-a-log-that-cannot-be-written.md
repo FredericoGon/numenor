@@ -8,15 +8,16 @@ In tests, make the log's folder impossible to create by putting a plain file at 
 
 **Blocked by:** 01, 02
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Size:** small
 
-- [ ] A passing check with an unwritable log prints the warning once, its step lines and summary, no `Full output:` line, and exits 0
-- [ ] A failing check with an unwritable log prints the failing step's full output (more than 100 lines when the tool printed more) and exits 1
-- [ ] The warning appears only once, however many steps run
-- [ ] Tests cover a passing and a failing check with an unwritable log
+- [x] A passing check with an unwritable log prints the warning once, its step lines and summary, no `Full output:` line, and exits 0
+- [x] A failing check with an unwritable log prints the failing step's full output (more than 100 lines when the tool printed more) and exits 1
+- [x] The warning appears only once, however many steps run
+- [x] Tests cover a passing and a failing check with an unwritable log
 
 ## Comments
 
 - The warning's wording, and its going to standard error, are my choice; the spec says only that the check warns once.
+- Added `writeError` to the `Output` port (wired to fd 2 in `src/adapters/output.ts` with the same `EAGAIN`/`EPIPE` handling, and buffered into `result.stderr` by `main`) so the warning is emitted synchronously on standard error as soon as a log write fails rather than waiting until the end of the check, and so `init` will share the same behaviour when ticket 11 wires up the reporter.

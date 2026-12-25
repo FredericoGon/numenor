@@ -16,9 +16,13 @@ export interface MainOptions {
 
 export function main(args: readonly string[], options: MainOptions): CliResult {
   let streamed = "";
+  let streamedError = "";
   const bufferedOutput: Output = {
     write(text) {
       streamed += text;
+    },
+    writeError(text) {
+      streamedError += text;
     },
   };
   const ports: Ports = {
@@ -32,5 +36,10 @@ export function main(args: readonly string[], options: MainOptions): CliResult {
     ...options.ports,
   };
   const result = runCli(args, options.version, options.cwd, ports);
-  return streamed === "" ? result : { ...result, stdout: `${streamed}${result.stdout}` };
+  if (streamed === "" && streamedError === "") return result;
+  return {
+    ...result,
+    stdout: `${streamed}${result.stdout}`,
+    stderr: `${streamedError}${result.stderr}`,
+  };
 }
