@@ -40,3 +40,7 @@ Run `npx prettier --write <files you changed>` first, then `npm run check` befor
 ## Step counts in check tests
 
 The loosening guard is skipped when the check runs on the base branch (or at its commit with a detached HEAD), and when the base branch has not adopted Númenor yet; on any other branch it runs. So a summary such as "All N steps passed, K skipped." depends on the branch the test's repository is on: set up that branch before writing the expected counts.
+
+## Check log in test repositories
+
+`numenor check` writes `node_modules/.cache/numenor/check.log`. Throwaway git repositories in tests that assert a clean `git status` or run `git add -A` followed by `git checkout` need `node_modules/` in `.gitignore` so the log is not left untracked or accidentally committed.
