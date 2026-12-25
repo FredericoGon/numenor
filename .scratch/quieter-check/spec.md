@@ -1,6 +1,6 @@
 # A quieter, faster check
 
-**Status:** ready-for-planner
+**Status:** planned
 
 From idea [numenor#50](https://github.com/FredericoGon/numenor/issues/50). The decisions and rejected options are in ADR 0016.
 
