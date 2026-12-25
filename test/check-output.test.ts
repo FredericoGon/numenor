@@ -554,3 +554,94 @@ describe("check output to a reader that is slow or stops early", { timeout: 30_0
     expect(run.stdout).toBe(expected);
   });
 });
+
+describe("check output of a failing tool step is limited to 100 lines", () => {
+  function numbered(prefix: string, count: number): string {
+    return Array.from({ length: count }, (_, index) => `${prefix} ${String(index + 1)}\n`).join("");
+  }
+
+  /** Runs `ruff check` once with the given output, failing it; other steps pass as in `clean`. */
+  function failRuff(stdout: string, stderr: string) {
+    const { dir, record } = adoptedPython("clean");
+    let ruffRuns = 0;
+    const runner = replayPython(record.steps, undefined, {
+      override(line, base) {
+        if (!line.endsWith("ruff check")) return base;
+        ruffRuns += 1;
+        return ruffRuns === 1 ? { exitCode: 1, stdout, stderr } : base;
+      },
+    });
+    const out = bufferOutput();
+    const result = main(["check"], {
+      version: record.kitVersion,
+      cwd: dir,
+      ports: { runner, output: out.output, clock: { now: () => 0 } },
+    });
+    return { dir, result, text: out.text() };
+  }
+
+  it("prints all 100 lines of a failing step and no line saying lines were left out", () => {
+    const run = failRuff(numbered("line", 100), "");
+
+    expect(run.result.exitCode).toBe(1);
+    expect(run.text).toContain(`FAILED   ruff check (0.0 s)\n${numbered("line", 100)}`);
+    expect(run.text).not.toContain("left out");
+  });
+
+  it("prints the last 100 of 101 lines, says that one line was left out, and keeps all 101 in the log", () => {
+    const run = failRuff(numbered("line", 101), "");
+
+    expect(run.text).toContain(
+      `FAILED   ruff check (0.0 s)\n(1 earlier line left out; the check log has them all)\n${numbered("line", 101).split("\n").slice(1).join("\n")}`,
+    );
+    expect(run.text).not.toContain("\nline 1\n");
+    const log = readFileSync(join(run.dir, LOG_REL), "utf8");
+    expect(log).toContain("\nline 1\n");
+    expect(log).toContain("\nline 101\n");
+  });
+
+  it("counts standard output and standard error together, standard output first", () => {
+    const run = failRuff(numbered("out", 60), numbered("err", 60));
+
+    const expected = [
+      "FAILED   ruff check (0.0 s)",
+      "(20 earlier lines left out; the check log has them all)",
+      ...numbered("out", 60).split("\n").slice(20, 60),
+      ...numbered("err", 60).split("\n").slice(0, 60),
+    ].join("\n");
+    expect(run.text).toContain(`${expected}\n`);
+    expect(run.text).not.toContain("out 20\n");
+    const log = readFileSync(join(run.dir, LOG_REL), "utf8");
+    expect(log).toContain(numbered("out", 60));
+    expect(log).toContain(numbered("err", 60));
+  });
+
+  it("prints a step's explanations in full after its limited output", () => {
+    const { dir, record } = adoptedPython("clean");
+    writeFileSync(
+      join(dir, ".numenor/ruff.toml"),
+      `${readFileSync(join(dir, ".numenor/ruff.toml"), "utf8")}\n# edited\n`,
+    );
+    let ruffRuns = 0;
+    const runner = replayPython(record.steps, undefined, {
+      override(line, base) {
+        if (!line.endsWith("ruff check")) return base;
+        ruffRuns += 1;
+        return ruffRuns === 1 ? { exitCode: 1, stdout: numbered("line", 150), stderr: "" } : base;
+      },
+    });
+    const out = bufferOutput();
+
+    main(["check"], {
+      version: record.kitVersion,
+      cwd: dir,
+      ports: { runner, output: out.output, clock: { now: () => 0 } },
+    });
+
+    const text = out.text();
+    expect(text).toContain("These files differ from what Númenor");
+    expect(text).toContain("(50 earlier lines left out; the check log has them all)\nline 51\n");
+    expect(text).toContain("line 150\n");
+    expect(text).not.toContain("\nline 50\n");
+  });
+});

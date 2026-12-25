@@ -1,4 +1,5 @@
 import { CHECK_LOG_PATH, type CheckLog } from "./check-log.ts";
+import { checkStepOutput } from "./failure-detail.ts";
 import type { StepResult } from "./languages/language.ts";
 import type { Output } from "./ports.ts";
 
@@ -59,19 +60,28 @@ function withNewline(text: string): string {
   return text.endsWith("\n") ? text : `${text}\n`;
 }
 
-function formatStepDetails(step: FinishedStep): string {
+function formatExplanations(step: FinishedStep): string {
+  if (step.explanations === undefined || step.explanations.length === 0) return "";
+  return `${step.explanations.join("\n")}\n`;
+}
+
+/** Everything a step produced, for the check log. */
+function formatLogDetails(step: FinishedStep): string {
   let text = "";
   if (step.stdout !== undefined && step.stdout !== "") text += withNewline(step.stdout);
   if (step.stderr !== undefined && step.stderr !== "") text += withNewline(step.stderr);
-  if (step.explanations !== undefined && step.explanations.length > 0) {
-    text += `${step.explanations.join("\n")}\n`;
-  }
-  return text;
+  return text + formatExplanations(step);
+}
+
+/** What a failed step prints: its last 100 lines of output, then its explanations in full. */
+function formatPrintedDetails(step: FinishedStep): string {
+  const output = checkStepOutput({ stdout: step.stdout ?? "", stderr: step.stderr ?? "" });
+  return (output === "" ? "" : withNewline(output)) + formatExplanations(step);
 }
 
 function formatLogEntry(step: FinishedStep): string {
   const command = step.command === undefined ? "" : `$ ${step.command}\n`;
-  return `${command}${formatStepDetails(step)}${formatStepLine(step, true)}\n\n`;
+  return `${command}${formatLogDetails(step)}${formatStepLine(step, true)}\n\n`;
 }
 
 export function summaryLine(results: readonly StepResult[]): string {
@@ -106,7 +116,7 @@ export function createCheckReporter(output: Output, log: CheckLog): CheckReporte
     stepFinished(step) {
       log.append(formatLogEntry(step));
       const line = `${formatStepLine(step, false)}\n`;
-      output.write(step.result.ok ? line : `${line}${formatStepDetails(step)}`);
+      output.write(step.result.ok ? line : `${line}${formatPrintedDetails(step)}`);
     },
     finished(results, totalMs) {
       const summary = formatSummaryLines(results, totalMs);
