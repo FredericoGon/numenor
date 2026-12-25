@@ -1,6 +1,6 @@
 # A quieter, faster check
 
-**Status:** planned
+**Status:** ready-for-planner
 
 From idea [numenor#50](https://github.com/FredericoGon/numenor/issues/50). The decisions and rejected options are in ADR 0016.
 
@@ -96,6 +96,17 @@ ESLint runs once. In a Python project, a tool runs again only when its baseline 
 - Stale entries are looked for one baseline at a time, so each baseline step has its own time. If a tool cannot be run, only its own baseline step reports "could not be measured".
 - `numenor baseline --shrink`, `numenor upgrade` and the baselines `init` records keep measuring as they do today.
 
+### Where the changes go
+
+- `src/core/ports.ts`: the new ports for output, terminal and clock. Their real versions go in `src/adapters/`, and `src/entrypoints/main.ts` and `src/entrypoints/cli.ts` connect them.
+- `src/core/check.ts`: the check engine, `check` and `runCheckSteps`. The reporter and the log writer are new modules in `src/core/`.
+- `src/core/cli.ts`: the options of `numenor check` and the usage text.
+- `src/core/failure-detail.ts`: the 100-line limit for the check. `baseline`, `init` and `upgrade` also use this module for their own errors, and those keep their current length.
+- `src/core/languages/language.ts`: the `Language` interface, where judging a step and finding stale entries change for all three languages.
+- `src/core/languages/typescript/` (`index.ts`, `baselines.ts`), `src/core/languages/python/` (`index.ts`, `ratchet.ts`) and `src/core/languages/java/` (`check.ts`, `baselines.ts`): what each language prints for uncovered violations, and running tools once.
+- `init.ts` in each language folder, with `src/core/init-support.ts` and `src/core/init-undo.ts`: the check at the end of `init`.
+- `README.md` and `kit/guidance-section.md`: the documents below.
+
 ### Documents
 
 - The README describes the new output, the log and `--verbose`.
@@ -122,7 +133,16 @@ ESLint runs once. In a Python project, a tool runs again only when its baseline 
 - For ESLint: a new violation and a stale entry in the same run fail their own steps, and the suppressions file is unchanged.
 - For `init`: it prints the step lines and writes the log, and neither its warnings nor its undo commands mention the log.
 - The opt-in real-tools tests cover the single ESLint run, because its behaviour comes from ESLint itself.
+- Tool output in tests comes from real runs. Python's is in `test/fixtures/captured/`, made by `npm run fixtures -- <project>`. Java's is in `test/fixtures/java/captured/`, and TypeScript's is in `test/fixtures/typescript-tools.json`. New output is captured from the real tool on a throwaway project, not written by hand.
+- The "running" line is also checked by eye in a real terminal, once, before the release.
 - Existing tests that expect the full output on a passing check are changed to look in the log.
+
+## Release and Upgrades
+
+- It ships as 0.5.0, a minor version, because it adds new behaviour. A person releases it, following `docs/releasing.md`, after all the other tickets are merged.
+- Before the release, the opt-in real-tools tests pass for the three languages.
+- Projects get it through `numenor upgrade`. A project that wants the full output in CI adds `--verbose` to its CI command.
+- After the release, one TypeScript project with a suppressions file upgrades first, and its check time is compared with the 156-second median.
 
 ## Out of Scope
 
