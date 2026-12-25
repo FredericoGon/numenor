@@ -479,3 +479,78 @@ describe("check step lines, timing and check log", () => {
     expect(log).toContain('skipped  loosening guard (on base branch "main") (0.0 s)');
   });
 });
+
+describe("check output to a reader that is slow or stops early", { timeout: 30_000 }, () => {
+  const child = join(here, "output-child.ts");
+
+  function pipeline(script: string, env: Record<string, string>) {
+    return spawnSync("bash", ["-c", script], {
+      encoding: "utf8",
+      env: { ...process.env, NODE: process.execPath, CHILD: child, ...env },
+      maxBuffer: 16 * 1024 * 1024,
+    });
+  }
+
+  it("writes each step and the summary to the log before printing them", () => {
+    const { dir, record } = adoptedPython("clean");
+    const writes: { readonly text: string; readonly log: string }[] = [];
+    const output: Output = {
+      write(text) {
+        writes.push({ text, log: readFileSync(join(dir, LOG_REL), "utf8") });
+      },
+    };
+
+    const result = main(["check"], {
+      version: record.kitVersion,
+      cwd: dir,
+      ports: { runner: replayPython(record.steps), output, clock: { now: () => 0 } },
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(writes.length).toBe(12);
+    for (const { text, log } of writes) {
+      const firstLine = text.split("\n").find((line) => line !== "") ?? "";
+      expect(log).toContain(firstLine);
+    }
+    expect(writes.at(-1)?.log).toContain("All 10 steps passed, 1 skipped.");
+  });
+
+  it("finishes the check with its exit code and a complete log when the reader closes early", () => {
+    const { dir, record } = adoptedPython("clean");
+
+    const run = pipeline(
+      '"$NODE" "$CHILD" check "$DIR" "$VERSION" "$CAPTURED" | head -n 1; echo "status ${PIPESTATUS[0]}" >&2',
+      {
+        DIR: dir,
+        VERSION: record.kitVersion,
+        CAPTURED: join(here, "fixtures/captured/clean.json"),
+      },
+    );
+
+    expect(run.stderr).toBe("exit 1\nstatus 1\n");
+    expect(run.stdout).toBe("passed   .numenor/ is up to date (0.0 s)\n");
+    const log = readFileSync(join(dir, LOG_REL), "utf8");
+    expect(log).toContain(`FAILED   ruff format --check (0.0 s)`);
+    expect(log).toContain(`49 ${"y".repeat(2000)}\n`);
+    expect(log).toContain("passed   pytest (0.0 s)");
+    expect(log).toContain('skipped  loosening guard (on base branch "main") (0.0 s)');
+    expect(log).toContain("Failed steps:\n  ruff format --check (exit code 1)\n");
+    expect(log).toContain("1 of 11 steps failed, 1 skipped.");
+  });
+
+  it("writes more than 64 KB in full to a non-blocking pipe with a slow reader", () => {
+    const lines = 2000;
+    const expected = Array.from(
+      { length: lines },
+      (_, index) => `${String(index)} ${"x".repeat(99)}\n`,
+    ).join("");
+    expect(expected.length).toBeGreaterThan(64 * 1024);
+
+    const run = pipeline('"$NODE" "$CHILD" flood "$LINES" | (sleep 0.5; cat)', {
+      LINES: String(lines),
+    });
+
+    expect(run.stderr).toBe("done\n");
+    expect(run.stdout).toBe(expected);
+  });
+});

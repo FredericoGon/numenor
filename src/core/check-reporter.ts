@@ -102,15 +102,16 @@ export function createCheckReporter(output: Output, log: CheckLog): CheckReporte
     stepStarted() {
       log.start();
     },
+    // The log is written before anything is printed, so it stays complete when printing fails.
     stepFinished(step) {
+      log.append(formatLogEntry(step));
       const line = `${formatStepLine(step, false)}\n`;
       output.write(step.result.ok ? line : `${line}${formatStepDetails(step)}`);
-      log.append(formatLogEntry(step));
     },
     finished(results, totalMs) {
       const summary = formatSummaryLines(results, totalMs);
-      output.write(`\n${[...summary, `Full output: ${CHECK_LOG_PATH}`].join("\n")}\n`);
       log.append(`${summary.join("\n")}\n`);
+      output.write(`\n${[...summary, `Full output: ${CHECK_LOG_PATH}`].join("\n")}\n`);
     },
   };
 }
