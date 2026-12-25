@@ -23,6 +23,13 @@ export interface StepJudgement {
   readonly ok: boolean;
   /** Númenor's own lines for this step (failure explanations or pass notes). */
   readonly lines?: readonly string[];
+  /**
+   * Lines to print in place of the failing tool's 100-line tail when the check log is available
+   * (for example, only the errors a baseline does not cover). When omitted, the check prints the
+   * last 100 lines of the tool's output. When the check log cannot be written, the tool's full
+   * output is printed after `lines` instead.
+   */
+  readonly printedOutput?: readonly string[];
 }
 
 /** The outcome of one language-specific check that runs after the tool steps. */

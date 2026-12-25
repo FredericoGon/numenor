@@ -15,12 +15,16 @@ Tool output in tests comes from real runs: `test/fixtures/typescript-tools.json`
 
 **Blocked by:** 02, 03
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] An uncovered error next to a covered one (different file or code): only the uncovered one's lines are printed
-- [ ] A file with more errors of one code than the baseline records: all of that file's errors with that code are printed
-- [ ] A message's indented continuation lines are printed with it
-- [ ] A `tsc` run that fails without any parseable error prints the last 100 lines
-- [ ] With a log that cannot be written, `tsc`'s full output is printed
-- [ ] The log still holds `tsc`'s full output
-- [ ] Tests in `test/check-typescript.test.ts` cover the five cases with captured `tsc` output
+- [x] An uncovered error next to a covered one (different file or code): only the uncovered one's lines are printed
+- [x] A file with more errors of one code than the baseline records: all of that file's errors with that code are printed
+- [x] A message's indented continuation lines are printed with it
+- [x] A `tsc` run that fails without any parseable error prints the last 100 lines
+- [x] With a log that cannot be written, `tsc`'s full output is printed
+- [x] The log still holds `tsc`'s full output
+- [x] Tests in `test/check-typescript.test.ts` cover the five cases with captured `tsc` output
+
+## Comments
+
+- Added an optional `printedOutput?: readonly string[]` field to `StepJudgement` (in `src/core/languages/language.ts`) and `FinishedStep` (in `src/core/check-reporter.ts`). When a failing step sets `printedOutput`, the reporter prints `explanations` (the short heading) followed by `printedOutput` instead of the 100-line tool tail when the check log is available, and `explanations` followed by full `stdout`/`stderr` when the check log cannot be written (and in the check log). Java can return the same field from `judgeStep` in ticket 10 (including `printedOutput: []` for Spotless's format step).

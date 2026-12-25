@@ -86,18 +86,59 @@ function sortedObject<T>(entries: Iterable<[string, T]>): Record<string, T> {
   return Object.fromEntries([...entries].sort(([a], [b]) => compare(a, b)));
 }
 
+const TSC_ERROR_LINE = /^(?:(.+?)\(\d+,\d+\): )?error (TS\d+):/;
+
+function matchTscError(line: string): { readonly file: string; readonly code: string } | undefined {
+  const match = TSC_ERROR_LINE.exec(line);
+  if (match === null) return undefined;
+  return {
+    file: (match[1] ?? "").replaceAll("\\", "/").replace(/^\.\//, ""),
+    code: match[2] ?? "",
+  };
+}
+
 /** The error codes `tsc` printed, counted per file; an error without a file counts under "". */
 export function parseTscOutput(output: string): TypeCounts {
   const counts: TypeCounts = {};
   for (const line of output.split(/\r?\n/)) {
-    const match = /^(?:(.+?)\(\d+,\d+\): )?error (TS\d+):/.exec(line);
-    if (match === null) continue;
-    const file = (match[1] ?? "").replaceAll("\\", "/").replace(/^\.\//, "");
-    const code = match[2] ?? "";
-    const perFile = (counts[file] ??= {});
-    perFile[code] = (perFile[code] ?? 0) + 1;
+    const matched = matchTscError(line);
+    if (matched === undefined) continue;
+    const perFile = (counts[matched.file] ??= {});
+    perFile[matched.code] = (perFile[matched.code] ?? 0) + 1;
   }
   return counts;
+}
+
+/**
+ * The lines of `tsc --pretty false` output for every file and error code in `uncovered`, including
+ * the indented lines that follow and continue each matching error up to the next unindented line.
+ */
+export function uncoveredTscLines(output: string, uncovered: readonly UncoveredError[]): string[] {
+  const wanted = new Map<string, Set<string>>();
+  for (const { file, code } of uncovered) {
+    let codes = wanted.get(file);
+    if (codes === undefined) {
+      codes = new Set();
+      wanted.set(file, codes);
+    }
+    codes.add(code);
+  }
+  const kept: string[] = [];
+  let keeping = false;
+  for (const line of output.split(/\r?\n/)) {
+    const matched = matchTscError(line);
+    if (matched !== undefined) {
+      keeping = wanted.get(matched.file)?.has(matched.code) ?? false;
+      if (keeping) kept.push(line);
+      continue;
+    }
+    if (keeping && /^[ \t]/.test(line)) {
+      kept.push(line);
+    } else {
+      keeping = false;
+    }
+  }
+  return kept;
 }
 
 function readJsonObject(ports: Ports, root: string, path: string): Record<string, unknown> {

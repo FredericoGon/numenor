@@ -16,6 +16,12 @@ export interface FinishedStep {
   readonly runs?: readonly LoggedRun[];
   /** Númenor's own lines for this step (failure explanations or pass notes). */
   readonly explanations?: readonly string[];
+  /**
+   * Replacement for a failing tool step's 100-line tail when the check log is available (printed
+   * after `explanations`). When the check log cannot be written, full `stdout` and `stderr` are
+   * printed after `explanations` instead.
+   */
+  readonly printedOutput?: readonly string[];
 }
 
 export interface CheckReporter {
@@ -67,18 +73,29 @@ function formatExplanations(step: FinishedStep): string {
   return `${step.explanations.join("\n")}\n`;
 }
 
-/** Everything a step produced, for the check log. */
-function formatLogDetails(step: FinishedStep): string {
+function formatRawOutput(step: FinishedStep): string {
   let text = "";
   if (step.stdout !== undefined && step.stdout !== "") text += withNewline(step.stdout);
   if (step.stderr !== undefined && step.stderr !== "") text += withNewline(step.stderr);
-  return text + formatExplanations(step);
+  return text;
 }
 
-/** What a failed step prints: its last 100 lines of output, then its explanations in full. */
+/** Everything a step produced, for the check log (and when the log cannot be written). */
+function formatLogDetails(step: FinishedStep): string {
+  const raw = formatRawOutput(step);
+  const explanations = formatExplanations(step);
+  return step.printedOutput !== undefined ? explanations + raw : raw + explanations;
+}
+
+/** What a failed step prints when the check log is available. */
 function formatPrintedDetails(step: FinishedStep): string {
+  const explanations = formatExplanations(step);
+  if (step.printedOutput !== undefined) {
+    const lines = step.printedOutput.length === 0 ? "" : withNewline(step.printedOutput.join("\n"));
+    return explanations + lines;
+  }
   const output = checkStepOutput({ stdout: step.stdout ?? "", stderr: step.stderr ?? "" });
-  return (output === "" ? "" : withNewline(output)) + formatExplanations(step);
+  return (output === "" ? "" : withNewline(output)) + explanations;
 }
 
 function formatLoggedRun(run: LoggedRun): string {
