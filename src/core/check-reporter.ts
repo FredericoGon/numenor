@@ -134,7 +134,16 @@ function formatSummaryLines(results: readonly StepResult[], totalMs: number): st
   return lines;
 }
 
-export function createCheckReporter(output: Output, log: CheckLog): CheckReporter {
+export interface CheckReporterOptions {
+  readonly verbose?: boolean;
+}
+
+export function createCheckReporter(
+  output: Output,
+  log: CheckLog,
+  options?: CheckReporterOptions,
+): CheckReporter {
+  const verbose = options?.verbose ?? false;
   let warned = false;
 
   function warnIfFailed(reason: string | undefined): void {
@@ -151,7 +160,12 @@ export function createCheckReporter(output: Output, log: CheckLog): CheckReporte
     },
     // The log is written before anything is printed, so it stays complete when printing fails.
     stepFinished(step) {
-      warnIfFailed(log.append(formatLogEntry(step)));
+      const entry = formatLogEntry(step);
+      warnIfFailed(log.append(entry));
+      if (verbose) {
+        output.write(entry);
+        return;
+      }
       const line = `${formatStepLine(step, false)}\n`;
       const details = log.available ? formatPrintedDetails(step) : formatLogDetails(step);
       output.write(step.result.ok ? line : `${line}${details}`);
@@ -160,7 +174,7 @@ export function createCheckReporter(output: Output, log: CheckLog): CheckReporte
       const summary = formatSummaryLines(results, totalMs);
       warnIfFailed(log.append(`${summary.join("\n")}\n`));
       const lines = log.available ? [...summary, `Full output: ${CHECK_LOG_PATH}`] : summary;
-      output.write(`\n${lines.join("\n")}\n`);
+      output.write(`${verbose ? "" : "\n"}${lines.join("\n")}\n`);
     },
   };
 }

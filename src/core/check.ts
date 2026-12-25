@@ -333,7 +333,34 @@ export function runCheckSteps(
   return { results };
 }
 
-export function check(cwd: string, kitVersion: string, ports: Ports): CheckResult {
+function parseCheckArgs(args: readonly string[]): { readonly verbose: boolean } | string {
+  let verbose = false;
+  for (const arg of args) {
+    if (arg === "--verbose") {
+      verbose = true;
+    } else {
+      return arg;
+    }
+  }
+  return { verbose };
+}
+
+export function check(
+  args: readonly string[],
+  cwd: string,
+  kitVersion: string,
+  ports: Ports,
+  usageText?: string,
+): CheckResult {
+  const parsed = parseCheckArgs(args);
+  if (typeof parsed === "string") {
+    const suffix = usageText === undefined ? "" : `\n${usageText}`;
+    return {
+      exitCode: 1,
+      stdout: "",
+      stderr: `numenor check: unknown option ${parsed}\n${suffix}`,
+    };
+  }
   const root = findProject(ports, cwd)?.folder;
   if (root === undefined) {
     return { exitCode: 1, stdout: "", stderr: "numenor check: not inside a git repository\n" };
@@ -342,7 +369,9 @@ export function check(cwd: string, kitVersion: string, ports: Ports): CheckResul
   if (typeof settings === "string") {
     return { exitCode: 1, stdout: "", stderr: `numenor check: ${settings}\n` };
   }
-  const reporter = createCheckReporter(ports.output, createCheckLog(ports.fs, root));
+  const reporter = createCheckReporter(ports.output, createCheckLog(ports.fs, root), {
+    verbose: parsed.verbose,
+  });
   const { results } = runCheckSteps(root, kitVersion, settings, ports, reporter);
   const failed = results.some((result) => !result.ok);
   return { exitCode: failed ? 1 : 0, stdout: "", stderr: "" };

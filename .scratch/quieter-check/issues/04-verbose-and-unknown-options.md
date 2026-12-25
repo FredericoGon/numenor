@@ -8,14 +8,19 @@ Changes: `src/core/cli.ts` passes the arguments on and its usage text mentions `
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `numenor check --verbose` on a passing check prints every step's full output as the step finishes, then the summary, and writes the same log as without the option
-- [ ] `numenor check --verbose` on a failing check prints the full output of every step, the failing one included, and exits 1
-- [ ] `numenor check --verbos` (and any other argument) exits 1 with a message naming it, runs no tool and leaves the old log unchanged
-- [ ] `numenor --help` shows `--verbose` for `check`
-- [ ] Tests cover `--verbose` on a passing and a failing check, and an unknown option (in `test/check.test.ts` and `test/cli.test.ts`)
+- [x] `numenor check --verbose` on a passing check prints every step's full output as the step finishes, then the summary, and writes the same log as without the option
+- [x] `numenor check --verbose` on a failing check prints the full output of every step, the failing one included, and exits 1
+- [x] `numenor check --verbos` (and any other argument) exits 1 with a message naming it, runs no tool and leaves the old log unchanged
+- [x] `numenor --help` shows `--verbose` for `check`
+- [x] Tests cover `--verbose` on a passing and a failing check, and an unknown option (in `test/check.test.ts` and `test/cli.test.ts`)
 
 ## Comments
 
 - Whether the `Full output:` line is still printed with `--verbose` is not said in the spec; I'd keep it, since the log is still written.
+- Implementation notes:
+  - Kept the `Full output:` line in `--verbose` mode whenever the check log is available.
+  - Added `(--verbose)` to the `check` entry in `COMMANDS` (matching `baseline` and `approve-loosening`), and passed `usage()` from `src/core/cli.ts` into `check` to avoid a circular import.
+  - `check` validates its arguments before resolving the repository or reading `numenor.json`, so any argument other than `--verbose` exits 1 immediately with `numenor check: unknown option <arg>` and the usage text, running no tool and leaving any existing check log untouched.
+  - In `--verbose` mode, `createCheckReporter` prints each step's exact log entry as the step finishes (after writing it to the log) and omits the extra leading newline before the summary so there is a single blank line between the last step and `Finished in …`.

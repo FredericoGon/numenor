@@ -19,7 +19,7 @@ import {
   UNBASELINED_CONFIG,
   writeRuffBaselines,
 } from "../src/core/languages/python/ruff-config.ts";
-import type { FileSystem, Ports, ProcessRunner } from "../src/core/ports.ts";
+import type { Clock, FileSystem, Output, Ports, ProcessRunner } from "../src/core/ports.ts";
 import { main } from "../src/entrypoints/main.ts";
 
 const here = new URL(".", import.meta.url).pathname;
@@ -1185,5 +1185,128 @@ describe("the loosening guard and approve-loosening", { timeout: 30_000 }, () =>
       true,
     );
     expect(check(setup).exitCode).toBe(0);
+  });
+});
+
+describe("numenor check options", () => {
+  it("prints each step's full output as it finishes on --verbose for a passing check, and writes the same log", () => {
+    const setup = adopted("legacy");
+    const fixedClock: Clock = { now: () => 0 };
+
+    const quiet = main(["check"], {
+      version: setup.record.kitVersion,
+      cwd: setup.dir,
+      ports: { runner: setup.runner, clock: fixedClock },
+    });
+    expect(quiet.exitCode).toBe(0);
+    const quietLog = checkLog(setup.dir);
+
+    let printed = "";
+    const output: Output = {
+      write(chunk) {
+        printed += chunk;
+      },
+      writeError() {
+        /* unused */
+      },
+    };
+    const seenBeforeTool = new Map<string, string>();
+    const runner: ProcessRunner = {
+      run(command, args, cwd) {
+        const line = [command, ...args].join(" ");
+        if (!seenBeforeTool.has(line)) seenBeforeTool.set(line, printed);
+        return setup.runner.run(command, args, cwd);
+      },
+    };
+
+    const verbose = main(["check", "--verbose"], {
+      version: setup.record.kitVersion,
+      cwd: setup.dir,
+      ports: { runner, output, clock: fixedClock },
+    });
+
+    expect(verbose).toEqual({ exitCode: 0, stdout: "", stderr: "" });
+    const verboseLog = checkLog(setup.dir);
+    expect(verboseLog).toBe(quietLog);
+    expect(printed).toBe(`${verboseLog}Full output: node_modules/.cache/numenor/check.log\n`);
+
+    const [formatCmd, lintCmd, typesCmd] = setup.record.steps.map((step) => step.command);
+    expect(seenBeforeTool.get(formatCmd ?? "")).toBe(
+      "passed   .numenor/ is up to date (0.0 s)\n\n",
+    );
+    expect(seenBeforeTool.get(lintCmd ?? "")).toContain(`$ ${formatCmd ?? ""}\n`);
+    expect(seenBeforeTool.get(lintCmd ?? "")).toContain("passed   ruff format --check (0.0 s)\n");
+    expect(seenBeforeTool.get(lintCmd ?? "")).not.toContain(`$ ${lintCmd ?? ""}`);
+    expect(seenBeforeTool.get(typesCmd ?? "")).toContain(`$ ${lintCmd ?? ""}\n`);
+    expect(seenBeforeTool.get(typesCmd ?? "")).toContain("passed   ruff check (0.0 s)\n");
+  });
+
+  it("prints the full output of passing and failing steps on --verbose when the check fails", () => {
+    const setup = adopted("broken", "new-code");
+    const longOutput = Array.from({ length: 110 }, (_, i) => `fmt line ${String(i + 1)}\n`).join(
+      "",
+    );
+    const runner: ProcessRunner = {
+      run(command, args, cwd) {
+        const line = [command, ...args].join(" ");
+        if (line.endsWith("ruff format --check")) {
+          return { exitCode: 1, stdout: longOutput, stderr: "fmt stderr\n" };
+        }
+        const base = setup.runner.run(command, args, cwd);
+        if (line.includes("lint-imports")) {
+          return { ...base, stderr: "passing step warning\n" };
+        }
+        return base;
+      },
+    };
+
+    const result = main(["check", "--verbose"], {
+      version: setup.record.kitVersion,
+      cwd: setup.dir,
+      ports: { runner, clock: { now: () => 0 } },
+    });
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toBe("");
+    const log = checkLog(setup.dir);
+    expect(result.stdout).toBe(`${log}Full output: node_modules/.cache/numenor/check.log\n`);
+    expect(result.stdout).toContain("$ uv run --group numenor ruff format --check\n");
+    expect(result.stdout).toContain(longOutput);
+    expect(result.stdout).toContain("fmt stderr\n");
+    expect(result.stdout).not.toContain("left out");
+    expect(result.stdout).toContain("passing step warning\n");
+    expect(result.stdout).toContain("F401");
+    expect(result.stdout).toContain("Failed steps:");
+    expect(result.stdout).toContain("4 of 11 steps failed, 1 skipped.");
+  });
+
+  it("refuses any other argument, runs no tool and leaves the old check log untouched", () => {
+    const setup = adopted("clean");
+    const logPath = join(setup.dir, "node_modules/.cache/numenor/check.log");
+    mkdirSync(join(setup.dir, "node_modules/.cache/numenor"), { recursive: true });
+    writeFileSync(logPath, "previous check log\n");
+
+    for (const badArgs of [
+      ["--verbos"],
+      ["--quiet"],
+      ["extra"],
+      ["--verbose", "--verbos"],
+    ] as const) {
+      const { runner, calls } = recordRunner(setup.runner);
+      const result = main(["check", ...badArgs], {
+        version: setup.record.kitVersion,
+        cwd: setup.dir,
+        ports: { runner },
+      });
+
+      const unknown = badArgs.find((arg) => arg !== "--verbose") ?? "";
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toContain(`numenor check: unknown option ${unknown}`);
+      expect(result.stderr).toContain("Usage: numenor");
+      expect(result.stderr).toContain("--verbose");
+      expect(calls).toEqual([]);
+      expect(checkLog(setup.dir)).toBe("previous check log\n");
+    }
   });
 });
