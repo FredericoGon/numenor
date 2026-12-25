@@ -26,6 +26,33 @@ function lastLines(text: string, limit = TAIL_LINES): string {
   return trimmed.split(/\r?\n/).slice(-limit).join("\n").trim();
 }
 
+/** The most lines of a failed tool step's output that the check prints. */
+export const CHECK_OUTPUT_LINES = 100;
+
+function outputLines(text: string): string[] {
+  if (text === "") return [];
+  const lines = text.split(/\r?\n/);
+  if (lines.at(-1) === "") lines.pop();
+  return lines;
+}
+
+/**
+ * The output of a failed tool step as the check prints it: the last 100 lines of standard output
+ * followed by standard error, counted together. When lines were left out, the first line says how
+ * many. Empty when the tool printed nothing. The check log keeps all of it.
+ */
+export function checkStepOutput(output: {
+  readonly stdout: string;
+  readonly stderr: string;
+}): string {
+  const lines = [...outputLines(output.stdout), ...outputLines(output.stderr)];
+  const omitted = lines.length - CHECK_OUTPUT_LINES;
+  if (omitted <= 0) return lines.join("\n");
+  const noun = omitted === 1 ? "line" : "lines";
+  const note = `(${String(omitted)} earlier ${noun} left out; the check log has them all)`;
+  return [note, ...lines.slice(omitted)].join("\n");
+}
+
 /**
  * Turns a failed tool run into the detail shown to the user.
  *

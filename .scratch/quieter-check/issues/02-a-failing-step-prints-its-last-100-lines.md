@@ -10,18 +10,20 @@ Tests go through `main` with replaced ports, as in ticket 01, with a fake runner
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Size:** small
 
-- [ ] A failing step whose tool printed 100 lines shows all 100 and no "left out" line
-- [ ] A failing step whose tool printed 101 lines shows the last 100 and a line saying 1 line was left out
-- [ ] Standard output comes before standard error, and the 100 lines count both together
-- [ ] Númenor's explanation lines for the step are printed in full, outside the 100
-- [ ] The log holds the full output of the step
-- [ ] `baseline`, `init` and `upgrade` errors are unchanged (their existing tests, such as `test/failure-detail.test.ts`, pass untouched)
-- [ ] Tests cover 100 lines, 101 lines, and output split between standard output and standard error
+- [x] A failing step whose tool printed 100 lines shows all 100 and no "left out" line
+- [x] A failing step whose tool printed 101 lines shows the last 100 and a line saying 1 line was left out
+- [x] Standard output comes before standard error, and the 100 lines count both together
+- [x] Númenor's explanation lines for the step are printed in full, outside the 100
+- [x] The log holds the full output of the step
+- [x] `baseline`, `init` and `upgrade` errors are unchanged (their existing tests, such as `test/failure-detail.test.ts`, pass untouched)
+- [x] Tests cover 100 lines, 101 lines, and output split between standard output and standard error
 
 ## Comments
 
 - The wording of the "left out" line is mine; the spec only asks that it says how many.
+- The tests for the 100-line limit are in `test/check-output.test.ts` (the new describe block at its end). The explanation test uses the integrity step's explanations, because Python tool steps write no explanation lines of their own; TypeScript and Java tool steps do, and the same printing path covers them.
+- `failureDetail` and `failureSummaryLine` are unchanged; the limit is the new `checkStepOutput`, which only the check reporter calls. The log keeps the full output.
