@@ -53,7 +53,7 @@ export const javaLanguage: Language<JavaSettings> = {
   },
   extraChecks: checkNullMarkedPackages,
 
-  staleEntries: (ports, root, _settings, runs) => findStaleJava(ports, root, runs),
+  staleEntries: (ports, root, _settings, kind, runs) => findStaleJava(ports, root, kind, runs),
   shrinkBaselines: shrinkJavaBaselines,
   debt: javaDebt,
 

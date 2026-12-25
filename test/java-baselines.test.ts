@@ -307,10 +307,14 @@ describe("Java baselines (core, in-memory, real captured fixtures)", () => {
       [JAVA_STEP_NAMES.compile, { exitCode: 0, stdout: "", stderr: "" }],
       [JAVA_STEP_NAMES.checkstyle, { exitCode: 0, stdout: "", stderr: "" }],
     ]);
-    const stale = findStaleJava(ports, ROOT, runs);
-    expect(stale.error).toBeUndefined();
-    expect(stale.stale.filter((e) => e.kind === "format")).toHaveLength(1);
-    expect(stale.stale.filter((e) => e.kind === "lint")).toHaveLength(16);
+    const formatStale = findStaleJava(ports, ROOT, "format", runs);
+    const lintStale = findStaleJava(ports, ROOT, "lint", runs);
+    const typeStale = findStaleJava(ports, ROOT, "types", runs);
+    expect(formatStale.error).toBeUndefined();
+    expect(lintStale.error).toBeUndefined();
+    expect(typeStale).toEqual({ stale: [] });
+    expect(formatStale.stale).toHaveLength(1);
+    expect(lintStale.stale).toHaveLength(16);
 
     // Shrink against clean tools removes the baseline files completely.
     const cleanRunner: ProcessRunner = {
@@ -341,8 +345,10 @@ describe("Java baselines (core, in-memory, real captured fixtures)", () => {
     const runs = new Map<string, StepRun>([
       [JAVA_STEP_NAMES.format, { exitCode: 1, stdout: "", stderr: "boom" }],
     ]);
-    const stale = findStaleJava(ports, ROOT, runs);
+    const stale = findStaleJava(ports, ROOT, "format", runs);
     expect(stale.error).toContain("spotless");
+    expect(findStaleJava(ports, ROOT, "lint", runs)).toEqual({ stale: [] });
+    expect(findStaleJava(ports, ROOT, "types", runs)).toEqual({ stale: [] });
   });
 
   it("partially shrinks a rule count without removing remaining violations or growing other rules", () => {

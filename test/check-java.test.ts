@@ -674,4 +674,78 @@ describe("numenor check on a Java project (replayed tool output)", () => {
     expect(stale.stdout).toContain("src/main/java/com/myapp/App.java");
     expect(stale.stdout).toContain("1 of 12 steps failed, 1 skipped.");
   });
+
+  it("isolates a failing Maven tool to its own baseline step and logs no commands under Java baseline steps", () => {
+    const dir = adopted();
+    write(dir, {
+      ".numenor-baseline/format.json": `${JSON.stringify({ files: ["src/main/java/com/myapp/App.java"] }, null, 2)}\n`,
+      ".numenor-baseline/lint.json": `${JSON.stringify({ files: { "src/main/java/com/myapp/App.java": { "errorprone:ArrayEquals": 1 } } }, null, 2)}\n`,
+    });
+
+    // Case 1: spotless fails; format baseline is unknown, lint baseline reports its stale entry, type baseline passes.
+    const calls: string[] = [];
+    let now = 0;
+    const spotlessFailed = main(["check"], {
+      version: "0.4.0",
+      cwd: dir,
+      ports: {
+        runner: replay(
+          { spotless: { exitCode: 1, stdout: "", stderr: "spotless crashed\n" } },
+          calls,
+        ),
+        clock: { now: () => (now += 100) },
+      },
+    });
+
+    expect(spotlessFailed.exitCode).toBe(1);
+    expect(calls).toEqual([
+      "mvn -B -ntp -Pnumenor spotless:apply",
+      "mvn -B -ntp -Pnumenor clean test-compile",
+      "mvn -B -ntp -Pnumenor checkstyle:check",
+      "mvn -B -ntp -Pnumenor test -Dgroups=numenor-architecture",
+      "mvn -B -ntp -Pnumenor test -DexcludedGroups=numenor-architecture",
+    ]);
+    expect(spotlessFailed.stdout).toContain(
+      "FAILED   lint baseline has no stale entries (0.1 s)\n",
+    );
+    expect(spotlessFailed.stdout).toContain(
+      "lint baseline: src/main/java/com/myapp/App.java errorprone:ArrayEquals (no violation)",
+    );
+    expect(spotlessFailed.stdout).toContain("numenor baseline --shrink");
+    expect(spotlessFailed.stdout).toContain(
+      "FAILED   format baseline has no stale entries (0.1 s)\n",
+    );
+    expect(spotlessFailed.stdout).toContain(
+      "format baseline has no stale entries: could not be measured: spotless did not complete",
+    );
+    expect(spotlessFailed.stdout).toContain(
+      "passed   type baseline has no stale entries (0.1 s)\n",
+    );
+    expect(spotlessFailed.stdout).toContain("  lint baseline has no stale entries (1 stale)");
+    expect(spotlessFailed.stdout).toContain(
+      "  format baseline has no stale entries (could not be measured)",
+    );
+    expect(spotlessFailed.stdout).toContain("3 of 12 steps failed, 1 skipped.");
+
+    const log = checkLog(dir);
+    const nullMarkedDone = log.indexOf("passed   layer packages are @NullMarked");
+    const typeDone = log.indexOf("passed   type baseline has no stale entries");
+    // Java baseline steps reuse earlier Maven runs, so none of them log a command.
+    expect(log.slice(nullMarkedDone, typeDone)).not.toContain("$ ");
+
+    // Case 2: compile fails; lint baseline is unknown, format baseline reports its stale entry, type baseline passes.
+    const compileFailed = runCheck(dir, {
+      compile: { exitCode: 1, stdout: "", stderr: "compilation failed\n" },
+    });
+    expect(compileFailed.exitCode).toBe(1);
+    expect(compileFailed.stdout).toContain(
+      "  lint baseline has no stale entries (could not be measured)",
+    );
+    expect(compileFailed.stdout).toContain("  format baseline has no stale entries (1 stale)");
+    expect(compileFailed.stdout).toContain(
+      "format baseline: src/main/java/com/myapp/App.java (already formatted)",
+    );
+    expect(compileFailed.stdout).toMatch(/passed {3}type baseline has no stale entries \(/);
+    expect(compileFailed.stdout).toContain("3 of 12 steps failed, 1 skipped.");
+  });
 });

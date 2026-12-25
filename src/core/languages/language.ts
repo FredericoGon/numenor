@@ -58,11 +58,23 @@ export interface ModulePlacement {
   readonly stale: readonly string[];
 }
 
+/** One of the three tool baselines the check measures for stale entries. */
+export type StaleBaselineKind = "lint" | "format" | "types";
+
+/** One tool run made while measuring a baseline, recorded for the check log. */
+export interface LoggedRun {
+  readonly command: string;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
 /** Baseline entries that no longer match a violation. */
 export interface StaleReport {
   readonly stale: readonly StaleEntry[];
   /** Set when a tool could not be run; the stale entries are then unknown. */
   readonly error?: string;
+  /** Tool runs started to measure this baseline, in order (for the check log). */
+  readonly runs?: readonly LoggedRun[];
 }
 
 /** Where a language reports what its baselines still hold; the engine lays the report out. */
@@ -119,11 +131,15 @@ export interface Language<S extends LanguageSettings = LanguageSettings> {
   /** Language-specific checks that run after the tool steps (for example `@NullMarked`). */
   extraChecks?(ports: Ports, root: string, settings: S): readonly ExtraCheck[];
 
-  /** Baseline entries that no longer match a violation; `runs` are the steps' results by name. */
+  /**
+   * Stale entries of one baseline (`lint`, `format` or `types`), plus any tool runs started to
+   * measure it; `runs` are the earlier tool steps' results by name.
+   */
   staleEntries(
     ports: Ports,
     root: string,
     settings: S,
+    kind: StaleBaselineKind,
     runs: ReadonlyMap<string, StepRun>,
   ): StaleReport;
   shrinkBaselines(ports: Ports, root: string, kitVersion: string, settings: S): StaleReport;

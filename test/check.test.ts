@@ -126,24 +126,38 @@ function checkLog(dir: string): string {
 }
 
 describe("numenor check", () => {
-  it("passes on a clean adopted project and writes the five commands to the check log", () => {
+  it("runs the exact Python check commands in order and writes all of them to the check log", () => {
     const setup = adopted("clean");
+    const calls: string[] = [];
+    const runner: ProcessRunner = {
+      run(command, args, cwd) {
+        calls.push([command, ...args].join(" "));
+        return setup.runner.run(command, args, cwd);
+      },
+    };
 
-    const result = check(setup);
+    const result = main(["check"], {
+      version: setup.record.kitVersion,
+      cwd: setup.dir,
+      ports: { runner },
+    });
 
     expect(result.exitCode).toBe(0);
-    const log = checkLog(setup.dir);
-    for (const step of setup.record.steps.slice(0, 5)) {
-      expect(log).toContain(`$ ${step.command}`);
-      expect(result.stdout).not.toContain(`$ ${step.command}`);
-    }
-    expect(setup.record.steps.slice(0, 5).map((step) => step.command)).toEqual([
+    expect(calls).toEqual([
       "uv run --group numenor ruff format --check",
       "uv run --group numenor ruff check",
       "uv run --group numenor basedpyright",
       "uv run --group numenor lint-imports --config .numenor/importlinter.toml",
       "uv run --group numenor python -m pytest -o strict=true --import-mode=importlib -ra --cov --cov-branch",
+      "uv run --group numenor ruff check --config .numenor-ruff-unbaselined.toml --output-format json",
+      "uv run --group numenor ruff format --check --config .numenor-ruff-unbaselined.toml --output-format json",
+      "uv run --group numenor basedpyright --outputjson --baselinefile .basedpyright/none.json",
     ]);
+    const log = checkLog(setup.dir);
+    for (const step of setup.record.steps) {
+      expect(log).toContain(`$ ${step.command}`);
+      expect(result.stdout).not.toContain(`$ ${step.command}`);
+    }
     expect(result.stdout).toContain("All 10 steps passed, 1 skipped.");
     expect(result.stdout).toContain("Full output: node_modules/.cache/numenor/check.log");
     expect(result.stdout).not.toContain("Summary:");
@@ -356,6 +370,87 @@ describe("the baselines", () => {
     expect(pyproject).not.toContain("exclude");
     expect(JSON.parse(types)).toMatchObject({ files: {} });
     expect(check(setup).exitCode).toBe(0);
+  });
+
+  it("isolates a failing baseline tool to its own step while the other two measure and log as usual", () => {
+    const setup = adopted("legacy", "fixed");
+    let now = 0;
+    const runner: ProcessRunner = {
+      run(command, args, cwd) {
+        const line = [command, ...args].join(" ");
+        if (line.includes("ruff check --config")) now += 100;
+        if (line.includes("ruff format --check --config")) {
+          now += 200;
+          return {
+            exitCode: 2,
+            stdout: "format baseline stdout detail\n",
+            stderr: "ruff format failed: invalid config\n",
+          };
+        }
+        if (line.includes("basedpyright --outputjson")) now += 300;
+        return setup.runner.run(command, args, cwd);
+      },
+    };
+
+    const result = main(["check"], {
+      version: setup.record.kitVersion,
+      cwd: setup.dir,
+      ports: { runner, clock: { now: () => now } },
+    });
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toContain("FAILED   lint baseline has no stale entries (0.1 s)\n");
+    expect(result.stdout).toContain("lint baseline: myapp/legacy.py F401 (no violation)");
+    expect(result.stdout).toContain("FAILED   format baseline has no stale entries (0.2 s)\n");
+    expect(result.stdout).toContain("format baseline has no stale entries: could not be measured:");
+    expect(result.stdout).toContain("ruff format failed: invalid config");
+    expect(result.stdout).toContain("FAILED   type baseline has no stale entries (0.3 s)\n");
+    expect(result.stdout).toContain(
+      "type baseline: myapp/legacy.py reportReturnType (no matching error)",
+    );
+    expect(result.stdout).toContain("  lint baseline has no stale entries (4 stale)");
+    expect(result.stdout).toContain(
+      "  format baseline has no stale entries (could not be measured)",
+    );
+    expect(result.stdout).toContain("  type baseline has no stale entries (7 stale)");
+    expect(result.stdout).not.toContain(
+      "  lint baseline has no stale entries (could not be measured)",
+    );
+    expect(result.stdout).not.toContain(
+      "  type baseline has no stale entries (could not be measured)",
+    );
+
+    const log = checkLog(setup.dir);
+    const fmtCmd =
+      "$ uv run --group numenor ruff format --check --config .numenor-ruff-unbaselined.toml --output-format json";
+    const lintDone = log.indexOf("FAILED   lint baseline has no stale entries (0.1 s)");
+    const fmtDone = log.indexOf("FAILED   format baseline has no stale entries (0.2 s)");
+    const fmtSection = log.slice(lintDone, fmtDone);
+    expect(fmtSection).toContain(fmtCmd);
+    expect(fmtSection).toContain("format baseline stdout detail\n");
+    expect(fmtSection).toContain("ruff format failed: invalid config\n");
+
+    // When a baseline tool cannot be started on a passing baseline, the other two still pass.
+    const cleanSetup = adopted("legacy");
+    const noPyright: ProcessRunner = {
+      run(command, args, cwd) {
+        if (args.includes("--outputjson")) return { exitCode: null, stdout: "", stderr: "" };
+        return cleanSetup.runner.run(command, args, cwd);
+      },
+    };
+    const partial = main(["check"], {
+      version: cleanSetup.record.kitVersion,
+      cwd: cleanSetup.dir,
+      ports: { runner: noPyright, clock: { now: () => 0 } },
+    });
+    expect(partial.exitCode).toBe(1);
+    expect(partial.stdout).toContain("passed   lint baseline has no stale entries (0.0 s)\n");
+    expect(partial.stdout).toContain("passed   format baseline has no stale entries (0.0 s)\n");
+    expect(partial.stdout).toContain("FAILED   type baseline has no stale entries (0.0 s)\n");
+    expect(partial.stdout).toContain(
+      "  type baseline has no stale entries (could not be measured)",
+    );
+    expect(partial.stdout).toContain("1 of 11 steps failed, 1 skipped.");
   });
 
   it("are left alone by baseline --shrink when nothing is stale", () => {

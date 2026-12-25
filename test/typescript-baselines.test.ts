@@ -178,10 +178,10 @@ describe("TypeScript baselines (core, in-memory)", () => {
       fs,
     );
 
-    const stale = findStaleTypescript(portsOf(fs, runner), ROOT);
+    const stale = findStaleTypescript(portsOf(fs, runner), ROOT, "format");
 
     expect(seen).toBe("dist/\n");
-    expect(stale.format).toEqual([{ kind: "format", file: "src/a.ts" }]);
+    expect(stale.stale).toEqual([{ kind: "format", file: "src/a.ts" }]);
   });
 
   it("finds stale entries in all three baselines and shrinks them", () => {
@@ -213,12 +213,16 @@ describe("TypeScript baselines (core, in-memory)", () => {
     );
     const ports = portsOf(fs, runner);
 
-    const report = findStaleTypescript(ports, ROOT);
-    expect(report.lint).toEqual([
+    expect(findStaleTypescript(ports, ROOT, "lint").stale).toEqual([
       { kind: "lint", file: "src/core/bad.ts", rule: "@typescript-eslint/no-unused-vars" },
     ]);
-    expect(report.format).toEqual([{ kind: "format", file: "src/a.ts" }]);
-    expect(report.types.map((entry) => entry.rule)).toEqual(["TS2322", "TS2345"]);
+    expect(findStaleTypescript(ports, ROOT, "format").stale).toEqual([
+      { kind: "format", file: "src/a.ts" },
+    ]);
+    expect(findStaleTypescript(ports, ROOT, "types").stale.map((entry) => entry.rule)).toEqual([
+      "TS2322",
+      "TS2345",
+    ]);
     expect(fs.readText(`${ROOT}/eslint-suppressions.json`)).toBe(ESLINT_SUPPRESSIONS);
 
     const shrunk = shrinkTypescriptBaselines(ports, ROOT, "0.0.0", SETTINGS);
@@ -242,7 +246,7 @@ describe("TypeScript baselines (core, in-memory)", () => {
     const fs = memoryFs({ "eslint-suppressions.json": ESLINT_SUPPRESSIONS });
     const { runner } = scripted({ eslint: { exitCode: 2, stdout: "", stderr: "boom" } }, fs);
 
-    const report = findStaleTypescript(portsOf(fs, runner), ROOT);
+    const report = findStaleTypescript(portsOf(fs, runner), ROOT, "lint");
 
     expect(report.error).toContain("boom");
   });

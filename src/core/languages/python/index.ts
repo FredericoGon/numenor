@@ -76,7 +76,7 @@ export const pythonLanguage: Language<PythonSettings> = {
     return parsed.error ?? failureSummaryLine(item.tool, run);
   },
 
-  staleEntries: (ports, root) => findStale(ports, root),
+  staleEntries: (ports, root, _settings, kind) => findStale(ports, root, kind),
   shrinkBaselines,
   debt: pythonDebt,
 

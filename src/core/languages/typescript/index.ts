@@ -115,10 +115,8 @@ export const typescriptLanguage: Language<TypescriptSettings> = {
   },
   failureNote: () => undefined,
 
-  staleEntries(ports, root, _settings, runs) {
-    const report = findStaleTypescript(ports, root, runs.get(TSC_NAME));
-    const stale = [...report.lint, ...report.format, ...report.types];
-    return report.error === undefined ? { stale } : { stale, error: report.error };
+  staleEntries(ports, root, _settings, kind, runs) {
+    return findStaleTypescript(ports, root, kind, runs.get(TSC_NAME));
   },
   shrinkBaselines: shrinkTypescriptBaselines,
   debt: typescriptDebt,

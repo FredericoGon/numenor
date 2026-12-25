@@ -3,6 +3,7 @@ import { failureDetail } from "../../failure-detail.ts";
 import { checkTypescriptPlacement } from "./placement.ts";
 import type { Ports, RunResult } from "../../ports.ts";
 import type { StaleEntry } from "../../stale-entry.ts";
+import type { LoggedRun, StaleBaselineKind, StaleReport } from "../language.ts";
 import { serializeTypescriptSettings, type TypescriptSettings } from "./settings.ts";
 import { typescriptKit } from "./kit.ts";
 import { generateTypescriptNumenorDir } from "./kit-files.ts";
@@ -66,8 +67,10 @@ function runOrFail(
   command: string,
   args: readonly string[],
   okCodes: readonly number[] = [0, 1],
+  runs?: LoggedRun[],
 ): RunResult {
   const run = ports.runner.run(command, args, root);
+  runs?.push({ command: [command, ...args].join(" "), stdout: run.stdout, stderr: run.stderr });
   if (run.exitCode === null || !okCodes.includes(run.exitCode)) {
     const text = failureDetail(command, run);
     throw new ToolFailure(`\`${[command, ...args].join(" ")}\` failed:\n${text}`);
@@ -190,7 +193,7 @@ function normalizeSuppressions(ports: Ports, path: string): void {
   ports.fs.writeText(path, `${JSON.stringify(parsed, null, 2)}\n`);
 }
 
-function measureFormat(ports: Ports, root: string): string[] {
+function measureFormat(ports: Ports, root: string, runs?: LoggedRun[]): string[] {
   const path = join(root, PRETTIER_IGNORE);
   const ignoreText = ports.fs.exists(path) ? ports.fs.readText(path) : "";
   const { before, after } = splitBlock(ignoreText);
@@ -202,6 +205,8 @@ function measureFormat(ports: Ports, root: string): string[] {
       root,
       "npx",
       prettierListCommand(ports, root, PRETTIER_UNBASELINED),
+      [0, 1],
+      runs,
     );
     return run.stdout
       .split(/\r?\n/)
@@ -262,16 +267,23 @@ function lintStaleFromPruned(before: LintCounts, after: LintCounts): StaleEntry[
  * Asks ESLint to prune a copy of the suppressions file; what the copy lost is stale. The copy is
  * written to the project's suppressions file only when `apply` is set.
  */
-function pruneLint(ports: Ports, root: string, apply: boolean): StaleEntry[] {
+function pruneLint(ports: Ports, root: string, apply: boolean, runs?: LoggedRun[]): StaleEntry[] {
   const original = join(root, SUPPRESSIONS_FILE);
   if (!ports.fs.exists(original)) return [];
   const copy = join(root, SUPPRESSIONS_PRUNED_FILE);
   ports.fs.writeText(copy, ports.fs.readText(original));
   try {
-    runOrFail(ports, root, "npx", [
-      ...[...NPX, "eslint", ".", "--prune-suppressions"],
-      ...["--suppressions-location", SUPPRESSIONS_PRUNED_FILE],
-    ]);
+    runOrFail(
+      ports,
+      root,
+      "npx",
+      [
+        ...[...NPX, "eslint", ".", "--prune-suppressions"],
+        ...["--suppressions-location", SUPPRESSIONS_PRUNED_FILE],
+      ],
+      [0, 1],
+      runs,
+    );
     const before = readTypescriptLintBaseline(ports, root);
     normalizeSuppressions(ports, copy);
     const after = countsOf(readJsonObject(ports, root, SUPPRESSIONS_PRUNED_FILE), (item) =>
@@ -285,49 +297,73 @@ function pruneLint(ports: Ports, root: string, apply: boolean): StaleEntry[] {
   }
 }
 
-function staleFormat(ports: Ports, root: string): StaleEntry[] {
+function staleFormat(ports: Ports, root: string, runs?: LoggedRun[]): StaleEntry[] {
   const recorded = readTypescriptFormatBaseline(ports, root);
   if (recorded.length === 0) return [];
-  const unformatted = new Set(measureFormat(ports, root));
+  const unformatted = new Set(measureFormat(ports, root, runs));
   return recorded
     .filter((file) => !unformatted.has(file))
     .map((file) => ({ kind: "format", file }));
 }
 
-function staleTypes(ports: Ports, root: string, now: TypeCounts): StaleEntry[] {
-  return surplus(readTypescriptTypeBaseline(ports, root), now).map(([file, code]) => ({
+function staleTypes(recorded: TypeCounts, now: TypeCounts): StaleEntry[] {
+  return surplus(recorded, now).map(([file, code]) => ({
     kind: "types" as const,
     file,
     rule: code,
   }));
 }
 
-export interface TypescriptStaleReport {
-  readonly lint: readonly StaleEntry[];
-  readonly format: readonly StaleEntry[];
-  readonly types: readonly StaleEntry[];
-  /** Set when a tool could not be run; the stale entries are then unknown. */
-  readonly error?: string;
+function staleTypesFor(
+  ports: Ports,
+  root: string,
+  tscRun?: RunResult,
+  runs?: LoggedRun[],
+): StaleEntry[] {
+  const recorded = readTypescriptTypeBaseline(ports, root);
+  if (Object.keys(recorded).length === 0) return [];
+  if (tscRun !== undefined) {
+    if (tscRun.exitCode === null || ![0, 1, 2].includes(tscRun.exitCode)) {
+      const detail = failureDetail("npx", tscRun);
+      throw new ToolFailure(
+        `tsc --noEmit did not complete; type baseline could not be measured${detail === "" ? "" : `:\n${detail}`}`,
+      );
+    }
+    const now = parseTscOutput(tscRun.stdout);
+    if (tscRun.exitCode !== 0 && Object.keys(now).length === 0) {
+      const detail = failureDetail("npx", tscRun);
+      throw new ToolFailure(
+        `tsc --noEmit failed without reporting TypeScript errors; type baseline could not be measured${detail === "" ? "" : `:\n${detail}`}`,
+      );
+    }
+    return staleTypes(recorded, now);
+  }
+  const run = runOrFail(ports, root, "npx", TSC_MEASURE, [0, 1, 2], runs);
+  const now = parseTscOutput(run.stdout);
+  if (run.exitCode !== 0 && Object.keys(now).length === 0) {
+    const detail = failureDetail("npx", run);
+    throw new ToolFailure(`\`npx ${TSC_MEASURE.join(" ")}\` failed:\n${detail}`);
+  }
+  return staleTypes(recorded, now);
 }
 
 /**
- * The entries of the lint, format and type baselines that no longer match a violation. `tsc` is
- * not run again when the check already ran it: pass its result as `tscRun`.
+ * The entries of one baseline (`lint`, `format` or `types`) that no longer match a violation.
+ * `tsc` is not run again when the check already ran it: pass its result as `tscRun`.
  */
 export function findStaleTypescript(
   ports: Ports,
   root: string,
+  kind: StaleBaselineKind,
   tscRun?: RunResult,
-): TypescriptStaleReport {
+): StaleReport {
+  const runs: LoggedRun[] = [];
   try {
-    return {
-      lint: pruneLint(ports, root, false),
-      format: staleFormat(ports, root),
-      types: staleTypes(ports, root, measureTypes(ports, root, tscRun)),
-    };
+    if (kind === "lint") return { stale: pruneLint(ports, root, false, runs), runs };
+    if (kind === "format") return { stale: staleFormat(ports, root, runs), runs };
+    return { stale: staleTypesFor(ports, root, tscRun, runs), runs };
   } catch (error) {
-    if (error instanceof ToolFailure)
-      return { lint: [], format: [], types: [], error: error.message };
+    if (error instanceof ToolFailure) return { stale: [], error: error.message, runs };
     throw error;
   }
 }
@@ -353,9 +389,9 @@ export function shrinkTypescriptBaselines(
       writeFormatBaseline(ports, root, kept);
     }
     const now = measureTypes(ports, root);
-    const types = staleTypes(ports, root, now);
+    const recorded = readTypescriptTypeBaseline(ports, root);
+    const types = staleTypes(recorded, now);
     if (types.length > 0) {
-      const recorded = readTypescriptTypeBaseline(ports, root);
       const next: TypeCounts = {};
       for (const [file, codes] of Object.entries(recorded)) {
         next[file] = Object.fromEntries(

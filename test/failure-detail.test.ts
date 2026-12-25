@@ -548,6 +548,7 @@ describe("replayed tool failures end to end", () => {
         { run: () => ({ exitCode: 2, stdout: "", stderr: "ruff failed: invalid config\n" }) },
       ),
       root,
+      "lint",
     );
     expect(ruffError.error).toContain("ruff failed: invalid config");
 
@@ -563,6 +564,7 @@ describe("replayed tool failures end to end", () => {
         },
       ),
       root,
+      "types",
     );
     expect(pyrightError.error).toContain("basedpyright: invalid baseline");
 
@@ -579,6 +581,7 @@ describe("replayed tool failures end to end", () => {
         },
       ),
       root,
+      "lint",
     );
     expect(eslintError.error).toContain("Oops! Something went wrong! ESLint: 10.17.0");
   });

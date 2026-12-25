@@ -178,9 +178,9 @@ describe("check step lines, timing and check log", () => {
         "passed   basedpyright (1 min 0 s)",
         "passed   lint-imports (2 min 24 s)",
         "passed   pytest (0.5 s)",
-        "passed   lint baseline has no stale entries (1.5 s)",
-        "passed   format baseline has no stale entries (0.0 s)",
-        "passed   type baseline has no stale entries (0.0 s)",
+        "passed   lint baseline has no stale entries (0.5 s)",
+        "passed   format baseline has no stale entries (0.5 s)",
+        "passed   type baseline has no stale entries (0.5 s)",
         "passed   module placement (0.0 s)",
         'skipped  loosening guard (on base branch "main")',
         "",
@@ -192,10 +192,22 @@ describe("check step lines, timing and check log", () => {
     );
 
     const log = readFileSync(join(dir, LOG_REL), "utf8");
-    for (const step of record.steps.slice(0, 5)) {
+    for (const step of record.steps) {
       expect(log).toContain(`$ ${step.command}`);
       if (step.stdout !== "") expect(log).toContain(step.stdout.replaceAll("<project>", dir));
     }
+    // Each baseline tool run appears under its own baseline step in the log.
+    const [lintBaseCmd, formatBaseCmd, typeBaseCmd] = record.steps
+      .slice(5)
+      .map((step) => `$ ${step.command}`);
+    const lintBaseEntry = log.indexOf("passed   lint baseline has no stale entries (0.5 s)");
+    const formatBaseEntry = log.indexOf("passed   format baseline has no stale entries (0.5 s)");
+    const typeBaseEntry = log.indexOf("passed   type baseline has no stale entries (0.5 s)");
+    expect(log.indexOf(lintBaseCmd ?? "")).toBeLessThan(lintBaseEntry);
+    expect(log.indexOf(formatBaseCmd ?? "")).toBeGreaterThan(lintBaseEntry);
+    expect(log.indexOf(formatBaseCmd ?? "")).toBeLessThan(formatBaseEntry);
+    expect(log.indexOf(typeBaseCmd ?? "")).toBeGreaterThan(formatBaseEntry);
+    expect(log.indexOf(typeBaseCmd ?? "")).toBeLessThan(typeBaseEntry);
     expect(log).toContain("passed   .numenor/ is up to date (0.0 s)");
     expect(log).toContain("passed   lint-imports (2 min 24 s)");
     expect(log).toContain('skipped  loosening guard (on base branch "main") (0.0 s)');
@@ -245,9 +257,16 @@ describe("check step lines, timing and check log", () => {
     });
 
     expect(result.exitCode).toBe(0);
-    const [formatCmd, lintCmd, typesCmd, archCmd, testCmd] = record.steps
-      .slice(0, 5)
-      .map((s) => s.command);
+    const [
+      formatCmd,
+      lintCmd,
+      typesCmd,
+      archCmd,
+      testCmd,
+      lintBaseCmd,
+      formatBaseCmd,
+      typeBaseCmd,
+    ] = record.steps.map((s) => s.command);
     expect(seenBeforeTool.get(formatCmd ?? "")).toBe("passed   .numenor/ is up to date (0.0 s)\n");
     expect(seenBeforeTool.get(lintCmd ?? "")).toContain("passed   ruff format --check (0.0 s)\n");
     expect(seenBeforeTool.get(lintCmd ?? "")).not.toContain("ruff check");
@@ -255,6 +274,13 @@ describe("check step lines, timing and check log", () => {
     expect(seenBeforeTool.get(typesCmd ?? "")).not.toContain("basedpyright");
     expect(seenBeforeTool.get(archCmd ?? "")).toContain("passed   basedpyright (0.0 s)\n");
     expect(seenBeforeTool.get(testCmd ?? "")).toContain("passed   lint-imports (0.0 s)\n");
+    expect(seenBeforeTool.get(lintBaseCmd ?? "")).toContain("passed   pytest (0.0 s)\n");
+    expect(seenBeforeTool.get(formatBaseCmd ?? "")).toContain(
+      "passed   lint baseline has no stale entries (0.0 s)\n",
+    );
+    expect(seenBeforeTool.get(typeBaseCmd ?? "")).toContain(
+      "passed   format baseline has no stale entries (0.0 s)\n",
+    );
   });
 
   it("prints a failing step's stdout, stderr and explanations after its line, and lists failed steps at the end", () => {

@@ -196,37 +196,31 @@ export function runCheckSteps(
     });
   }
 
-  reporter.stepStarted(BASELINE_STEPS[0].name);
-  const measureStart = ports.clock.now();
-  const baselines = language.staleEntries(ports, root, settings, runs);
-  const unknown = baselines.error !== undefined;
-  for (const [index, kind] of BASELINE_STEPS.entries()) {
-    let baselineStart = measureStart;
-    if (index > 0) {
-      reporter.stepStarted(kind.name);
-      baselineStart = ports.clock.now();
-    }
-    const stale = baselines.stale.filter((entry) => entry.kind === kind.kind);
+  for (const kind of BASELINE_STEPS) {
+    reporter.stepStarted(kind.name);
+    const baselineStart = ports.clock.now();
+    const report = language.staleEntries(ports, root, settings, kind.kind, runs);
+    const unknown = report.error !== undefined;
     const explanations: string[] = [];
-    if (index === 0 && unknown) {
-      explanations.push(`baselines could not be measured: ${baselines.error ?? ""}`);
-    }
-    if (stale.length > 0) {
+    if (unknown) {
+      explanations.push(`${kind.name}: could not be measured: ${report.error}`);
+    } else if (report.stale.length > 0) {
       explanations.push(
         `${kind.name}: FAILED. These entries no longer match a violation:`,
-        ...stale.map((entry) => `  ${describeStale(entry)}`),
+        ...report.stale.map((entry) => `  ${describeStale(entry)}`),
         "Run `numenor baseline --shrink` to remove them.",
       );
     }
     const result: StepResult = {
       name: kind.name,
-      ok: !unknown && stale.length === 0,
-      detail: unknown ? "could not be measured" : `${String(stale.length)} stale`,
+      ok: !unknown && report.stale.length === 0,
+      detail: unknown ? "could not be measured" : `${String(report.stale.length)} stale`,
     };
     results.push(result);
     reporter.stepFinished({
       result,
       durationMs: elapsedMs(ports.clock, baselineStart),
+      ...(report.runs !== undefined && report.runs.length > 0 ? { runs: report.runs } : {}),
       explanations,
     });
   }

@@ -5,7 +5,7 @@ import type { FileSystem, Ports, RunResult } from "../../ports.ts";
 import { serializeSettings } from "../../settings.ts";
 import type { StaleEntry } from "../../stale-entry.ts";
 import { isRecord } from "../../toml-parse.ts";
-import type { StepRun } from "../language.ts";
+import type { StaleBaselineKind, StaleReport, StepRun } from "../language.ts";
 import { checkJavaPlacement } from "./placement.ts";
 import { parentRelativePath } from "./pom-text.ts";
 import { javaPackagePath, type JavaSettings } from "./settings.ts";
@@ -625,18 +625,18 @@ export function addNewJavaViolations(
   }
 }
 
-/** Stale format and lint baseline entries measured from the check's tool runs. */
+/** Stale entries of one baseline (`lint`, `format` or `types`), measured from the check's runs. */
 export function findStaleJava(
   ports: Ports,
   root: string,
+  kind: StaleBaselineKind,
   runs: ReadonlyMap<string, StepRun>,
-): { readonly stale: readonly StaleEntry[]; readonly error?: string } {
+): StaleReport {
+  if (kind === "types") return { stale: [] };
   try {
-    const formatBaseline = readJavaFormatBaseline(ports, root);
-    const lintBaseline = readJavaLintBaseline(ports, root);
-    const stale: StaleEntry[] = [];
-
-    if (formatBaseline.length > 0) {
+    if (kind === "format") {
+      const formatBaseline = readJavaFormatBaseline(ports, root);
+      if (formatBaseline.length === 0) return { stale: [] };
       const formatRun = runs.get(JAVA_STEP_NAMES.format);
       if (formatRun?.exitCode !== 0 || formatRun.files === undefined) {
         return {
@@ -644,9 +644,10 @@ export function findStaleJava(
           error: "spotless did not complete; format baseline could not be measured",
         };
       }
-      stale.push(...staleFormatEntries(formatBaseline, formatRun.files));
+      return { stale: staleFormatEntries(formatBaseline, formatRun.files) };
     }
 
+    const lintBaseline = readJavaLintBaseline(ports, root);
     const hasCheckstyle = hasRuleMatching(lintBaseline, (rule) =>
       rule.startsWith(CHECKSTYLE_PREFIX),
     );
@@ -686,9 +687,9 @@ export function findStaleJava(
     }
 
     if (hasCheckstyle || hasErrorProne) {
-      stale.push(...staleLintEntries(lintBaseline, mergeLintCounts(epCounts, csCounts)));
+      return { stale: staleLintEntries(lintBaseline, mergeLintCounts(epCounts, csCounts)) };
     }
-    return { stale };
+    return { stale: [] };
   } catch (error) {
     if (error instanceof JavaToolFailure) return { stale: [], error: error.message };
     throw error;
