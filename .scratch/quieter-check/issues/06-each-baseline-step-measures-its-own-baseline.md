@@ -14,11 +14,17 @@ Tests through `main` with replaced ports and replayed output: Python from `test/
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Each of the three baseline steps has its own time on its line
-- [ ] A tool that cannot be run fails only its own baseline step with `could not be measured`; the other baseline steps pass or fail on their own entries (one test per language)
-- [ ] Stale entries still fail their baseline step as today, with the same explanation and the `numenor baseline --shrink` hint (user story 16)
-- [ ] The log holds the command and full output of each tool run a baseline step starts, under that step
-- [ ] `numenor baseline --shrink`, `upgrade` and `init` run the same commands as before (their existing tests pass unchanged)
-- [ ] Tests cover, for each language, the exact list of commands the check runs, and the isolated "could not be measured"
+- [x] Each of the three baseline steps has its own time on its line
+- [x] A tool that cannot be run fails only its own baseline step with `could not be measured`; the other baseline steps pass or fail on their own entries (one test per language)
+- [x] Stale entries still fail their baseline step as today, with the same explanation and the `numenor baseline --shrink` hint (user story 16)
+- [x] The log holds the command and full output of each tool run a baseline step starts, under that step
+- [x] `numenor baseline --shrink`, `upgrade` and `init` run the same commands as before (their existing tests pass unchanged)
+- [x] Tests cover, for each language, the exact list of commands the check runs, and the isolated "could not be measured"
+
+## Comments
+
+- When a baseline step cannot be measured, its explanation line is formatted as `<step name>: could not be measured: <error>`, matching the `<step name>: FAILED. ...` pattern of the other check steps.
+- For TypeScript's type baseline, if `.numenor-baseline/types.json` has entries and the reused `tsc --noEmit` run could not be started, exited outside `[0, 1, 2]`, or exited non-zero without printing any `TSxxxx` diagnostic, the type baseline step reports `could not be measured` instead of falsely marking every recorded entry as stale.
+- Python's captured fixtures in `test/fixtures/captured/` did not need regeneration because Python still runs the same 8 check commands in the same order in this ticket (ticket 08 makes them conditional).

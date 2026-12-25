@@ -118,7 +118,9 @@ const FAKE: Language<FakeSettings> = {
   skipStep: () => undefined,
   judgeStep: (_ports, _root, _step, run) => ({ ok: run.exitCode === 0 }),
   failureNote: () => undefined,
-  staleEntries: () => ({ stale: [{ kind: "lint", file: "a.fake", rule: "R1" }] }),
+  staleEntries: (_ports, _root, _settings, kind) => ({
+    stale: kind === "lint" ? [{ kind: "lint", file: "a.fake", rule: "R1" }] : [],
+  }),
   shrinkBaselines: () => ({ stale: [{ kind: "format", file: "b.fake" }] }),
   debt: (_ports, _root, _settings, sink) => {
     sink.lint("a.fake", "R1", 2);

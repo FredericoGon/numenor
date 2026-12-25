@@ -178,10 +178,10 @@ describe("TypeScript baselines (core, in-memory)", () => {
       fs,
     );
 
-    const stale = findStaleTypescript(portsOf(fs, runner), ROOT);
+    const stale = findStaleTypescript(portsOf(fs, runner), ROOT, "format");
 
     expect(seen).toBe("dist/\n");
-    expect(stale.format).toEqual([{ kind: "format", file: "src/a.ts" }]);
+    expect(stale.stale).toEqual([{ kind: "format", file: "src/a.ts" }]);
   });
 
   it("finds stale entries in all three baselines and shrinks them", () => {
@@ -213,12 +213,16 @@ describe("TypeScript baselines (core, in-memory)", () => {
     );
     const ports = portsOf(fs, runner);
 
-    const report = findStaleTypescript(ports, ROOT);
-    expect(report.lint).toEqual([
+    expect(findStaleTypescript(ports, ROOT, "lint").stale).toEqual([
       { kind: "lint", file: "src/core/bad.ts", rule: "@typescript-eslint/no-unused-vars" },
     ]);
-    expect(report.format).toEqual([{ kind: "format", file: "src/a.ts" }]);
-    expect(report.types.map((entry) => entry.rule)).toEqual(["TS2322", "TS2345"]);
+    expect(findStaleTypescript(ports, ROOT, "format").stale).toEqual([
+      { kind: "format", file: "src/a.ts" },
+    ]);
+    expect(findStaleTypescript(ports, ROOT, "types").stale.map((entry) => entry.rule)).toEqual([
+      "TS2322",
+      "TS2345",
+    ]);
     expect(fs.readText(`${ROOT}/eslint-suppressions.json`)).toBe(ESLINT_SUPPRESSIONS);
 
     const shrunk = shrinkTypescriptBaselines(ports, ROOT, "0.0.0", SETTINGS);
@@ -242,9 +246,55 @@ describe("TypeScript baselines (core, in-memory)", () => {
     const fs = memoryFs({ "eslint-suppressions.json": ESLINT_SUPPRESSIONS });
     const { runner } = scripted({ eslint: { exitCode: 2, stdout: "", stderr: "boom" } }, fs);
 
-    const report = findStaleTypescript(portsOf(fs, runner), ROOT);
+    const report = findStaleTypescript(portsOf(fs, runner), ROOT, "lint");
 
     expect(report.error).toContain("boom");
+  });
+
+  it("reports could not be measured when a reused tsc run crashes or fails without diagnostics", () => {
+    const fs = memoryFs({
+      ".numenor-baseline/types.json": JSON.stringify({
+        files: { "src/core/bad.ts": { TS2322: 1 } },
+      }),
+    });
+    const ports = portsOf(fs, scripted({}, fs).runner);
+
+    const noDiagnostics = findStaleTypescript(ports, ROOT, "types", {
+      exitCode: 1,
+      stdout: "",
+      stderr: "npm error could not determine executable to run\n",
+    });
+    expect(noDiagnostics.stale).toEqual([]);
+    expect(noDiagnostics.runs).toEqual([]);
+    expect(noDiagnostics.error).toContain("without reporting TypeScript errors");
+    expect(noDiagnostics.error).toContain("could not determine executable to run");
+
+    const crashed = findStaleTypescript(ports, ROOT, "types", {
+      exitCode: 134,
+      stdout: "",
+      stderr: "FATAL ERROR: Reached heap limit\n",
+    });
+    expect(crashed.stale).toEqual([]);
+    expect(crashed.runs).toEqual([]);
+    expect(crashed.error).toContain("did not complete");
+    expect(crashed.error).toContain("Reached heap limit");
+
+    const fixed = findStaleTypescript(ports, ROOT, "types", {
+      exitCode: 0,
+      stdout: "",
+      stderr: "",
+    });
+    expect(fixed.error).toBeUndefined();
+    expect(fixed.runs).toEqual([]);
+    expect(fixed.stale).toEqual([{ kind: "types", file: "src/core/bad.ts", rule: "TS2322" }]);
+
+    const emptyPorts = portsOf(memoryFs({}), scripted({}, fs).runner);
+    const emptyBaseline = findStaleTypescript(emptyPorts, ROOT, "types", {
+      exitCode: null,
+      stdout: "",
+      stderr: "",
+    });
+    expect(emptyBaseline).toEqual({ stale: [], runs: [] });
   });
 
   it("reports per-file debt and totals", () => {

@@ -3,7 +3,7 @@ import { failureDetail } from "../../failure-detail.ts";
 import type { Ports } from "../../ports.ts";
 import { serializeSettings } from "../../settings.ts";
 import type { StaleEntry } from "../../stale-entry.ts";
-import type { StaleReport } from "../language.ts";
+import type { LoggedRun, StaleBaselineKind, StaleReport } from "../language.ts";
 import { generateNumenorDir } from "./kit-files.ts";
 import { pythonKit } from "./kit.ts";
 import { checkModulePlacement } from "./placement.ts";
@@ -69,9 +69,16 @@ function relativePath(root: string, path: string): string {
   return rel.replaceAll("\\", "/").replace(/^\.\//, "");
 }
 
-function runJson(ports: Ports, root: string, args: readonly string[], okCodes: number[]): unknown {
+function runJson(
+  ports: Ports,
+  root: string,
+  args: readonly string[],
+  okCodes: number[],
+  runs?: LoggedRun[],
+): unknown {
   const run = ports.runner.run("uv", args, root);
   const command = ["uv", ...args].join(" ");
+  runs?.push({ command, stdout: run.stdout, stderr: run.stderr });
   if (run.exitCode === null || !okCodes.includes(run.exitCode)) {
     throw new ToolFailure(`\`${command}\` failed:\n${failureDetail("uv", run)}`);
   }
@@ -87,14 +94,19 @@ interface RuffMessage {
   readonly filename: string;
 }
 
-function ruffMessages(ports: Ports, root: string, args: readonly string[]): RuffMessage[] {
-  const parsed = runJson(ports, root, args, [0, 1]);
+function ruffMessages(
+  ports: Ports,
+  root: string,
+  args: readonly string[],
+  runs?: LoggedRun[],
+): RuffMessage[] {
+  const parsed = runJson(ports, root, args, [0, 1], runs);
   return Array.isArray(parsed) ? (parsed as RuffMessage[]) : [];
 }
 
-function measureLint(ports: Ports, root: string): Violations["lint"] {
+function measureLint(ports: Ports, root: string, runs?: LoggedRun[]): Violations["lint"] {
   const lint = new Map<string, Set<string>>();
-  for (const message of ruffMessages(ports, root, LINT_UNBASELINED)) {
+  for (const message of ruffMessages(ports, root, LINT_UNBASELINED, runs)) {
     if (message.code === null) continue;
     const file = relativePath(root, message.filename);
     lint.set(file, (lint.get(file) ?? new Set()).add(message.code));
@@ -102,17 +114,17 @@ function measureLint(ports: Ports, root: string): Violations["lint"] {
   return lint;
 }
 
-function measureFormat(ports: Ports, root: string): Violations["format"] {
+function measureFormat(ports: Ports, root: string, runs?: LoggedRun[]): Violations["format"] {
   const format = new Set<string>();
-  for (const message of ruffMessages(ports, root, FORMAT_UNEXCLUDED)) {
+  for (const message of ruffMessages(ports, root, FORMAT_UNEXCLUDED, runs)) {
     if (message.code === "unformatted") format.add(relativePath(root, message.filename));
   }
   return format;
 }
 
-function measureTypes(ports: Ports, root: string): Violations["types"] {
+function measureTypes(ports: Ports, root: string, runs?: LoggedRun[]): Violations["types"] {
   const types = new Map<string, TypeFinding[]>();
-  const json = runJson(ports, root, TYPES_UNBASELINED, [0, 1]) as {
+  const json = runJson(ports, root, TYPES_UNBASELINED, [0, 1], runs) as {
     generalDiagnostics?: {
       file: string;
       rule?: string;
@@ -196,33 +208,64 @@ function staleTypeEntries(
   return stale;
 }
 
-function staleFrom(baselines: RuffBaselines, types: TypeBaseline, found: Violations): StaleEntry[] {
+function staleLintFrom(
+  recorded: ReadonlyMap<string, readonly string[]>,
+  found: Violations["lint"],
+): StaleEntry[] {
   const stale: StaleEntry[] = [];
-  for (const [file, rules] of baselines.lint) {
+  for (const [file, rules] of recorded) {
     for (const rule of rules) {
-      if (found.lint.get(file)?.has(rule) !== true) stale.push({ kind: "lint", file, rule });
+      if (found.get(file)?.has(rule) !== true) stale.push({ kind: "lint", file, rule });
     }
   }
-  for (const file of baselines.format) {
-    if (!found.format.has(file)) stale.push({ kind: "format", file });
+  return stale;
+}
+
+function staleFormatFrom(recorded: readonly string[], found: Violations["format"]): StaleEntry[] {
+  const stale: StaleEntry[] = [];
+  for (const file of recorded) {
+    if (!found.has(file)) stale.push({ kind: "format", file });
   }
-  for (const [key, entries] of Object.entries(types.files)) {
+  return stale;
+}
+
+function staleTypesFrom(recorded: TypeBaseline, found: Violations["types"]): StaleEntry[] {
+  const stale: StaleEntry[] = [];
+  for (const [key, entries] of Object.entries(recorded.files)) {
     const file = typeKey(key);
-    for (const entry of staleTypeEntries(entries, found.types.get(file) ?? [])) {
+    for (const entry of staleTypeEntries(entries, found.get(file) ?? [])) {
       stale.push({ kind: "types", file, rule: entry.code });
     }
   }
   return stale;
 }
 
-/** Entries in the three baselines that no longer match a violation. */
-export function findStale(ports: Ports, root: string): StaleReport {
+function staleFrom(baselines: RuffBaselines, types: TypeBaseline, found: Violations): StaleEntry[] {
+  return [
+    ...staleLintFrom(baselines.lint, found.lint),
+    ...staleFormatFrom(baselines.format, found.format),
+    ...staleTypesFrom(types, found.types),
+  ];
+}
+
+/** Entries in one baseline (`lint`, `format` or `types`) that no longer match a violation. */
+export function findStale(ports: Ports, root: string, kind: StaleBaselineKind): StaleReport {
+  const runs: LoggedRun[] = [];
   try {
-    const found = measure(ports, root);
-    const ruff = readRuffBaselines(ports, root, ruffConfigFor(ports, root));
-    return { stale: staleFrom(ruff, readTypeBaseline(ports, root), found) };
+    if (kind === "lint") {
+      const found = withoutRuffBaselines(ports, root, () => measureLint(ports, root, runs));
+      const ruff = readRuffBaselines(ports, root, ruffConfigFor(ports, root));
+      return { stale: staleLintFrom(ruff.lint, found), runs };
+    }
+    if (kind === "format") {
+      const found = withoutRuffBaselines(ports, root, () => measureFormat(ports, root, runs));
+      const ruff = readRuffBaselines(ports, root, ruffConfigFor(ports, root));
+      return { stale: staleFormatFrom(ruff.format, found), runs };
+    }
+    const found = measureTypes(ports, root, runs);
+    return { stale: staleTypesFrom(readTypeBaseline(ports, root), found), runs };
   } catch (error) {
-    if (error instanceof ToolFailure) return { stale: [], error: error.message };
+    if (error instanceof ToolFailure) return { stale: [], error: error.message, runs };
     throw error;
   }
 }

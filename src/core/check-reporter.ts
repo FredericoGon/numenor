@@ -1,6 +1,6 @@
 import { CHECK_LOG_PATH, type CheckLog } from "./check-log.ts";
 import { checkStepOutput } from "./failure-detail.ts";
-import type { StepResult } from "./languages/language.ts";
+import type { LoggedRun, StepResult } from "./languages/language.ts";
 import type { Output } from "./ports.ts";
 
 export interface FinishedStep {
@@ -12,6 +12,8 @@ export interface FinishedStep {
   readonly skipReason?: string;
   readonly stdout?: string;
   readonly stderr?: string;
+  /** Tool runs started by a baseline step, recorded in the check log under that step. */
+  readonly runs?: readonly LoggedRun[];
   /** Númenor's own lines for this step (failure explanations or pass notes). */
   readonly explanations?: readonly string[];
 }
@@ -79,9 +81,17 @@ function formatPrintedDetails(step: FinishedStep): string {
   return (output === "" ? "" : withNewline(output)) + formatExplanations(step);
 }
 
+function formatLoggedRun(run: LoggedRun): string {
+  let text = `$ ${run.command}\n`;
+  if (run.stdout !== "") text += withNewline(run.stdout);
+  if (run.stderr !== "") text += withNewline(run.stderr);
+  return text;
+}
+
 function formatLogEntry(step: FinishedStep): string {
   const command = step.command === undefined ? "" : `$ ${step.command}\n`;
-  return `${command}${formatLogDetails(step)}${formatStepLine(step, true)}\n\n`;
+  const runs = (step.runs ?? []).map(formatLoggedRun).join("");
+  return `${command}${runs}${formatLogDetails(step)}${formatStepLine(step, true)}\n\n`;
 }
 
 export function summaryLine(results: readonly StepResult[]): string {
