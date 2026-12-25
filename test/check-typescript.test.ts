@@ -48,7 +48,9 @@ function replay(failing: readonly Step[], calls: string[] = []): ProcessRunner {
     run(command, args, cwd) {
       calls.push(`${command} ${args.join(" ")}`);
       const step = stepOf(command, args);
-      if (step === undefined) return { exitCode: 0, stdout: "", stderr: "" };
+      // The recorded errors are type errors, which tsc leaves out when it only parses.
+      if (step === undefined || args.includes("--noCheck"))
+        return { exitCode: 0, stdout: "", stderr: "" };
       if (args.includes("--list-different")) {
         const listing = failing.includes(step) ? "src/core/ugly.ts\n" : "";
         return { exitCode: listing === "" ? 0 : 1, stdout: listing, stderr: "" };

@@ -36,6 +36,11 @@ const CONFIG_ERRORS = JSON.parse(
   RunResult
 >;
 
+/** Output of the real tsc on syntax errors, and on a type error in the same range of codes. */
+const SYNTAX_ERRORS = JSON.parse(
+  readFileSync(join(import.meta.dirname, "fixtures/tsc-syntax-errors.json"), "utf8"),
+) as Record<"syntax" | "jsx" | "typeOnlyImport", Record<"measured" | "parsed", RunResult>>;
+
 const ROOT = "/repo";
 type Counts = Record<string, Record<string, { count: number }>>;
 
@@ -77,7 +82,9 @@ function scripted(
       const line = `${command} ${args.join(" ")}`;
       calls.push(line);
       const key = Object.keys(answers).find((name) => line.includes(name));
-      const answer = key === undefined ? undefined : answers[key];
+      // Without an answer of its own, the parse-only run of tsc finds no syntax error.
+      const parseOnly = line.includes("--noCheck") && key !== "--noCheck";
+      const answer = key === undefined || parseOnly ? undefined : answers[key];
       if (answer === undefined) return { exitCode: 0, stdout: "", stderr: "" };
       return typeof answer === "function" ? answer(fs) : answer;
     },
@@ -353,7 +360,7 @@ describe("TypeScript baselines (core, in-memory)", () => {
   });
 });
 
-describe("type baseline when tsc reports configuration errors", () => {
+describe("type baseline when tsc stops before it checks types", () => {
   const BASELINE_FILES = {
     ".prettierignore":
       "# >>> numenor baseline (managed by numenor: `numenor baseline --shrink`)\nsrc/a.ts\n# <<< numenor baseline\n",
@@ -364,7 +371,11 @@ describe("type baseline when tsc reports configuration errors", () => {
   };
 
   /** A project where every lint and format entry is stale, and `tsc` answers `tsc`. */
-  function project(tsc: RunResult, files: Record<string, string> = BASELINE_FILES) {
+  function project(
+    tsc: RunResult,
+    files: Record<string, string> = BASELINE_FILES,
+    parsed: RunResult = { exitCode: 0, stdout: "", stderr: "" },
+  ) {
     const fs = memoryFs(files);
     const { runner } = scripted(
       {
@@ -372,6 +383,7 @@ describe("type baseline when tsc reports configuration errors", () => {
           f.writeText(`${ROOT}/eslint-suppressions.pruned.tmp.json`, "{}");
           return { exitCode: 0, stdout: "", stderr: "" };
         },
+        "--noCheck": parsed,
         "tsc --noEmit": tsc,
       },
       fs,
@@ -454,6 +466,52 @@ describe("type baseline when tsc reports configuration errors", () => {
       "only configuration errors",
     );
     expect(upgrade.fs.files).toEqual(before);
+  });
+
+  it.each(["syntax", "jsx"] as const)(
+    "changes no baseline while a syntax error hides the type errors: %s",
+    (name) => {
+      const { measured, parsed } = SYNTAX_ERRORS[name];
+      const { fs, ports } = project(measured, BASELINE_FILES, parsed);
+      const before = new Map(fs.files);
+
+      const report = findStaleTypescript(ports, ROOT, "types", measured);
+      expect(report.stale).toEqual([]);
+      expect(report.error).toContain("syntax errors");
+      expect(report.error).toContain(parsed.stdout.trim());
+      expect(report.runs?.map((run) => run.command)).toEqual([
+        expect.stringContaining("--noCheck"),
+      ]);
+
+      const shrunk = shrinkTypescriptBaselines(ports, ROOT, "0.0.0", SETTINGS);
+      expect(shrunk.error).toContain(parsed.stdout.trim());
+      expect(() => addNewTypescriptViolations(ports, ROOT)).toThrow("syntax errors");
+      expect(fs.files).toEqual(before);
+
+      const init = project(measured, {}, parsed);
+      expect(() => recordTypescriptBaselines(init.ports, ROOT)).toThrow("syntax errors");
+      expect(init.fs.exists(`${ROOT}/.numenor-baseline/types.json`)).toBe(false);
+    },
+  );
+
+  it("changes no baseline when the parse-only run of tsc crashes", () => {
+    const crashed = { exitCode: 1, stdout: "", stderr: "out of memory\n" };
+    const { fs, ports } = project(SYNTAX_ERRORS.syntax.measured, BASELINE_FILES, crashed);
+    const before = new Map(fs.files);
+
+    expect(shrinkTypescriptBaselines(ports, ROOT, "0.0.0", SETTINGS).error).toContain(
+      "could not be measured",
+    );
+    expect(fs.files).toEqual(before);
+  });
+
+  it("still shrinks when a type error with a TS1xxx code remains", () => {
+    const { measured, parsed } = SYNTAX_ERRORS.typeOnlyImport;
+    const { fs, ports } = project(measured, BASELINE_FILES, parsed);
+
+    expect(findStaleTypescript(ports, ROOT, "types").stale).toHaveLength(2);
+    expect(shrinkTypescriptBaselines(ports, ROOT, "0.0.0", SETTINGS).error).toBeUndefined();
+    expect(fs.exists(`${ROOT}/.numenor-baseline/types.json`)).toBe(false);
   });
 
   it("lets a project without source files adopt the kit", () => {
@@ -562,6 +620,7 @@ function tools(): ProcessRunner {
               stderr: ugly.map((f) => `[warn] ${f}\n`).join(""),
             };
       }
+      if (line.includes("--noCheck")) return ok;
       if (line.includes("tsc")) {
         const found = markers(cwd, "type").map(
           ([file, code]) =>
