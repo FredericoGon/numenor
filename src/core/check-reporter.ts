@@ -108,20 +108,32 @@ function formatSummaryLines(results: readonly StepResult[], totalMs: number): st
 }
 
 export function createCheckReporter(output: Output, log: CheckLog): CheckReporter {
+  let warned = false;
+
+  function warnIfFailed(reason: string | undefined): void {
+    if (reason === undefined || warned) return;
+    warned = true;
+    output.writeError(
+      `numenor check: could not write the check log (${reason}); failing steps are printed in full.\n`,
+    );
+  }
+
   return {
     stepStarted() {
-      log.start();
+      warnIfFailed(log.start());
     },
     // The log is written before anything is printed, so it stays complete when printing fails.
     stepFinished(step) {
-      log.append(formatLogEntry(step));
+      warnIfFailed(log.append(formatLogEntry(step)));
       const line = `${formatStepLine(step, false)}\n`;
-      output.write(step.result.ok ? line : `${line}${formatPrintedDetails(step)}`);
+      const details = log.available ? formatPrintedDetails(step) : formatLogDetails(step);
+      output.write(step.result.ok ? line : `${line}${details}`);
     },
     finished(results, totalMs) {
       const summary = formatSummaryLines(results, totalMs);
-      log.append(`${summary.join("\n")}\n`);
-      output.write(`\n${[...summary, `Full output: ${CHECK_LOG_PATH}`].join("\n")}\n`);
+      warnIfFailed(log.append(`${summary.join("\n")}\n`));
+      const lines = log.available ? [...summary, `Full output: ${CHECK_LOG_PATH}`] : summary;
+      output.write(`\n${lines.join("\n")}\n`);
     },
   };
 }

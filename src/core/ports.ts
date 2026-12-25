@@ -58,6 +58,8 @@ export interface ProcessRunner {
 export interface Output {
   /** Writes `text` synchronously to standard output. */
   write(text: string): void;
+  /** Writes `text` synchronously to standard error. */
+  writeError(text: string): void;
 }
 
 export interface Clock {
