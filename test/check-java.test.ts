@@ -348,6 +348,10 @@ describe("Java check parsers and integrity helpers", () => {
   });
 });
 
+function checkLog(dir: string): string {
+  return readFileSync(join(dir, "node_modules/.cache/numenor/check.log"), "utf8");
+}
+
 describe("numenor check on a Java project (replayed tool output)", () => {
   it("runs the five Maven steps in order and passes every step on a clean adopted project", () => {
     const dir = adopted();
@@ -363,16 +367,15 @@ describe("numenor check on a Java project (replayed tool output)", () => {
       "mvn -B -ntp -Pnumenor test -Dgroups=numenor-architecture",
       "mvn -B -ntp -Pnumenor test -DexcludedGroups=numenor-architecture",
     ]);
-    expect(result.stdout).toContain("$ mvn -B -ntp -Pnumenor spotless:apply");
-    expect(result.stdout).toContain("$ mvn -B -ntp -Pnumenor clean test-compile");
-    expect(result.stdout).toContain("$ mvn -B -ntp -Pnumenor checkstyle:check");
-    expect(result.stdout).toContain("$ mvn -B -ntp -Pnumenor test -Dgroups=numenor-architecture");
-    expect(result.stdout).toContain(
-      "$ mvn -B -ntp -Pnumenor test -DexcludedGroups=numenor-architecture",
-    );
+    const log = checkLog(dir);
+    expect(log).toContain("$ mvn -B -ntp -Pnumenor spotless:apply");
+    expect(log).toContain("$ mvn -B -ntp -Pnumenor clean test-compile");
+    expect(log).toContain("$ mvn -B -ntp -Pnumenor checkstyle:check");
+    expect(log).toContain("$ mvn -B -ntp -Pnumenor test -Dgroups=numenor-architecture");
+    expect(log).toContain("$ mvn -B -ntp -Pnumenor test -DexcludedGroups=numenor-architecture");
     expect(result.stdout).toContain("All 11 steps passed, 1 skipped.");
-    expect(result.stdout).toMatch(/passed {2}layer packages are @NullMarked/);
-    expect(result.stdout).toMatch(/passed {2}module placement/);
+    expect(result.stdout).toMatch(/passed {3}layer packages are @NullMarked \(\d+\.\d s\)/);
+    expect(result.stdout).toMatch(/passed {3}module placement \(\d+\.\d s\)/);
   });
 
   it("uses ./mvnw when present, including in a repository subfolder", () => {
@@ -405,8 +408,9 @@ describe("numenor check on a Java project (replayed tool output)", () => {
     });
 
     expect(result.exitCode).toBe(1);
+    expect(result.stdout).toMatch(/FAILED {3}spotless \(/);
     expect(result.stdout).toContain(
-      "spotless: FAILED (exit code 0: unformatted files not in format baseline)",
+      "  spotless (exit code 0: unformatted files not in format baseline)",
     );
     expect(result.stdout).toContain("  src/main/java/com/myapp/App.java");
     expect(result.stdout).toContain("1 of 12 steps failed, 1 skipped.");
@@ -418,8 +422,9 @@ describe("numenor check on a Java project (replayed tool output)", () => {
     const result = runCheck(dir, { checkstyle: CAPTURED.checkstyle.fail });
 
     expect(result.exitCode).toBe(1);
+    expect(result.stdout).toMatch(/FAILED {3}checkstyle:check \(/);
     expect(result.stdout).toContain(
-      "checkstyle:check: FAILED (exit code 1: Failed to execute goal org.apache.maven.plugins:maven-checkstyle-plugin:3.6.0:check (default-cli) on project myapp: Failed during checkstyle execution: There are 14 errors reported by Checkstyle 14.5.0 with .numenor/checkstyle.xml ruleset.)",
+      "  checkstyle:check (exit code 1: Failed to execute goal org.apache.maven.plugins:maven-checkstyle-plugin:3.6.0:check (default-cli) on project myapp: Failed during checkstyle execution: There are 14 errors reported by Checkstyle 14.5.0 with .numenor/checkstyle.xml ruleset.)",
     );
     expect(result.stdout).toContain("1 of 12 steps failed, 1 skipped.");
   });
@@ -430,7 +435,7 @@ describe("numenor check on a Java project (replayed tool output)", () => {
     const capturedWarnings = runCheck(dir, { compile: CAPTURED.compile.failWarningsMode });
     expect(capturedWarnings.exitCode).toBe(1);
     expect(capturedWarnings.stdout).toContain(
-      "clean test-compile: FAILED (exit code 0: 5 diagnostics (ArrayEquals, InvalidPatternSyntax, MissingOverride, NullAway))",
+      "  clean test-compile (exit code 0: 5 diagnostics (ArrayEquals, InvalidPatternSyntax, MissingOverride, NullAway))",
     );
     expect(capturedWarnings.stdout).toContain("1 of 12 steps failed, 1 skipped.");
 
@@ -444,7 +449,7 @@ describe("numenor check on a Java project (replayed tool output)", () => {
     });
     expect(epWithCol.exitCode).toBe(1);
     expect(epWithCol.stdout).toContain(
-      "clean test-compile: FAILED (exit code 0: 1 diagnostic (ArrayEquals))",
+      "  clean test-compile (exit code 0: 1 diagnostic (ArrayEquals))",
     );
 
     const epNoCol = runCheck(dir, {
@@ -457,7 +462,7 @@ describe("numenor check on a Java project (replayed tool output)", () => {
     });
     expect(epNoCol.exitCode).toBe(1);
     expect(epNoCol.stdout).toContain(
-      "clean test-compile: FAILED (exit code 0: 1 diagnostic (MissingOverride))",
+      "  clean test-compile (exit code 0: 1 diagnostic (MissingOverride))",
     );
 
     const nullAwayWithCol = runCheck(dir, {
@@ -470,7 +475,7 @@ describe("numenor check on a Java project (replayed tool output)", () => {
     });
     expect(nullAwayWithCol.exitCode).toBe(1);
     expect(nullAwayWithCol.stdout).toContain(
-      "clean test-compile: FAILED (exit code 0: 1 diagnostic (NullAway))",
+      "  clean test-compile (exit code 0: 1 diagnostic (NullAway))",
     );
 
     const nullAwayNoCol = runCheck(dir, {
@@ -483,7 +488,7 @@ describe("numenor check on a Java project (replayed tool output)", () => {
     });
     expect(nullAwayNoCol.exitCode).toBe(1);
     expect(nullAwayNoCol.stdout).toContain(
-      "clean test-compile: FAILED (exit code 0: 1 diagnostic (NullAway))",
+      "  clean test-compile (exit code 0: 1 diagnostic (NullAway))",
     );
   });
 
@@ -493,14 +498,14 @@ describe("numenor check on a Java project (replayed tool output)", () => {
     const fileViolation = runCheck(dir, { archunit: CAPTURED.archunit.failCoreUsesFile });
     expect(fileViolation.exitCode).toBe(1);
     expect(fileViolation.stdout).toContain(
-      "archunit: FAILED (exit code 1: broken — coreDoesNotDependOnOutsideWorld)",
+      "  archunit (exit code 1: broken — coreDoesNotDependOnOutsideWorld)",
     );
     expect(fileViolation.stdout).toContain("1 of 12 steps failed, 1 skipped.");
 
     const adapterViolation = runCheck(dir, { archunit: CAPTURED.archunit.failCoreUsesAdapter });
     expect(adapterViolation.exitCode).toBe(1);
     expect(adapterViolation.stdout).toContain(
-      "archunit: FAILED (exit code 1: broken — layersRespectDependencyDirection)",
+      "  archunit (exit code 1: broken — layersRespectDependencyDirection)",
     );
     expect(adapterViolation.stdout).toContain("1 of 12 steps failed, 1 skipped.");
   });
@@ -523,7 +528,7 @@ describe("numenor check on a Java project (replayed tool output)", () => {
       const result = runCheck(dir, { archunit: { exitCode: 0, stdout, stderr: "" } });
       expect(result.exitCode, name).toBe(1);
       expect(result.stdout, name).toContain(
-        "archunit: FAILED (exit code 0: the layer rules did not run)",
+        "  archunit (exit code 0: the layer rules did not run)",
       );
       expect(result.stdout, name).toContain("skipTests");
       expect(result.stdout, name).toContain("1 of 12 steps failed, 1 skipped.");
@@ -535,7 +540,7 @@ describe("numenor check on a Java project (replayed tool output)", () => {
     });
     expect(ignored.exitCode).toBe(1);
     expect(ignored.stdout).toContain(
-      "archunit: FAILED (exit code 0: broken — coreDoesNotDependOnOutsideWorld)",
+      "  archunit (exit code 0: broken — coreDoesNotDependOnOutsideWorld)",
     );
 
     expect(runCheck(dir, { archunit: CAPTURED.archunit.passJunit6 }).exitCode).toBe(0);
@@ -546,15 +551,13 @@ describe("numenor check on a Java project (replayed tool output)", () => {
 
     const withProjectArch = runCheck(dir, { tests: CAPTURED.tests.withProjectArchTest });
     expect(withProjectArch.exitCode).toBe(0);
-    expect(withProjectArch.stdout).toContain("Running com.myapp.ProjectArchTest");
+    expect(checkLog(dir)).toContain("Running com.myapp.ProjectArchTest");
 
     const failingTests = runCheck(dir, {
       tests: { exitCode: 1, stdout: "[ERROR] Tests run: 1, Failures: 1\n", stderr: "" },
     });
     expect(failingTests.exitCode).toBe(1);
-    expect(failingTests.stdout).toContain(
-      "mvn test: FAILED (exit code 1: Tests run: 1, Failures: 1)",
-    );
+    expect(failingTests.stdout).toContain("  mvn test (exit code 1: Tests run: 1, Failures: 1)");
     expect(failingTests.stdout).toContain("1 of 12 steps failed, 1 skipped.");
   });
 

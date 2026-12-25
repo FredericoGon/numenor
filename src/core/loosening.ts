@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
+import { CHECK_LOG_PATH } from "./check-log.ts";
 import { kitVersionFromReadme } from "./kit-readme.ts";
 import { languageOf } from "./languages/language.ts";
 import type { Git, Ports } from "./ports.ts";
@@ -77,7 +78,9 @@ function isUpgradeOnly(
   }
   return ports.git
     .changedFiles(root, mergeBase)
-    .every((file) => file.startsWith(".numenor/") || upgradeFiles.has(file));
+    .every(
+      (file) => file.startsWith(".numenor/") || file === CHECK_LOG_PATH || upgradeFiles.has(file),
+    );
 }
 
 const FINGERPRINT_LINE = /^Númenor-loosening:\s*(\S+)\s*$/;

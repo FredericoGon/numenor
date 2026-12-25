@@ -217,6 +217,8 @@ function memoryPorts(root: string, files: Record<string, string>, runner: Proces
     fs,
     git,
     runner,
+    output: { write: () => undefined },
+    clock: { now: () => 0 },
     kit: () => {
       throw new Error("not needed");
     },
@@ -488,13 +490,11 @@ describe("replayed tool failures end to end", () => {
       ports: { runner: javaRunner({ spotless: REAL_MAVEN_PLUGIN_FAILURE }) },
     });
     expect(failedCheck.exitCode).toBe(1);
+    expect(failedCheck.stdout).toMatch(/FAILED {3}spotless \(/);
     expect(failedCheck.stdout).toContain(
-      "spotless: FAILED (exit code 1: Plugin com.diffplug.spotless:spotless-maven-plugin:3.12.0 or one of its dependencies could not be resolved:)",
+      "  spotless (exit code 1: Plugin com.diffplug.spotless:spotless-maven-plugin:3.12.0 or one of its dependencies could not be resolved:)",
     );
-    expect(failedCheck.stdout).toContain(
-      "FAILED  spotless (exit code 1: Plugin com.diffplug.spotless:spotless-maven-plugin:3.12.0 or one of its dependencies could not be resolved:)",
-    );
-    expect(failedCheck.stdout).not.toContain("FAILED  spotless (exit code 1: Picked up");
+    expect(failedCheck.stdout).not.toContain("  spotless (exit code 1: Picked up");
 
     const noErrorLinesCheck = main(["check"], {
       version: "0.4.1",
@@ -511,7 +511,7 @@ describe("replayed tool failures end to end", () => {
     });
     expect(noErrorLinesCheck.exitCode).toBe(1);
     expect(noErrorLinesCheck.stdout).toContain(
-      "clean test-compile: FAILED (exit code 1: unexpected JVM abort)",
+      "  clean test-compile (exit code 1: unexpected JVM abort)",
     );
 
     const zeroExitCheckstyle = main(["check"], {
@@ -534,10 +534,8 @@ describe("replayed tool failures end to end", () => {
       },
     });
     expect(zeroExitCheckstyle.exitCode).toBe(1);
-    expect(zeroExitCheckstyle.stdout).toContain("checkstyle:check: FAILED (exit code 0)\n");
-    expect(zeroExitCheckstyle.stdout).not.toContain(
-      "checkstyle:check: FAILED (exit code 0: [INFO]",
-    );
+    expect(zeroExitCheckstyle.stdout).toContain("  checkstyle:check (exit code 0)\n");
+    expect(zeroExitCheckstyle.stdout).not.toContain("  checkstyle:check (exit code 0: [INFO]");
   });
 
   it("keeps Ruff, basedpyright and ESLint failure details unchanged", () => {

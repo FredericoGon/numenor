@@ -1,4 +1,6 @@
 import { join } from "node:path";
+import { createCheckLog } from "./check-log.ts";
+import { createCheckReporter, QUIET_REPORTER, type CheckReporter } from "./check-reporter.ts";
 import { evaluateLooseningGuard } from "./loosening.ts";
 import {
   findLanguage,
@@ -9,7 +11,7 @@ import {
   type StepRun,
 } from "./languages/language.ts";
 export type { StepResult } from "./languages/language.ts";
-import type { Ports } from "./ports.ts";
+import type { Clock, Ports } from "./ports.ts";
 import { hasCommonSettings, INCOMPLETE_SETTINGS, type LanguageSettings } from "./settings.ts";
 import { describeStale } from "./stale-entry.ts";
 import { findProject } from "./project-folder.ts";
@@ -29,6 +31,10 @@ const BASELINE_STEPS = [
 const INTEGRITY_NAME = ".numenor/ is up to date";
 const MODULE_PLACEMENT_NAME = "module placement";
 const LOOSENING_GUARD_NAME = "loosening guard";
+
+function elapsedMs(clock: Clock, start: number): number {
+  return Math.max(0, clock.now() - start);
+}
 
 function stepFailureDetail(
   language: Language,
@@ -92,94 +98,156 @@ export function runCheckSteps(
   kitVersion: string,
   settings: LanguageSettings,
   ports: Ports,
-): { readonly out: string[]; readonly results: StepResult[] } {
-  const out: string[] = [];
+  reporter: CheckReporter = QUIET_REPORTER,
+): { readonly results: StepResult[] } {
   const results: StepResult[] = [];
   const language = languageOf(ports.languages, settings);
+  const checkStart = ports.clock.now();
 
+  reporter.stepStarted(INTEGRITY_NAME);
+  const integrityStart = ports.clock.now();
   const differing = differingFiles(ports, root, kitVersion, settings);
-  if (differing.length > 0) {
-    out.push(
-      `${INTEGRITY_NAME}: FAILED. These files differ from what Númenor ${kitVersion} generates:`,
-      ...differing.map((file) => `  ${file}`),
-      "Do not edit them; run `numenor upgrade` to rewrite them.",
-      "",
-    );
-  }
-  results.push({
+  const integrityExplanations =
+    differing.length > 0
+      ? [
+          `${INTEGRITY_NAME}: FAILED. These files differ from what Númenor ${kitVersion} generates:`,
+          ...differing.map((file) => `  ${file}`),
+          "Do not edit them; run `numenor upgrade` to rewrite them.",
+        ]
+      : [];
+  const integrityResult: StepResult = {
     name: INTEGRITY_NAME,
     ok: differing.length === 0,
     detail: differing.join(", "),
+  };
+  results.push(integrityResult);
+  reporter.stepFinished({
+    result: integrityResult,
+    durationMs: elapsedMs(ports.clock, integrityStart),
+    explanations: integrityExplanations,
   });
 
   const runs = new Map<string, StepRun>();
   try {
     for (const item of language.steps(ports, root)) {
-      out.push(`$ ${commandLine(item)}`);
+      reporter.stepStarted(item.name);
+      const stepStart = ports.clock.now();
       const skipped = language.skipStep(ports, root, item);
       if (skipped !== undefined) {
-        out.push(`${item.name}: skipped (${skipped.reason})`, "");
-        results.push({ name: item.name, ok: true, skipped: true, detail: skipped.detail });
+        const result: StepResult = {
+          name: item.name,
+          ok: true,
+          skipped: true,
+          detail: skipped.detail,
+        };
+        results.push(result);
+        reporter.stepFinished({
+          result,
+          durationMs: elapsedMs(ports.clock, stepStart),
+          skipReason: skipped.reason,
+        });
         continue;
       }
       const run =
         language.runStep?.(ports, root, item) ?? ports.runner.run(item.tool, item.args, root);
       runs.set(item.name, run);
-      out.push(...[run.stdout, run.stderr].filter((text) => text !== ""));
-      const ok = run.exitCode !== null && language.judgeStep(ports, root, item, run, out);
-      if (ok && run.exitCode !== 0)
-        out.push(`${item.name}: passed (exit code ${String(run.exitCode)})`);
+      const judgement =
+        run.exitCode === null ? { ok: false } : language.judgeStep(ports, root, item, run);
+      const ok = judgement.ok;
+      const explanations = [...(judgement.lines ?? [])];
+      if (ok && run.exitCode !== 0) {
+        explanations.push(`${item.name}: passed (exit code ${String(run.exitCode)})`);
+      }
       const detail = ok
         ? `exit code ${String(run.exitCode)}`
         : stepFailureDetail(language, item, run, ports, root);
-      if (!ok) out.push(`${item.name}: FAILED (${detail})`);
-      out.push("");
-      results.push({ name: item.name, ok, detail });
+      const result: StepResult = { name: item.name, ok, detail };
+      results.push(result);
+      reporter.stepFinished({
+        result,
+        durationMs: elapsedMs(ports.clock, stepStart),
+        command: commandLine(item),
+        stdout: run.stdout,
+        stderr: run.stderr,
+        explanations,
+      });
     }
   } finally {
     language.afterSteps?.(ports, root, settings);
   }
 
-  if (language.extraChecks !== undefined) {
-    results.push(...language.extraChecks(ports, root, settings, out));
-  }
-
-  const baselines = language.staleEntries(ports, root, settings, runs);
-  const unknown = baselines.error !== undefined;
-  if (unknown) out.push(`baselines could not be measured: ${baselines.error ?? ""}`, "");
-  for (const kind of BASELINE_STEPS) {
-    const stale = baselines.stale.filter((entry) => entry.kind === kind.kind);
-    if (stale.length > 0) {
-      out.push(
-        `${kind.name}: FAILED. These entries no longer match a violation:`,
-        ...stale.map((entry) => `  ${describeStale(entry)}`),
-        "Run `numenor baseline --shrink` to remove them.",
-        "",
-      );
-    }
-    results.push({
-      name: kind.name,
-      ok: !unknown && stale.length === 0,
-      detail: unknown ? "could not be measured" : `${String(stale.length)} stale`,
+  for (const extra of language.extraChecks?.(ports, root, settings) ?? []) {
+    reporter.stepStarted(extra.name);
+    const extraStart = ports.clock.now();
+    const outcome = extra.run();
+    const result: StepResult = {
+      name: extra.name,
+      ok: outcome.ok,
+      detail: outcome.detail,
+      ...(outcome.skipped === undefined ? {} : { skipped: outcome.skipped }),
+      ...(outcome.cause === undefined ? {} : { cause: outcome.cause }),
+    };
+    results.push(result);
+    reporter.stepFinished({
+      result,
+      durationMs: elapsedMs(ports.clock, extraStart),
+      ...(outcome.skipReason === undefined ? {} : { skipReason: outcome.skipReason }),
+      explanations: outcome.lines ?? [],
     });
   }
 
+  reporter.stepStarted(BASELINE_STEPS[0].name);
+  const measureStart = ports.clock.now();
+  const baselines = language.staleEntries(ports, root, settings, runs);
+  const unknown = baselines.error !== undefined;
+  for (const [index, kind] of BASELINE_STEPS.entries()) {
+    let baselineStart = measureStart;
+    if (index > 0) {
+      reporter.stepStarted(kind.name);
+      baselineStart = ports.clock.now();
+    }
+    const stale = baselines.stale.filter((entry) => entry.kind === kind.kind);
+    const explanations: string[] = [];
+    if (index === 0 && unknown) {
+      explanations.push(`baselines could not be measured: ${baselines.error ?? ""}`);
+    }
+    if (stale.length > 0) {
+      explanations.push(
+        `${kind.name}: FAILED. These entries no longer match a violation:`,
+        ...stale.map((entry) => `  ${describeStale(entry)}`),
+        "Run `numenor baseline --shrink` to remove them.",
+      );
+    }
+    const result: StepResult = {
+      name: kind.name,
+      ok: !unknown && stale.length === 0,
+      detail: unknown ? "could not be measured" : `${String(stale.length)} stale`,
+    };
+    results.push(result);
+    reporter.stepFinished({
+      result,
+      durationMs: elapsedMs(ports.clock, baselineStart),
+      explanations,
+    });
+  }
+
+  reporter.stepStarted(MODULE_PLACEMENT_NAME);
+  const placementStart = ports.clock.now();
   const placement = language.placement(ports, root, settings);
   const { noun, layersDir } = language.describePlacement(settings);
+  const placementExplanations: string[] = [];
   if (placement.unlisted.length > 0) {
-    out.push(
+    placementExplanations.push(
       `${MODULE_PLACEMENT_NAME}: FAILED. New ${noun} outside ${layersDir}/{core,adapters,entrypoints}:`,
       ...placement.unlisted.map((mod) => `  ${mod}`),
       "Move new code into core, adapters or entrypoints.",
-      "",
     );
   }
   if (placement.stale.length > 0) {
-    out.push(
+    placementExplanations.push(
       `${MODULE_PLACEMENT_NAME}: FAILED. These legacy modules no longer exist:`,
       ...placement.stale.map((mod) => `  ${describeStale({ kind: "architecture", file: mod })}`),
       "Run `numenor baseline --shrink` to remove them.",
-      "",
     );
   }
   const placementDetail = [
@@ -190,56 +258,81 @@ export function runCheckSteps(
   ]
     .filter((part) => part !== undefined)
     .join(", ");
-  results.push({
+  const placementResult: StepResult = {
     name: MODULE_PLACEMENT_NAME,
     ok: placement.unlisted.length === 0 && placement.stale.length === 0,
     detail: placementDetail,
+  };
+  results.push(placementResult);
+  reporter.stepFinished({
+    result: placementResult,
+    durationMs: elapsedMs(ports.clock, placementStart),
+    explanations: placementExplanations,
   });
 
+  reporter.stepStarted(LOOSENING_GUARD_NAME);
+  const looseningStart = ports.clock.now();
   const loosening = evaluateLooseningGuard(ports, root, settings);
   if (loosening.status === "skipped") {
-    out.push(`${LOOSENING_GUARD_NAME}: skipped (${loosening.note}).`, "");
-    results.push({ name: LOOSENING_GUARD_NAME, ok: true, skipped: true, detail: "skipped" });
+    const result: StepResult = {
+      name: LOOSENING_GUARD_NAME,
+      ok: true,
+      skipped: true,
+      detail: "skipped",
+    };
+    results.push(result);
+    reporter.stepFinished({
+      result,
+      durationMs: elapsedMs(ports.clock, looseningStart),
+      skipReason: loosening.note,
+    });
   } else if (loosening.status === "error") {
-    out.push(`${LOOSENING_GUARD_NAME}: FAILED. ${loosening.message}`, "");
-    results.push({
+    const result: StepResult = {
       name: LOOSENING_GUARD_NAME,
       ok: false,
       detail: loosening.summary,
       ...(loosening.cause === undefined ? {} : { cause: loosening.cause }),
+    };
+    results.push(result);
+    reporter.stepFinished({
+      result,
+      durationMs: elapsedMs(ports.clock, looseningStart),
+      explanations: [`${LOOSENING_GUARD_NAME}: FAILED. ${loosening.message}`],
     });
   } else if (loosening.status === "failed") {
-    out.push(
-      `${LOOSENING_GUARD_NAME}: FAILED. Standards were loosened compared with base branch "${loosening.baseBranch}":`,
-      ...loosening.loosenings.map((item) => `  ${item}`),
-      'Undo the loosening (only a human approves deliberate loosenings with `numenor approve-loosening --reason "<why>"`).',
-      "",
-    );
-    results.push({
+    const result: StepResult = {
       name: LOOSENING_GUARD_NAME,
       ok: false,
       detail: `${String(loosening.loosenings.length)} unapproved`,
+    };
+    results.push(result);
+    reporter.stepFinished({
+      result,
+      durationMs: elapsedMs(ports.clock, looseningStart),
+      explanations: [
+        `${LOOSENING_GUARD_NAME}: FAILED. Standards were loosened compared with base branch "${loosening.baseBranch}":`,
+        ...loosening.loosenings.map((item) => `  ${item}`),
+        'Undo the loosening (only a human approves deliberate loosenings with `numenor approve-loosening --reason "<why>"`).',
+      ],
     });
   } else {
-    if (loosening.approvedBy !== undefined) {
-      out.push(
-        `${LOOSENING_GUARD_NAME}: ${String(loosening.count)} loosening(s) approved in ${loosening.approvedBy}.`,
-        "",
-      );
-    }
-    results.push({ name: LOOSENING_GUARD_NAME, ok: true, detail: "" });
+    const explanations =
+      loosening.approvedBy === undefined
+        ? []
+        : [
+            `${LOOSENING_GUARD_NAME}: ${String(loosening.count)} loosening(s) approved in ${loosening.approvedBy}.`,
+          ];
+    const result: StepResult = { name: LOOSENING_GUARD_NAME, ok: true, detail: "" };
+    results.push(result);
+    reporter.stepFinished({
+      result,
+      durationMs: elapsedMs(ports.clock, looseningStart),
+      explanations,
+    });
   }
 
-  return { out, results };
-}
-
-function summaryLine(results: readonly StepResult[]): string {
-  const failed = results.filter((result) => !result.ok).length;
-  const skipped = results.filter((result) => result.ok && result.skipped === true).length;
-  const skippedNote = skipped === 0 ? "" : `, ${String(skipped)} skipped`;
-  return failed === 0
-    ? `All ${String(results.length - skipped)} steps passed${skippedNote}.`
-    : `${String(failed)} of ${String(results.length)} steps failed${skippedNote}.`;
+  reporter.finished(results, elapsedMs(ports.clock, checkStart));
+  return { results };
 }
 
 export function check(cwd: string, kitVersion: string, ports: Ports): CheckResult {
@@ -251,13 +344,8 @@ export function check(cwd: string, kitVersion: string, ports: Ports): CheckResul
   if (typeof settings === "string") {
     return { exitCode: 1, stdout: "", stderr: `numenor check: ${settings}\n` };
   }
-  const { out, results } = runCheckSteps(root, kitVersion, settings, ports);
-  const failed = results.filter((result) => !result.ok);
-  out.push("Summary:");
-  for (const result of results) {
-    const mark = !result.ok ? "FAILED" : result.skipped === true ? "skipped" : "passed";
-    out.push(`  ${mark}  ${result.name}${result.ok ? "" : ` (${result.detail})`}`);
-  }
-  out.push(summaryLine(results), "");
-  return { exitCode: failed.length === 0 ? 0 : 1, stdout: out.join("\n"), stderr: "" };
+  const reporter = createCheckReporter(ports.output, createCheckLog(ports.fs, root));
+  const { results } = runCheckSteps(root, kitVersion, settings, ports, reporter);
+  const failed = results.some((result) => !result.ok);
+  return { exitCode: failed ? 1 : 0, stdout: "", stderr: "" };
 }

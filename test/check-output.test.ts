@@ -1,0 +1,481 @@
+import { spawnSync } from "node:child_process";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import type { Clock, Output, ProcessRunner, RunResult } from "../src/core/ports.ts";
+import { main } from "../src/entrypoints/main.ts";
+
+const here = new URL(".", import.meta.url).pathname;
+const LOG_REL = "node_modules/.cache/numenor/check.log";
+const temps: string[] = [];
+
+afterEach(() => {
+  for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+interface CapturedStep {
+  readonly command: string;
+  readonly exitCode: number | null;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+interface CapturedPython {
+  readonly kitVersion: string;
+  readonly typeBaseline?: string;
+  readonly initSteps: readonly CapturedStep[];
+  readonly steps: readonly CapturedStep[];
+}
+
+function capturedPython(project: string): CapturedPython {
+  return JSON.parse(
+    readFileSync(join(here, `fixtures/captured/${project}.json`), "utf8"),
+  ) as CapturedPython;
+}
+
+function sh(cwd: string, command: string, ...args: string[]): void {
+  const run = spawnSync(command, args, { cwd, encoding: "utf8" });
+  if (run.status !== 0) throw new Error(`${command} ${args.join(" ")}: ${run.stderr}`);
+}
+
+function writeFiles(dir: string, files: Record<string, string>): void {
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  }
+}
+
+function replayPython(
+  steps: readonly CapturedStep[],
+  typeBaseline?: string,
+  hooks?: {
+    readonly onRun?: (commandLine: string) => void;
+    readonly override?: (commandLine: string, base: RunResult) => RunResult;
+  },
+): ProcessRunner {
+  return {
+    run(command, args, cwd) {
+      const line = [command, ...args].join(" ");
+      hooks?.onRun?.(line);
+      const found = steps.find((candidate) => candidate.command === line);
+      let result: RunResult;
+      if (found !== undefined) {
+        if (args.includes("--writebaseline") && typeBaseline !== undefined) {
+          mkdirSync(join(cwd, ".basedpyright"), { recursive: true });
+          writeFileSync(join(cwd, ".basedpyright/baseline.json"), typeBaseline);
+        }
+        result = {
+          exitCode: found.exitCode,
+          stdout: found.stdout.replaceAll("<project>", cwd),
+          stderr: found.stderr.replaceAll("<project>", cwd),
+        };
+      } else if (args[0] === "python") {
+        result = { exitCode: 0, stdout: "3.13.1\n", stderr: "" };
+      } else {
+        result = { exitCode: 0, stdout: "", stderr: "" };
+      }
+      return hooks?.override?.(line, result) ?? result;
+    },
+  };
+}
+
+function adoptedPython(project: string, variant?: string) {
+  const record = capturedPython(project);
+  const dir = mkdtempSync(join(tmpdir(), "numenor-check-output-"));
+  temps.push(dir);
+  cpSync(join(here, "fixtures/projects", project), dir, { recursive: true });
+  sh(dir, "git", "init", "-q", "-b", "main");
+  sh(dir, "git", "config", "user.email", "t@example.com");
+  sh(dir, "git", "config", "user.name", "t");
+  sh(dir, "git", "add", "-A");
+  sh(dir, "git", "commit", "-q", "-m", "start");
+  const init = main(["init", "--python", "--pattern", "hexagonal", "--package", "myapp"], {
+    version: record.kitVersion,
+    cwd: dir,
+    ports: { runner: replayPython(record.initSteps, record.typeBaseline) },
+  });
+  expect(init.exitCode).toBe(0);
+  if (variant === undefined) return { dir, record };
+  const changed = capturedPython(`${project}.${variant}`);
+  const overlayDir = join(here, "fixtures/overlays", project, variant);
+  for (const entry of readdirSync(overlayDir)) {
+    if (entry === "_removed.json") continue;
+    cpSync(join(overlayDir, entry), join(dir, entry), { recursive: true });
+  }
+  return { dir, record: changed };
+}
+
+function bufferOutput(): { readonly output: Output; readonly text: () => string } {
+  let content = "";
+  return {
+    output: {
+      write(chunk) {
+        content += chunk;
+      },
+    },
+    text: () => content,
+  };
+}
+
+describe("check step lines, timing and check log", () => {
+  it("prints exact step lines, times (seconds and minutes), summary and log path on a passing check", () => {
+    const { dir, record } = adoptedPython("clean");
+    let now = 0;
+    const clock: Clock = { now: () => now };
+    const seen = new Set<string>();
+    const durations: Record<string, number> = {
+      "ruff format --check": 7200,
+      "ruff check": 59900,
+      basedpyright: 60000,
+      "lint-imports": 144000,
+      pytest: 500,
+    };
+    const runner = replayPython(record.steps, undefined, {
+      onRun(line) {
+        for (const [needle, ms] of Object.entries(durations)) {
+          if (line.includes(needle)) {
+            now += seen.has(needle) ? 500 : ms;
+            seen.add(needle);
+            return;
+          }
+        }
+      },
+    });
+    const out = bufferOutput();
+
+    const result = main(["check"], {
+      version: record.kitVersion,
+      cwd: dir,
+      ports: { runner, output: out.output, clock },
+    });
+
+    expect(result).toEqual({ exitCode: 0, stdout: "", stderr: "" });
+    expect(out.text()).toBe(
+      [
+        "passed   .numenor/ is up to date (0.0 s)",
+        "passed   ruff format --check (7.2 s)",
+        "passed   ruff check (59.9 s)",
+        "passed   basedpyright (1 min 0 s)",
+        "passed   lint-imports (2 min 24 s)",
+        "passed   pytest (0.5 s)",
+        "passed   lint baseline has no stale entries (1.5 s)",
+        "passed   format baseline has no stale entries (0.0 s)",
+        "passed   type baseline has no stale entries (0.0 s)",
+        "passed   module placement (0.0 s)",
+        'skipped  loosening guard (on base branch "main")',
+        "",
+        "Finished in 4 min 33 s.",
+        "All 10 steps passed, 1 skipped.",
+        `Full output: ${LOG_REL}`,
+        "",
+      ].join("\n"),
+    );
+
+    const log = readFileSync(join(dir, LOG_REL), "utf8");
+    for (const step of record.steps.slice(0, 5)) {
+      expect(log).toContain(`$ ${step.command}`);
+      if (step.stdout !== "") expect(log).toContain(step.stdout.replaceAll("<project>", dir));
+    }
+    expect(log).toContain("passed   .numenor/ is up to date (0.0 s)");
+    expect(log).toContain("passed   lint-imports (2 min 24 s)");
+    expect(log).toContain('skipped  loosening guard (on base branch "main") (0.0 s)');
+    expect(log).toContain("Finished in 4 min 33 s.");
+    expect(log).toContain("All 10 steps passed, 1 skipped.");
+  });
+
+  it("times every step including non-tool steps and records times for skipped steps in the log", () => {
+    const { dir, record } = adoptedPython("clean");
+    let now = 0;
+    const clock: Clock = { now: () => (now += 100) };
+    const out = bufferOutput();
+
+    const result = main(["check"], {
+      version: record.kitVersion,
+      cwd: dir,
+      ports: { runner: replayPython(record.steps), output: out.output, clock },
+    });
+
+    expect(result.exitCode).toBe(0);
+    const lines = out.text().split("\n");
+    expect(lines).toContain("passed   .numenor/ is up to date (0.1 s)");
+    expect(lines).toContain("passed   lint baseline has no stale entries (0.1 s)");
+    expect(lines).toContain("passed   format baseline has no stale entries (0.1 s)");
+    expect(lines).toContain("passed   type baseline has no stale entries (0.1 s)");
+    expect(lines).toContain("passed   module placement (0.1 s)");
+    expect(lines).toContain('skipped  loosening guard (on base branch "main")');
+
+    const log = readFileSync(join(dir, LOG_REL), "utf8");
+    expect(log).toContain('skipped  loosening guard (on base branch "main") (0.1 s)');
+  });
+
+  it("writes each step line to the output port before the next tool starts", () => {
+    const { dir, record } = adoptedPython("clean");
+    const out = bufferOutput();
+    const seenBeforeTool = new Map<string, string>();
+    const runner = replayPython(record.steps, undefined, {
+      onRun(line) {
+        if (!seenBeforeTool.has(line)) seenBeforeTool.set(line, out.text());
+      },
+    });
+
+    const result = main(["check"], {
+      version: record.kitVersion,
+      cwd: dir,
+      ports: { runner, output: out.output, clock: { now: () => 0 } },
+    });
+
+    expect(result.exitCode).toBe(0);
+    const [formatCmd, lintCmd, typesCmd, archCmd, testCmd] = record.steps
+      .slice(0, 5)
+      .map((s) => s.command);
+    expect(seenBeforeTool.get(formatCmd ?? "")).toBe("passed   .numenor/ is up to date (0.0 s)\n");
+    expect(seenBeforeTool.get(lintCmd ?? "")).toContain("passed   ruff format --check (0.0 s)\n");
+    expect(seenBeforeTool.get(lintCmd ?? "")).not.toContain("ruff check");
+    expect(seenBeforeTool.get(typesCmd ?? "")).toContain("passed   ruff check (0.0 s)\n");
+    expect(seenBeforeTool.get(typesCmd ?? "")).not.toContain("basedpyright");
+    expect(seenBeforeTool.get(archCmd ?? "")).toContain("passed   basedpyright (0.0 s)\n");
+    expect(seenBeforeTool.get(testCmd ?? "")).toContain("passed   lint-imports (0.0 s)\n");
+  });
+
+  it("prints a failing step's stdout, stderr and explanations after its line, and lists failed steps at the end", () => {
+    const { dir, record } = adoptedPython("broken", "new-code");
+    writeFileSync(
+      join(dir, ".numenor/ruff.toml"),
+      `${readFileSync(join(dir, ".numenor/ruff.toml"), "utf8")}\n# edited\n`,
+    );
+    const runner = replayPython(record.steps, undefined, {
+      override(line, base) {
+        if (line.endsWith("ruff check")) {
+          return { ...base, stderr: "ruff stderr warning\n" };
+        }
+        return base;
+      },
+    });
+    const out = bufferOutput();
+
+    const result = main(["check"], {
+      version: record.kitVersion,
+      cwd: dir,
+      ports: { runner, output: out.output, clock: { now: () => 0 } },
+    });
+
+    expect(result.exitCode).toBe(1);
+    const text = out.text();
+    expect(text).not.toContain("Summary:");
+
+    // Non-tool failure prints its explanations right after its step line.
+    const integrityIdx = text.indexOf("FAILED   .numenor/ is up to date (0.0 s)\n");
+    const integrityWhyIdx = text.indexOf("These files differ from what Númenor");
+    const formatIdx = text.indexOf("passed   ruff format --check (0.0 s)\n");
+    expect(integrityIdx).toBeGreaterThanOrEqual(0);
+    expect(integrityWhyIdx).toBeGreaterThan(integrityIdx);
+    expect(formatIdx).toBeGreaterThan(integrityWhyIdx);
+
+    // Tool failure prints stdout then stderr after its step line.
+    const ruffLineIdx = text.indexOf("FAILED   ruff check (0.0 s)\n");
+    const ruffOutIdx = text.indexOf("F401", ruffLineIdx);
+    const ruffErrIdx = text.indexOf("ruff stderr warning\n", ruffLineIdx);
+    const pyrightLineIdx = text.indexOf("FAILED   basedpyright (0.0 s)\n");
+    expect(ruffLineIdx).toBeGreaterThan(formatIdx);
+    expect(ruffOutIdx).toBeGreaterThan(ruffLineIdx);
+    expect(ruffErrIdx).toBeGreaterThan(ruffOutIdx);
+    expect(pyrightLineIdx).toBeGreaterThan(ruffErrIdx);
+
+    // Summary lists all failed steps with their short details.
+    expect(text).toContain(
+      [
+        "",
+        "Finished in 0.0 s.",
+        "Failed steps:",
+        "  .numenor/ is up to date (.numenor/ruff.toml)",
+        "  ruff check (exit code 1)",
+        "  basedpyright (exit code 1)",
+        "  pytest (exit code 1)",
+        "4 of 11 steps failed, 1 skipped.",
+        `Full output: ${LOG_REL}`,
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("keeps warnings and notes from passing steps in the log only", () => {
+    const { dir, record } = adoptedPython("clean");
+    const runner = replayPython(record.steps, undefined, {
+      override(line, base) {
+        if (line.endsWith("ruff check")) {
+          return {
+            exitCode: 0,
+            stdout: "All checks passed!\n",
+            stderr: "warning: some tool warning\n",
+          };
+        }
+        if (line.includes("pytest")) {
+          return { exitCode: 5, stdout: "no tests ran\n", stderr: "" };
+        }
+        return base;
+      },
+    });
+    const out = bufferOutput();
+
+    const result = main(["check"], {
+      version: record.kitVersion,
+      cwd: dir,
+      ports: { runner, output: out.output, clock: { now: () => 0 } },
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(out.text()).not.toContain("warning: some tool warning");
+    expect(out.text()).not.toContain("no tests ran");
+    expect(out.text()).not.toContain("pytest: passed (exit code 5)");
+
+    const log = readFileSync(join(dir, LOG_REL), "utf8");
+    expect(log).toContain("warning: some tool warning");
+    expect(log).toContain("no tests ran");
+    expect(log).toContain("pytest: passed (exit code 5)");
+  });
+
+  it("replaces the log on the next check, keeps finished steps when interrupted, and leaves it untouched when stopping before step 1", () => {
+    const { dir, record } = adoptedPython("clean");
+    const logPath = join(dir, LOG_REL);
+
+    // First check writes a marker in the log.
+    const firstRunner = replayPython(record.steps, undefined, {
+      override(line, base) {
+        return line.endsWith("ruff check")
+          ? { exitCode: 0, stdout: "FIRST_CHECK_MARKER\n", stderr: "" }
+          : base;
+      },
+    });
+    expect(
+      main(["check"], {
+        version: record.kitVersion,
+        cwd: dir,
+        ports: { runner: firstRunner, clock: { now: () => 0 } },
+      }).exitCode,
+    ).toBe(0);
+    expect(readFileSync(logPath, "utf8")).toContain("FIRST_CHECK_MARKER");
+
+    // Second check replaces the log.
+    const secondRunner = replayPython(record.steps, undefined, {
+      override(line, base) {
+        return line.endsWith("ruff check")
+          ? { exitCode: 0, stdout: "SECOND_CHECK_MARKER\n", stderr: "" }
+          : base;
+      },
+    });
+    expect(
+      main(["check"], {
+        version: record.kitVersion,
+        cwd: dir,
+        ports: { runner: secondRunner, clock: { now: () => 0 } },
+      }).exitCode,
+    ).toBe(0);
+    const secondLog = readFileSync(logPath, "utf8");
+    expect(secondLog).toContain("SECOND_CHECK_MARKER");
+    expect(secondLog).not.toContain("FIRST_CHECK_MARKER");
+
+    // A check that throws halfway through leaves finished steps in the log (and replaces the old log).
+    const crashingRunner = replayPython(record.steps, undefined, {
+      onRun(line) {
+        if (line.includes("basedpyright")) throw new Error("runner interrupted");
+      },
+    });
+    expect(() =>
+      main(["check"], {
+        version: record.kitVersion,
+        cwd: dir,
+        ports: { runner: crashingRunner, clock: { now: () => 0 } },
+      }),
+    ).toThrow("runner interrupted");
+    const partialLog = readFileSync(logPath, "utf8");
+    expect(partialLog).not.toContain("SECOND_CHECK_MARKER");
+    expect(partialLog).toContain("passed   .numenor/ is up to date (0.0 s)");
+    expect(partialLog).toContain("passed   ruff format --check (0.0 s)");
+    expect(partialLog).toContain("passed   ruff check (0.0 s)");
+    expect(partialLog).not.toContain("basedpyright");
+
+    // Stopping before the first step leaves the existing log unchanged: invalid numenor.json, missing numenor.json, outside git.
+    const sentinel = "PREVIOUS_LOG_SENTINEL\n";
+    writeFileSync(logPath, sentinel);
+    const originalSettings = readFileSync(join(dir, "numenor.json"), "utf8");
+    writeFileSync(join(dir, "numenor.json"), "{invalid json");
+    expect(main(["check"], { version: record.kitVersion, cwd: dir }).exitCode).toBe(1);
+    expect(readFileSync(logPath, "utf8")).toBe(sentinel);
+
+    rmSync(join(dir, "numenor.json"));
+    expect(main(["check"], { version: record.kitVersion, cwd: dir }).exitCode).toBe(1);
+    expect(readFileSync(logPath, "utf8")).toBe(sentinel);
+    writeFileSync(join(dir, "numenor.json"), originalSettings);
+
+    const nonGit = mkdtempSync(join(tmpdir(), "numenor-no-git-"));
+    temps.push(nonGit);
+    writeFiles(nonGit, { [LOG_REL]: sentinel });
+    expect(main(["check"], { version: record.kitVersion, cwd: nonGit }).exitCode).toBe(1);
+    expect(readFileSync(join(nonGit, LOG_REL), "utf8")).toBe(sentinel);
+    expect(existsSync(join(nonGit, LOG_REL))).toBe(true);
+  });
+
+  it("prints a skipped TypeScript tool step with its reason on stdout and its time in the log, and logs baselined tsc notes only", () => {
+    const dir = mkdtempSync(join(tmpdir(), "numenor-check-output-ts-"));
+    temps.push(dir);
+    sh(dir, "git", "init", "-q", "-b", "main");
+    sh(dir, "git", "config", "user.email", "t@example.com");
+    sh(dir, "git", "config", "user.name", "t");
+    writeFiles(dir, {
+      ".gitignore": "node_modules/\n",
+      "package.json": `${JSON.stringify({ name: "myapp", private: true, devDependencies: { typescript: "^6.0.3" } }, null, 2)}\n`,
+      "node_modules/typescript/package.json": JSON.stringify({ version: "6.0.3" }),
+      "src/core/bad.ts": 'export const n: number = "x";\n',
+    });
+    sh(dir, "git", "add", "-A");
+    sh(dir, "git", "commit", "-q", "-m", "start");
+
+    const tscOutput =
+      "src/core/bad.ts(1,14): error TS2322: Type 'string' is not assignable to type 'number'.\n";
+    const tsRunner: ProcessRunner = {
+      run(command, args) {
+        if (command === "npx" && args.includes("tsc")) {
+          return { exitCode: 2, stdout: tscOutput, stderr: "" };
+        }
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    };
+    expect(
+      main(["init", "--typescript", "--pattern", "hexagonal"], {
+        version: "0.0.0",
+        cwd: dir,
+        ports: { runner: tsRunner },
+      }).exitCode,
+    ).toBe(0);
+    sh(dir, "git", "add", "-A");
+    sh(dir, "git", "commit", "-q", "-m", "adopt");
+
+    const out = bufferOutput();
+    const result = main(["check"], {
+      version: "0.0.0",
+      cwd: dir,
+      ports: { runner: tsRunner, output: out.output, clock: { now: () => 0 } },
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(out.text()).toContain("passed   tsc --noEmit (0.0 s)\n");
+    expect(out.text()).not.toContain("every error is in the type baseline");
+    expect(out.text()).toContain("skipped  npm test (package.json has no `test` script)\n");
+    expect(out.text()).toContain("All 9 steps passed, 2 skipped.\n");
+
+    const log = readFileSync(join(dir, LOG_REL), "utf8");
+    expect(log).toContain("tsc --noEmit: passed (every error is in the type baseline)");
+    expect(log).toContain("skipped  npm test (package.json has no `test` script) (0.0 s)");
+    expect(log).toContain('skipped  loosening guard (on base branch "main") (0.0 s)');
+  });
+});

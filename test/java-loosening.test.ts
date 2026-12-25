@@ -149,8 +149,10 @@ function expectLooseningAndApprove(dir: string, text: string, wholeCheckPasses =
   expect(approved.exitCode).toBe(0);
   expect(approved.stdout).toContain("docs/adr/");
   const passed = run(dir, "check");
-  expect(passed.stdout).toContain("loosening(s) approved in docs/adr/");
-  expect(passed.stdout).toContain("passed  loosening guard");
+  expect(readFileSync(join(dir, "node_modules/.cache/numenor/check.log"), "utf8")).toContain(
+    "loosening(s) approved in docs/adr/",
+  );
+  expect(passed.stdout).toContain("passed   loosening guard");
   if (wholeCheckPasses) expect(passed.exitCode).toBe(0);
 }
 
@@ -637,7 +639,7 @@ describe(
       });
       const result = run(dir, "check");
       expect(result.exitCode).toBe(0);
-      expect(result.stdout).toContain("passed  loosening guard");
+      expect(result.stdout).toContain("passed   loosening guard");
     });
 
     it("catches a changed .numenor/ file and a changed or removed marked pom region", () => {
@@ -782,7 +784,7 @@ describe(
       });
       const moved = run(dir, "check");
       expect(moved.exitCode).toBe(0);
-      expect(moved.stdout).toContain("passed  loosening guard");
+      expect(moved.stdout).toContain("passed   loosening guard");
 
       // Remove the suppression -> passes!
       write(dir, {
@@ -850,7 +852,7 @@ describe(
       });
 
       const upgradeCheck = run(dir, "check");
-      expect(upgradeCheck.stdout).toContain("passed  loosening guard");
+      expect(upgradeCheck.stdout).toContain("passed   loosening guard");
 
       // Touching a Java source file makes the branch no longer upgrade-only.
       write(dir, {
@@ -858,7 +860,7 @@ describe(
           "package com.myapp.core;\n\npublic record Greeting(String text) { /* touched */ }\n",
       });
       const mixedCheck = run(dir, "check");
-      expect(mixedCheck.stdout).toContain("FAILED  loosening guard");
+      expect(mixedCheck.stdout).toContain("FAILED   loosening guard");
       expect(mixedCheck.stdout).toContain("pom.xml: changed marked numenor profile");
     });
 
@@ -879,7 +881,7 @@ describe(
       const inside = adoptedOnBranch({ "pom.xml": pom });
       const moved = join(outside, "service");
       renameSync(inside, moved);
-      expect(run(moved, "check").stdout).toContain("passed  loosening guard");
+      expect(run(moved, "check").stdout).toContain("passed   loosening guard");
     });
 
     it("works when the Java project lives in a repository subfolder", () => {

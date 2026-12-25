@@ -1,0 +1,116 @@
+import { CHECK_LOG_PATH, type CheckLog } from "./check-log.ts";
+import type { StepResult } from "./languages/language.ts";
+import type { Output } from "./ports.ts";
+
+export interface FinishedStep {
+  readonly result: StepResult;
+  readonly durationMs: number;
+  /** The command line that ran, for steps that run a tool. */
+  readonly command?: string;
+  /** Reason a step was skipped, printed in place of the time on its step line. */
+  readonly skipReason?: string;
+  readonly stdout?: string;
+  readonly stderr?: string;
+  /** Númenor's own lines for this step (failure explanations or pass notes). */
+  readonly explanations?: readonly string[];
+}
+
+export interface CheckReporter {
+  stepStarted(name: string): void;
+  stepFinished(step: FinishedStep): void;
+  finished(results: readonly StepResult[], totalMs: number): void;
+}
+
+export const QUIET_REPORTER: CheckReporter = {
+  stepStarted: () => undefined,
+  stepFinished: () => undefined,
+  finished: () => undefined,
+};
+
+const MARK_WIDTH = "skipped".length;
+
+export function formatDuration(ms: number): string {
+  const clamped = Math.max(0, ms);
+  const tenths = Math.round(clamped / 100);
+  if (tenths < 600) return `${(tenths / 10).toFixed(1)} s`;
+  const totalSeconds = Math.round(clamped / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${String(minutes)} min ${String(seconds)} s`;
+}
+
+function markOf(result: StepResult): string {
+  if (!result.ok) return "FAILED";
+  return result.skipped === true ? "skipped" : "passed";
+}
+
+function formatStepLine(step: FinishedStep, includeTimeOnSkip: boolean): string {
+  const prefix = `${markOf(step.result).padEnd(MARK_WIDTH)}  ${step.result.name}`;
+  const time = formatDuration(step.durationMs);
+  if (step.result.ok && step.result.skipped === true) {
+    const reason = step.skipReason ?? step.result.detail;
+    const line = `${prefix} (${reason})`;
+    return includeTimeOnSkip ? `${line} (${time})` : line;
+  }
+  return `${prefix} (${time})`;
+}
+
+function withNewline(text: string): string {
+  return text.endsWith("\n") ? text : `${text}\n`;
+}
+
+function formatStepDetails(step: FinishedStep): string {
+  let text = "";
+  if (step.stdout !== undefined && step.stdout !== "") text += withNewline(step.stdout);
+  if (step.stderr !== undefined && step.stderr !== "") text += withNewline(step.stderr);
+  if (step.explanations !== undefined && step.explanations.length > 0) {
+    text += `${step.explanations.join("\n")}\n`;
+  }
+  return text;
+}
+
+function formatLogEntry(step: FinishedStep): string {
+  const command = step.command === undefined ? "" : `$ ${step.command}\n`;
+  return `${command}${formatStepDetails(step)}${formatStepLine(step, true)}\n\n`;
+}
+
+export function summaryLine(results: readonly StepResult[]): string {
+  const failed = results.filter((result) => !result.ok).length;
+  const skipped = results.filter((result) => result.ok && result.skipped === true).length;
+  const skippedNote = skipped === 0 ? "" : `, ${String(skipped)} skipped`;
+  return failed === 0
+    ? `All ${String(results.length - skipped)} steps passed${skippedNote}.`
+    : `${String(failed)} of ${String(results.length)} steps failed${skippedNote}.`;
+}
+
+function formatSummaryLines(results: readonly StepResult[], totalMs: number): string[] {
+  const lines = [`Finished in ${formatDuration(totalMs)}.`];
+  const failed = results.filter((result) => !result.ok);
+  if (failed.length > 0) {
+    lines.push("Failed steps:");
+    for (const result of failed) {
+      const suffix = result.detail === "" ? "" : ` (${result.detail})`;
+      lines.push(`  ${result.name}${suffix}`);
+    }
+  }
+  lines.push(summaryLine(results));
+  return lines;
+}
+
+export function createCheckReporter(output: Output, log: CheckLog): CheckReporter {
+  return {
+    stepStarted() {
+      log.start();
+    },
+    stepFinished(step) {
+      const line = `${formatStepLine(step, false)}\n`;
+      output.write(step.result.ok ? line : `${line}${formatStepDetails(step)}`);
+      log.append(formatLogEntry(step));
+    },
+    finished(results, totalMs) {
+      const summary = formatSummaryLines(results, totalMs);
+      output.write(`\n${[...summary, `Full output: ${CHECK_LOG_PATH}`].join("\n")}\n`);
+      log.append(`${summary.join("\n")}\n`);
+    },
+  };
+}

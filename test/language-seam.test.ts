@@ -46,7 +46,12 @@ const GIT: Git = {
   modifiedFiles: () => [],
 };
 
-function portsFor(numenorJson: object, languages: LanguageRegistry, steps: string[] = []): Ports {
+function portsFor(
+  numenorJson: object,
+  languages: LanguageRegistry,
+  steps: string[] = [],
+  printed: string[] = [],
+): Ports {
   const files = new Map([[`${ROOT}/numenor.json`, JSON.stringify(numenorJson)]]);
   return {
     fs: memoryFs(files),
@@ -57,6 +62,8 @@ function portsFor(numenorJson: object, languages: LanguageRegistry, steps: strin
         return { exitCode: 0, stdout: "", stderr: "" };
       },
     },
+    output: { write: (text) => void printed.push(text) },
+    clock: { now: () => 0 },
     kit: () => {
       throw new Error("the fake language needs no kit");
     },
@@ -109,7 +116,7 @@ const FAKE: Language<FakeSettings> = {
   kitFiles: () => ({}),
   steps: () => [{ name: "fake-tool", tool: "fake", args: ["--run"] }],
   skipStep: () => undefined,
-  judgeStep: (_ports, _root, _step, run) => run.exitCode === 0,
+  judgeStep: (_ports, _root, _step, run) => ({ ok: run.exitCode === 0 }),
   failureNote: () => undefined,
   staleEntries: () => ({ stale: [{ kind: "lint", file: "a.fake", rule: "R1" }] }),
   shrinkBaselines: () => ({ stale: [{ kind: "format", file: "b.fake" }] }),
@@ -131,13 +138,15 @@ describe("a throwaway language", () => {
 
   it("is checked by the shared engine from one registry line", () => {
     const steps: string[] = [];
-    const result = runCli(["check"], "0.0.0", ROOT, portsFor(settings, registry, steps));
+    const printed: string[] = [];
+    const result = runCli(["check"], "0.0.0", ROOT, portsFor(settings, registry, steps, printed));
+    const stdout = printed.join("");
     expect(steps).toEqual(["fake --run"]);
     expect(result.exitCode).toBe(1);
-    expect(result.stdout).toContain("lint baseline: a.fake R1 (no violation)");
-    expect(result.stdout).toContain("New things outside fake-src/{core,adapters,entrypoints}:");
-    expect(result.stdout).toContain("  new.fake");
-    expect(result.stdout).toContain("passed  fake-tool");
+    expect(stdout).toContain("lint baseline: a.fake R1 (no violation)");
+    expect(stdout).toContain("New things outside fake-src/{core,adapters,entrypoints}:");
+    expect(stdout).toContain("  new.fake");
+    expect(stdout).toContain("passed   fake-tool (0.0 s)");
   });
 
   it("is reported on, shrunk and upgraded by the shared commands", () => {

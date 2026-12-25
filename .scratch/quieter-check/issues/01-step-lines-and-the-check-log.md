@@ -14,17 +14,17 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A passing check prints only the step lines, `Finished in …`, the `All N steps passed, K skipped.` line and the log's path, with exact times from a fixed clock
-- [ ] A failing check prints the failing step's tool output and Númenor's explanations after its line, lists the failed steps with their short details at the end, and exits 1
-- [ ] A check with a skipped step prints `skipped  <name> (<reason>)`, and the summary line counts it as today
-- [ ] Every step that is not skipped has a time on its line, the steps that run no tool included; the log records a time for skipped steps too
-- [ ] A step's line is written to the output port before the next tool starts (the fake runner checks what has been printed when it is called)
-- [ ] Warnings and notes from a passing step appear only in the log
-- [ ] The log holds every step's command, full output, result and time; the next check replaces it; a check that stops halfway (the fake runner throws on a later step) leaves the finished steps in it; a check that stops before its first step leaves the old log unchanged
-- [ ] Step names, their order and exit codes are unchanged; no `Summary:` list is printed
-- [ ] Tests cover the above for the shared engine through `main`, and the existing tests for the three languages pass with their expectations moved to the new lines or the log
+- [x] A passing check prints only the step lines, `Finished in …`, the `All N steps passed, K skipped.` line and the log's path, with exact times from a fixed clock
+- [x] A failing check prints the failing step's tool output and Númenor's explanations after its line, lists the failed steps with their short details at the end, and exits 1
+- [x] A check with a skipped step prints `skipped  <name> (<reason>)`, and the summary line counts it as today
+- [x] Every step that is not skipped has a time on its line, the steps that run no tool included; the log records a time for skipped steps too
+- [x] A step's line is written to the output port before the next tool starts (the fake runner checks what has been printed when it is called)
+- [x] Warnings and notes from a passing step appear only in the log
+- [x] The log holds every step's command, full output, result and time; the next check replaces it; a check that stops halfway (the fake runner throws on a later step) leaves the finished steps in it; a check that stops before its first step leaves the old log unchanged
+- [x] Step names, their order and exit codes are unchanged; no `Summary:` list is printed
+- [x] Tests cover the above for the shared engine through `main`, and the existing tests for the three languages pass with their expectations moved to the new lines or the log
 
 ## Comments
 
@@ -33,3 +33,8 @@
 - The `Full output:` path is printed relative to the project folder, as in the spec's example.
 - Until ticket 06 the three baseline steps share one measurement; give its time to the first baseline step (`lint baseline has no stale entries`) and the measured time of the other two (near zero).
 - Until ticket 11, `init` calls `runCheckSteps` and must keep its current behaviour and tests: `runCheckSteps` may take the reporter as a parameter that `init` leaves quiet. Ticket 11 turns it on and keeps the log out of what `recordWrites` records.
+- Implementation notes:
+  - `main` defaults `ports.output` to an in-memory buffer appended to `CliResult.stdout` so existing programmatic callers and tests keep inspecting `result.stdout` without leaking to stdout, while `cli.ts` passes `nodeOutput` (looping `fs.writeSync(1, ...)` and never touching `process.stdout`) and writes any remaining `result.stdout` through `nodeOutput`. Verified over a pipe (`node dist/entrypoints/cli.js check | cat`) with >120 KB of output.
+  - `isUpgradeOnly` in `src/core/loosening.ts` ignores `node_modules/.cache/numenor/check.log` so running `check` on an upgrade-only branch in a repo that does not ignore `node_modules/` does not make the loosening guard see the log file as a non-upgrade change.
+  - `extraChecks` returns `{ name, run() }[]` so each extra check gets its own `stepStarted` event and timing; `judgeStep` returns `{ ok, lines? }`.
+  - All 5 opt-in `NUMENOR_E2E=1` tests (Python, TypeScript, and Java on JDK 21 + Maven) ran and passed after updating `test/e2e.test.ts` (including adding `node_modules/` to the inline Java E2E project's `.gitignore`).

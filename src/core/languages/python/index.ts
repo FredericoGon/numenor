@@ -64,7 +64,9 @@ export const pythonLanguage: Language<PythonSettings> = {
 
   steps: () => PYTHON_STEPS,
   skipStep: () => undefined,
-  judgeStep: (_ports, _root, item, run) => (item.passCodes ?? [0]).includes(run.exitCode ?? -1),
+  judgeStep: (_ports, _root, item, run) => ({
+    ok: (item.passCodes ?? [0]).includes(run.exitCode ?? -1),
+  }),
   failureNote(item, run) {
     if (item.name !== "lint-imports") return undefined;
     const parsed = parseImportLinterOutput(run.stdout);

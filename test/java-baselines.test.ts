@@ -172,6 +172,8 @@ function portsOf(fs: FileSystem & { files: Map<string, string> }, runner: Proces
     fs,
     git: memoryGit(fs),
     runner,
+    output: { write: () => undefined },
+    clock: { now: () => 0 },
     languages: LANGUAGES,
     kit: () => {
       throw new Error("not needed");
@@ -585,7 +587,7 @@ function makeJavaRepo(files: Record<string, string>): string {
   sh(dir, "git", "config", "user.email", "t@example.com");
   sh(dir, "git", "config", "user.name", "t");
   write(dir, {
-    ".gitignore": "target/\n",
+    ".gitignore": "target/\nnode_modules/\n",
     "pom.xml": SIMPLE_POM,
     ...files,
   });
@@ -707,13 +709,13 @@ describe("Java baselines (CLI end to end with replayed output)", () => {
     });
     const withNew = runCli(dir, runner, "check");
     expect(withNew.exitCode).toBe(1);
-    expect(withNew.stdout).toContain("spotless: FAILED");
+    expect(withNew.stdout).toMatch(/FAILED {3}spotless \(/);
     expect(withNew.stdout).toContain("  src/main/java/com/myapp/legacy/LegacyB.java");
-    expect(withNew.stdout).toContain("clean test-compile: FAILED");
+    expect(withNew.stdout).toMatch(/FAILED {3}clean test-compile \(/);
     expect(withNew.stdout).toContain(
       "src/main/java/com/myapp/legacy/LegacyA.java errorprone:ArrayEquals (1 more than the baseline records)",
     );
-    expect(withNew.stdout).toContain("checkstyle:check: FAILED");
+    expect(withNew.stdout).toMatch(/FAILED {3}checkstyle:check \(/);
     expect(withNew.stdout).toContain(
       "src/main/java/com/myapp/legacy/LegacyA.java checkstyle:MissingJavadocType (1 more than the baseline records)",
     );
@@ -914,7 +916,7 @@ describe("Java baselines (CLI end to end with replayed output)", () => {
 
     const check = runCli(dir, runner, "check");
     expect(check.stdout).toContain(
-      "clean test-compile: FAILED (exit code 0: 1 diagnostic (ArrayEquals))",
+      "  clean test-compile (exit code 0: 1 diagnostic (ArrayEquals))",
     );
   });
 
@@ -964,7 +966,7 @@ describe("Java baselines (CLI end to end with replayed output)", () => {
     const failedCheck = runCli(dir, runner, "check");
     expect(failedCheck.exitCode).toBe(1);
     expect(failedCheck.stdout).toContain("1 [NullAway] diagnostic found (never baselined):");
-    expect(failedCheck.stdout).toContain("clean test-compile: FAILED");
+    expect(failedCheck.stdout).toMatch(/FAILED {3}clean test-compile \(/);
 
     // Even if someone manually puts NullAway into lint.json, [NullAway] still fails.
     write(dir, {

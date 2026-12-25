@@ -18,6 +18,29 @@ export interface StepRun extends RunResult {
   readonly files?: readonly string[];
 }
 
+/** The result of judging a finished tool step, with any lines Númenor adds. */
+export interface StepJudgement {
+  readonly ok: boolean;
+  /** Númenor's own lines for this step (failure explanations or pass notes). */
+  readonly lines?: readonly string[];
+}
+
+/** The outcome of one language-specific check that runs after the tool steps. */
+export interface ExtraCheckOutcome {
+  readonly ok: boolean;
+  readonly detail: string;
+  readonly skipped?: boolean;
+  readonly skipReason?: string;
+  readonly cause?: string;
+  readonly lines?: readonly string[];
+}
+
+/** A language-specific check that runs after the tool steps (for example `@NullMarked`). */
+export interface ExtraCheck {
+  readonly name: string;
+  run(): ExtraCheckOutcome;
+}
+
 export interface StepResult {
   readonly name: string;
   readonly ok: boolean;
@@ -87,14 +110,14 @@ export interface Language<S extends LanguageSettings = LanguageSettings> {
   ): { readonly reason: string; readonly detail: string } | undefined;
   /** Runs one step when it cannot run directly via `ports.runner.run` in `root`. */
   runStep?(ports: Ports, root: string, step: Step): StepRun;
-  /** Whether a finished step passed; may add explanatory lines to `out`. */
-  judgeStep(ports: Ports, root: string, step: Step, run: StepRun, out: string[]): boolean;
+  /** Whether a finished step passed, with any explanatory lines for the reporter. */
+  judgeStep(ports: Ports, root: string, step: Step, run: StepRun): StepJudgement;
   /** What the output of a failed step adds to "exit code N", or undefined when it adds nothing. */
   failureNote(step: Step, run: StepRun, ports: Ports, root: string): string | undefined;
   /** Runs after the tool steps finish, whether they passed or failed. */
   afterSteps?(ports: Ports, root: string, settings: S): void;
   /** Language-specific checks that run after the tool steps (for example `@NullMarked`). */
-  extraChecks?(ports: Ports, root: string, settings: S, out: string[]): readonly StepResult[];
+  extraChecks?(ports: Ports, root: string, settings: S): readonly ExtraCheck[];
 
   /** Baseline entries that no longer match a violation; `runs` are the steps' results by name. */
   staleEntries(
