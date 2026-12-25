@@ -482,7 +482,7 @@ describe("check step lines, timing and check log", () => {
       "src/core/bad.ts(1,14): error TS2322: Type 'string' is not assignable to type 'number'.\n";
     const tsRunner: ProcessRunner = {
       run(command, args) {
-        if (command === "npx" && args.includes("tsc")) {
+        if (command === "npx" && args.includes("tsc") && !args.includes("--noCheck")) {
           return { exitCode: 2, stdout: tscOutput, stderr: "" };
         }
         return { exitCode: 0, stdout: "", stderr: "" };

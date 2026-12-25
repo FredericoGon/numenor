@@ -70,7 +70,7 @@ const strict: ProcessRunner = {
     if (args.includes("--list-different")) {
       return { exitCode: 1, stdout: "src/core/ugly.ts\n", stderr: "" };
     }
-    if (command === "npx" && args.includes("tsc")) {
+    if (command === "npx" && args.includes("tsc") && !args.includes("--noCheck")) {
       return { exitCode: 2, stdout: NEW_TSC, stderr: "" };
     }
     return quiet.run(command, args, cwd);

@@ -1,0 +1,19 @@
+{
+  "note": "Output of tsc 6.0.3 on throwaway projects: `measured` from the check's `tsc --noEmit` command, `parsed` from the same command with --noCheck and declaration output off.",
+  "syntax": {
+    "measured": { "exitCode": 2, "stdout": "src/core/x.ts(1,14): error TS1134: Variable declaration expected.\n", "stderr": "" },
+    "parsed": { "exitCode": 2, "stdout": "src/core/x.ts(1,14): error TS1134: Variable declaration expected.\n", "stderr": "" }
+  },
+  "jsx": {
+    "measured": { "exitCode": 2, "stdout": "src/core/x.tsx(1,18): error TS2657: JSX expressions must have one parent element.\n", "stderr": "" },
+    "parsed": { "exitCode": 2, "stdout": "src/core/x.tsx(1,18): error TS2657: JSX expressions must have one parent element.\n", "stderr": "" }
+  },
+  "typeOnlyImport": {
+    "measured": {
+      "exitCode": 2,
+      "stdout": "src/core/x.ts(1,10): error TS1484: 'T' is a type and must be imported using a type-only import when 'verbatimModuleSyntax' is enabled.\n",
+      "stderr": ""
+    },
+    "parsed": { "exitCode": 0, "stdout": "", "stderr": "" }
+  }
+}
