@@ -149,7 +149,7 @@ export function runCheckSteps(
         });
         continue;
       }
-      const run =
+      const run: StepRun =
         language.runStep?.(ports, root, item) ?? ports.runner.run(item.tool, item.args, root);
       runs.set(item.name, run);
       const judgement: StepJudgement =
@@ -167,7 +167,7 @@ export function runCheckSteps(
       reporter.stepFinished({
         result,
         durationMs: elapsedMs(ports.clock, stepStart),
-        command: commandLine(item),
+        command: run.command ?? commandLine(item),
         stdout: run.stdout,
         stderr: run.stderr,
         explanations,

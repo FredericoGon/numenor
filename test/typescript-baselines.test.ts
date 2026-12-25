@@ -12,6 +12,7 @@ import {
   findStaleTypescript,
   parseTscOutput,
   recordTypescriptBaselines,
+  runEslintStep,
   shrinkTypescriptBaselines,
   uncoveredErrors,
   uncoveredTscLines,
@@ -292,6 +293,46 @@ describe("TypeScript baselines (core, in-memory)", () => {
     const report = findStaleTypescript(portsOf(fs, runner), ROOT, "lint");
 
     expect(report.error).toContain("boom");
+  });
+
+  it("removes the temporary suppressions copy even if ESLint throws or writes invalid JSON", () => {
+    const eslintStep = {
+      name: "eslint",
+      tool: "npx",
+      args: ["--no-install", "eslint", ".", "--pass-on-unpruned-suppressions"],
+    };
+
+    const throwingFs = memoryFs({ "eslint-suppressions.json": ESLINT_SUPPRESSIONS });
+    const throwingRunner: ProcessRunner = {
+      run() {
+        throw new Error("spawn failure");
+      },
+    };
+    expect(() => runEslintStep(portsOf(throwingFs, throwingRunner), ROOT, eslintStep)).toThrow(
+      "spawn failure",
+    );
+    expect(throwingFs.exists(`${ROOT}/eslint-suppressions.pruned.tmp.json`)).toBe(false);
+    expect(throwingFs.readText(`${ROOT}/eslint-suppressions.json`)).toBe(ESLINT_SUPPRESSIONS);
+
+    const badJsonFs = memoryFs({ "eslint-suppressions.json": ESLINT_SUPPRESSIONS });
+    const { runner: badJsonRunner } = scripted(
+      {
+        "--prune-suppressions": (f) => {
+          f.writeText(`${ROOT}/eslint-suppressions.pruned.tmp.json`, "{not json");
+          return { exitCode: 0, stdout: "", stderr: "" };
+        },
+      },
+      badJsonFs,
+    );
+    const run = runEslintStep(portsOf(badJsonFs, badJsonRunner), ROOT, eslintStep);
+    expect(badJsonFs.exists(`${ROOT}/eslint-suppressions.pruned.tmp.json`)).toBe(false);
+    expect(badJsonFs.readText(`${ROOT}/eslint-suppressions.json`)).toBe(ESLINT_SUPPRESSIONS);
+    expect(run.stale?.error).toContain("not valid JSON");
+    expect(findStaleTypescript(portsOf(badJsonFs, badJsonRunner), ROOT, "lint", run)).toEqual({
+      stale: [],
+      error: run.stale?.error,
+      runs: [],
+    });
   });
 
   it("reports could not be measured when a reused tsc run crashes or fails without diagnostics", () => {
@@ -580,15 +621,21 @@ function tools(): ProcessRunner {
       if (line.includes("eslint") && line.includes("--prune-suppressions")) {
         const location = join(cwd, args[args.indexOf("--suppressions-location") + 1] ?? "");
         const found = counts(markers(cwd, "lint"));
+        const recorded = read(location);
         const kept: Record<string, Record<string, { count: number }>> = {};
-        for (const [file, rules] of Object.entries(read(location))) {
+        for (const [file, rules] of Object.entries(recorded)) {
           for (const [rule, { count }] of Object.entries(rules)) {
             const n = Math.min(count, found[file]?.[rule]?.count ?? 0);
             if (n > 0) (kept[file] ??= {})[rule] = { count: n };
           }
         }
         writeFileSync(location, JSON.stringify(kept, null, 2));
-        return ok;
+        const over = Object.entries(found).flatMap(([file, rules]) =>
+          Object.entries(rules)
+            .filter(([rule, { count }]) => count > (recorded[file]?.[rule]?.count ?? 0))
+            .map(([rule]) => `  1:1  error  Unexpected  ${rule}  (${file})`),
+        );
+        return over.length > 0 ? { exitCode: 1, stdout: `${over.join("\n")}\n`, stderr: "" } : ok;
       }
       if (line.includes("eslint")) {
         const found = counts(markers(cwd, "lint"));

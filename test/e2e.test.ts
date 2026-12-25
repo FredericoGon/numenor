@@ -340,6 +340,86 @@ describe.skipIf(!enabled)("end to end with real uv and tools (NUMENOR_E2E=1)", (
   );
 
   it(
+    "runs ESLint once with a suppressions file, failing on a new violation and a stale entry together",
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), "numenor-e2e-ts-eslint-"));
+      temps.push(dir);
+      write(dir, ".gitignore", "node_modules/\ndist/\n");
+      write(
+        dir,
+        "package.json",
+        `${JSON.stringify(
+          {
+            name: "myapp",
+            private: true,
+            type: "module",
+            scripts: { test: "true" },
+            devDependencies: { typescript: "~6.0.0" },
+          },
+          null,
+          2,
+        )}\n`,
+      );
+      write(
+        dir,
+        "tsconfig.json",
+        `${JSON.stringify({ compilerOptions: { target: "es2022", module: "nodenext", strict: true, noEmit: true }, include: ["src"] }, null, 2)}\n`,
+      );
+      write(dir, "src/legacy.ts", "export const legacy: any = 1;\n");
+      git(dir, "init", "-q", "-b", "main");
+      git(dir, "config", "user.email", "t@example.com");
+      git(dir, "config", "user.name", "t");
+      const install = spawnSync("npm", ["install"], { cwd: dir, encoding: "utf8" });
+      expect(install.status).toBe(0);
+      git(dir, "add", "-A");
+      git(dir, "commit", "-q", "-m", "start");
+
+      const init = numenor(dir, "init", "--typescript", "--pattern", "hexagonal");
+      expect(init.stderr).toBe("");
+      expect(init.exitCode).toBe(0);
+      git(dir, "add", "-A");
+      git(dir, "commit", "-q", "-m", "adopt");
+
+      const suppressionsPath = join(dir, "eslint-suppressions.json");
+      const suppressionsBefore = readFileSync(suppressionsPath, "utf8");
+      expect(suppressionsBefore).toContain("@typescript-eslint/no-explicit-any");
+
+      // Fix the suppressed violation (making the baseline entry stale) and add a new violation.
+      write(dir, "src/legacy.ts", "export const legacy = 1;\n");
+      write(dir, "src/core/fresh.ts", "export const fresh: any = 2;\n");
+
+      const checked = numenor(dir, "check");
+      expect(checked.exitCode).toBe(1);
+      expect(checked.stdout).toMatch(/FAILED {3}eslint \(/);
+      expect(checked.stdout).toContain("src/core/fresh.ts");
+      expect(checked.stdout).toContain("@typescript-eslint/no-explicit-any");
+      expect(checked.stdout).toMatch(/FAILED {3}lint baseline has no stale entries \(/);
+      expect(checked.stdout).toContain(
+        "lint baseline: src/legacy.ts @typescript-eslint/no-explicit-any (no violation)",
+      );
+      expect(readFileSync(suppressionsPath, "utf8")).toBe(suppressionsBefore);
+      expect(existsSync(join(dir, "eslint-suppressions.pruned.tmp.json"))).toBe(false);
+
+      const log = readFileSync(join(dir, "node_modules/.cache/numenor/check.log"), "utf8");
+      const eslintCommands = log.match(/^\$ npx --no-install eslint\b.*$/gm) ?? [];
+      expect(eslintCommands).toEqual([
+        "$ npx --no-install eslint . --prune-suppressions --suppressions-location eslint-suppressions.pruned.tmp.json",
+      ]);
+
+      // Removing the new violation and shrinking prunes the suppressions file so check passes.
+      rmSync(join(dir, "src/core/fresh.ts"));
+      const shrunk = numenor(dir, "baseline", "--shrink");
+      expect(shrunk.exitCode).toBe(0);
+      expect(shrunk.stdout).toContain(
+        "lint baseline: src/legacy.ts @typescript-eslint/no-explicit-any",
+      );
+      const after = numenor(dir, "check");
+      expect(after.exitCode).toBe(0);
+    },
+    TEN_MINUTES,
+  );
+
+  it(
     "holds the ratchet on a Java project (Spotless, Error Prone, NullAway, Checkstyle, ArchUnit, Surefire) on JDK 21 and Maven",
     () => {
       const dir = mkdtempSync(join(tmpdir(), "numenor-e2e-java-"));

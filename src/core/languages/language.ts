@@ -13,9 +13,13 @@ export interface Step {
   readonly passCodes?: readonly number[];
 }
 
-/** The result of running a step, optionally carrying files produced by a custom step runner. */
+/** The result of running a step, optionally carrying extra data from a custom step runner. */
 export interface StepRun extends RunResult {
+  /** The command line that ran, when a custom step runner overrides the step's default args. */
+  readonly command?: string;
   readonly files?: readonly string[];
+  /** Stale-entry measurement collected by the step itself, reused by its baseline step. */
+  readonly stale?: StaleReport;
 }
 
 /** The result of judging a finished tool step, with any lines Númenor adds. */
