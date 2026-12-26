@@ -149,9 +149,17 @@ export function createCheckReporter(
   let showingRunningLine = false;
   let warned = false;
 
+  function clearRunningLine(): string {
+    if (!showingRunningLine) return "";
+    showingRunningLine = false;
+    return CLEAR_LINE;
+  }
+
   function warnIfFailed(reason: string | undefined): void {
     if (reason === undefined || warned) return;
     warned = true;
+    const clear = clearRunningLine();
+    if (clear !== "") output.write(clear);
     output.writeError(
       `numenor check: could not write the check log (${reason}); failing steps are printed in full.\n`,
     );
@@ -169,8 +177,7 @@ export function createCheckReporter(
     stepFinished(step) {
       const entry = formatLogEntry(step);
       warnIfFailed(log.append(entry));
-      const clear = showingRunningLine ? CLEAR_LINE : "";
-      showingRunningLine = false;
+      const clear = clearRunningLine();
       if (verbose) {
         output.write(`${clear}${entry}`);
         return;

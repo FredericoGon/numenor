@@ -591,10 +591,13 @@ describe("check output to a reader that is slow or stops early", { timeout: 30_0
       },
     );
 
+    const expectedBigOutput = Array.from(
+      { length: 50 },
+      (_, i) => `${String(i)} ${"y".repeat(2000)}\n`,
+    ).join("");
     expect(run.stderr).toBe("exit 1\n");
     expect(run.stdout.length).toBeGreaterThan(64 * 1024);
-    expect(run.stdout).toContain(`0 ${"y".repeat(2000)}\n`);
-    expect(run.stdout).toContain(`49 ${"y".repeat(2000)}\n`);
+    expect(run.stdout).toContain(expectedBigOutput);
     expect(run.stdout).toContain(`1 of 11 steps failed, 1 skipped.\nFull output: ${LOG_REL}\n`);
     expect(run.stdout).not.toContain("running  ");
     expect(run.stdout).not.toContain("\r");
@@ -893,11 +896,6 @@ describe("running line in a terminal", () => {
     expect(termResult).toEqual({ exitCode: 0, stdout: "", stderr: "" });
     const termLog = readFileSync(join(dir, LOG_REL), "utf8");
 
-    // Non-terminal output has no running text or control characters.
-    expect(nonTermOut.text()).not.toContain("running  ");
-    expect(nonTermOut.text()).not.toContain("\r");
-    expect(nonTermOut.text()).not.toContain("\x1b");
-
     // While a step's tool runs, its running line is already shown without a newline.
     const [formatCmd, lintCmd] = record.steps.map((step) => step.command);
     expect(seenBeforeTool.get(formatCmd ?? "")).toBe(
@@ -939,11 +937,68 @@ describe("running line in a terminal", () => {
       ].join("\n"),
     );
 
+    // Non-terminal output matches ticket 01 exactly, with no running text or control characters.
+    expect(nonTermOut.text()).toBe(
+      [
+        ...expectedSteps.map(([, result]) => result),
+        "",
+        "Finished in 0.0 s.",
+        "All 10 steps passed, 1 skipped.",
+        `Full output: ${LOG_REL}`,
+        "",
+      ].join("\n"),
+    );
+    expect(nonTermOut.text()).not.toContain("running  ");
+    expect(nonTermOut.text()).not.toContain("\r");
+    expect(nonTermOut.text()).not.toContain("\x1b");
+
     // The check log is identical in both cases and never contains the running line.
     expect(termLog).toBe(nonTermLog);
     expect(termLog).not.toContain("running  ");
     expect(termLog).not.toContain("\r");
     expect(termLog).not.toContain("\x1b");
+  });
+
+  it("clears the running line before warning on stderr if writing the log fails mid-check", () => {
+    const { dir, record } = adoptedPython("clean");
+    const logPath = join(dir, LOG_REL);
+    let logWrites = 0;
+    const failingFs: FileSystem = {
+      ...nodeFileSystem,
+      writeText(path, text) {
+        if (path === logPath) {
+          logWrites += 1;
+          if (logWrites >= 3) throw new Error("ENOSPC");
+        }
+        nodeFileSystem.writeText(path, text);
+      },
+    };
+    const events: string[] = [];
+    const output: Output = {
+      isTerminal: true,
+      write(text) {
+        events.push(`out:${text}`);
+      },
+      writeError(text) {
+        events.push(`err:${text}`);
+      },
+    };
+
+    const result = main(["check"], {
+      version: record.kitVersion,
+      cwd: dir,
+      ports: { fs: failingFs, runner: replayPython(record.steps), output, clock: { now: () => 0 } },
+    });
+
+    expect(result.exitCode).toBe(0);
+    const errIndex = events.findIndex((entry) => entry.startsWith("err:"));
+    expect(errIndex).toBeGreaterThan(0);
+    expect(events[errIndex - 2]).toBe("out:running  ruff format --check");
+    expect(events[errIndex - 1]).toBe(`out:${CLEAR}`);
+    expect(events[errIndex]).toBe(
+      "err:numenor check: could not write the check log (ENOSPC); failing steps are printed in full.\n",
+    );
+    expect(events[errIndex + 1]).toBe("out:passed   ruff format --check (0.0 s)\n");
   });
 
   it("replaces `running  <name>` with the FAILED line and failure details on a failing step", () => {
