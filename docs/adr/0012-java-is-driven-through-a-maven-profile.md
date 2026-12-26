@@ -4,11 +4,13 @@
 
 **Update (2026-12-15):** after running the tools (ticket 02 of the Java preset): `init` refuses a project without JSpecify on its compile classpath, or with Lombok or MapStruct's processor only on the classpath; the Error Prone step starts with `clean`; and the check removes its compiled architecture test.
 
+**Update (2026-12-26):** there is no CI job for the check (ticket 13 of the Java preset). Isengard runs it before it opens a pull request.
+
 Python pins its tools in the `numenor` dependency group and TypeScript in `devDependencies` (ADR 0002). Java has no such place: plugin versions and compiler flags live in the build file. Error Prone is not a goal at all but `maven-compiler-plugin` configuration, so a command-line flag cannot add it (research §1).
 
 Maven first. `init` adds a `numenor` profile to `pom.xml`, between Númenor markers, never active by default. It holds the pinned plugin versions and their configuration; the config files it points at (`checkstyle.xml`, the Error Prone flags) are in `.numenor/`. `numenor check` runs each step as `mvn -B -ntp -Pnumenor <goal>` in the project folder, using the project's `mvnw` when it has one and `mvn` from the path otherwise; `init` does not create a wrapper. The marked region and `.numenor/` are kit-owned: the check compares them with what the installed kit generates, and `upgrade` rewrites them.
 
-The profile keeps the project's own `mvn package`, its IDE import and its CI build free of the stricter compiler and of baselines they know nothing of, the same reason the kit's `tsconfig` is used only by the check (ADR 0010). It also means the check does not run in a CI that builds with its own fixed Maven command. For now the check runs on a laptop or in an agent's session through `npm run check`. A separate CI workflow for it is a later ticket.
+The profile keeps the project's own `mvn package`, its IDE import and its CI build free of the stricter compiler and of baselines they know nothing of, the same reason the kit's `tsconfig` is used only by the check (ADR 0010). It also means the check does not run in a CI that builds with its own fixed Maven command. The check runs on a laptop or in an agent's session through `npm run check`, and Isengard runs the same command before it opens a ticket's pull request.
 
 The preset constrains the tools it runs. It never constrains the project's own dependencies or build: the parent pom, Spring Boot, JUnit 5 or 6, Lombok, MapStruct and the compile target stay the project's.
 
@@ -35,9 +37,10 @@ A project still needs a minimal `package.json` for `npm run check`, as Python pr
 - **Edit the project's plugin configuration in place** (no profile): rejected; the strict compiler would then apply to the project's own build, and the check could not tell the kit's configuration from the project's.
 - **Generate a Maven wrapper at adoption**: rejected; a project without one does not need it, so it would be a build file nobody asked for.
 - **Make the check part of the project's CI build** (bind the plugins to `verify` outside a profile): rejected for now; the baselines and the stricter compiler would then apply to a pipeline the project may not own.
+- **A separate CI workflow for the check**: rejected; it would be a second pipeline to maintain in every project, next to one the project may not own, for a check that Isengard already runs before a pull request. The cost: nothing blocks a pull request made outside Isengard whose author skipped the check.
 - **Let `init` add JSpecify to the project's dependencies**: rejected; the kit never edits the project's own dependencies. A missing JUnit Jupiter is refused the same way.
 - **A separate build directory for the profile** (`target/numenor`), so that no class is left behind: rejected; ArchUnit then does not recognise the test classes, and the project's own tests fail the layer rules.
 
 ## Decision
 
-Maven first, `mvn` or the project's `mvnw`, the `numenor` profile, single module. The check runs locally and in agent sessions; a CI job is a later, separate change.
+Maven first, `mvn` or the project's `mvnw`, the `numenor` profile, single module. The check runs locally, in agent sessions and in Isengard before a pull request; there is no CI job for it.

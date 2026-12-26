@@ -4,7 +4,11 @@
 
 **Blocked by:** 07
 
-**Status:** ready-for-human
+**Status:** done
 
 - [ ] Both upgrades change only kit-owned files, baselines and dependency files, and their checks pass
 - [ ] A Lombok `@NonNull` constructor compiles under the profile
+
+## Comments
+
+- Closed on 2026-12-26 without checking the upgrades, so the boxes stay unticked. Both projects are followed up outside this repository, and go straight to 0.5.1. The Lombok `@NonNull` fix itself is covered by the real-tools Java test and by the fresh install from npm of 0.5.0.
