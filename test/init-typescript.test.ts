@@ -593,7 +593,6 @@ describe("numenor init --typescript when the check fails", () => {
 
   it("prints the absolute check log path when init's check fails in a subfolder", () => {
     const dir = repo({
-      ".gitignore": "node_modules/\n",
       "README.md": "root\n",
       "tool/package.json": manifest("^6.0.3", { scripts: { test: "vitest run" } }),
     });
