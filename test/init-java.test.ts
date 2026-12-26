@@ -1,7 +1,15 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { readJavaKit } from "../src/adapters/kit.ts";
 import { generateJavaNumenorDir } from "../src/core/languages/java/kit-files.ts";
@@ -662,6 +670,37 @@ describe("numenor init --java on a clean project", () => {
       package: "com.myapp",
       legacyModules: ["src/main/java/com/myapp/Old.java"],
     });
+    const expectedLog = join(realpathSync(serviceDir), "node_modules/.cache/numenor/check.log");
+    expect(isAbsolute(expectedLog)).toBe(true);
+    expect(result.stdout).toContain(`Full output: ${expectedLog}\n`);
+    expect(existsSync(expectedLog)).toBe(true);
+  });
+
+  it("prints the absolute check log path when init's check fails in a subfolder", () => {
+    const dir = repo({
+      "README.md": "monorepo\n",
+      "service/pom.xml": SIMPLE_POM,
+      "service/src/main/java/com/myapp/App.java": "package com.myapp;\npublic class App {}\n",
+    });
+    const serviceDir = join(dir, "service");
+    const base = fakeMaven();
+    const runner: ProcessRunner = {
+      run(command, args, cwd) {
+        if (args.includes("-DexcludedGroups=numenor-architecture")) {
+          return { exitCode: 1, stdout: "test failure\n", stderr: "" };
+        }
+        return base.runner.run(command, args, cwd);
+      },
+    };
+    const result = main(FLAGS, { version: "0.4.0", cwd: serviceDir, ports: { runner } });
+    const expectedLog = join(realpathSync(serviceDir), "node_modules/.cache/numenor/check.log");
+
+    expect(result.exitCode).toBe(0);
+    expect(isAbsolute(expectedLog)).toBe(true);
+    expect(result.stdout).toContain(`Full output: ${expectedLog}\n`);
+    expect(result.stdout).toContain(`see ${expectedLog} for the full output.`);
+    expect(existsSync(expectedLog)).toBe(true);
+    expect(readFileSync(expectedLog, "utf8")).toContain("test failure");
   });
 
   it("ignores commented-out <modules> and accepts org.mapstruct:mapstruct runtime dependency without annotationProcessorPaths", () => {

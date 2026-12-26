@@ -6,11 +6,12 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { nodeFileSystem } from "../src/adapters/filesystem.ts";
 import type { Clock, FileSystem, Output, ProcessRunner, RunResult } from "../src/core/ports.ts";
@@ -1146,5 +1147,115 @@ describe("running line in a terminal", () => {
     expect(nonTermOut.text()).not.toContain("\r");
     expect(nonTermOut.text()).not.toContain("\x1b");
     expect(termLog).toBe(nonTermLog);
+  });
+});
+
+describe("check log path in subfolder projects", () => {
+  function adoptedSubfolderPython(project: string) {
+    const record = capturedPython(project);
+    const repoDir = mkdtempSync(join(tmpdir(), "numenor-check-sub-"));
+    temps.push(repoDir);
+    const sub = join(repoDir, "packages/app");
+    cpSync(join(here, "fixtures/projects", project), sub, { recursive: true });
+    writeFiles(repoDir, { "README.md": "# monorepo\n" });
+    sh(repoDir, "git", "init", "-q", "-b", "main");
+    sh(repoDir, "git", "config", "user.email", "t@example.com");
+    sh(repoDir, "git", "config", "user.name", "t");
+    sh(repoDir, "git", "add", "-A");
+    sh(repoDir, "git", "commit", "-q", "-m", "start");
+    const init = main(["init", "--python", "--pattern", "hexagonal", "--package", "myapp"], {
+      version: record.kitVersion,
+      cwd: sub,
+      ports: { runner: replayPython(record.initSteps, record.typeBaseline) },
+    });
+    expect(init.exitCode).toBe(0);
+    return { repoDir, sub, record };
+  }
+
+  function extractPrintedLogPath(stdout: string): string {
+    const match = /^Full output: (.+)$/m.exec(stdout);
+    expect(match).not.toBeNull();
+    return match?.[1] ?? "";
+  }
+
+  it("prints the absolute path of the written check log from the subfolder or a folder inside it", () => {
+    const { sub, record } = adoptedSubfolderPython("clean");
+    const expectedLog = join(realpathSync(sub), LOG_REL);
+
+    const fromProject = main(["check"], {
+      version: record.kitVersion,
+      cwd: sub,
+      ports: { runner: replayPython(record.steps), clock: { now: () => 0 } },
+    });
+    expect(fromProject.exitCode).toBe(0);
+    const projectPrinted = extractPrintedLogPath(fromProject.stdout);
+    expect(isAbsolute(projectPrinted)).toBe(true);
+    expect(projectPrinted).toBe(expectedLog);
+    expect(existsSync(projectPrinted)).toBe(true);
+    expect(readFileSync(projectPrinted, "utf8")).toContain("All 10 steps passed, 1 skipped.");
+
+    const nested = join(sub, "myapp/nested");
+    mkdirSync(nested, { recursive: true });
+    const fromNested = main(["check"], {
+      version: record.kitVersion,
+      cwd: nested,
+      ports: { runner: replayPython(record.steps), clock: { now: () => 0 } },
+    });
+    expect(fromNested.exitCode).toBe(0);
+    const nestedPrinted = extractPrintedLogPath(fromNested.stdout);
+    expect(isAbsolute(nestedPrinted)).toBe(true);
+    expect(nestedPrinted).toBe(expectedLog);
+    expect(existsSync(nestedPrinted)).toBe(true);
+  });
+
+  it("prints the absolute check log path with --verbose from a subfolder or inside it", () => {
+    const { sub, record } = adoptedSubfolderPython("clean");
+    const expectedLog = join(realpathSync(sub), LOG_REL);
+
+    const fromProject = main(["check", "--verbose"], {
+      version: record.kitVersion,
+      cwd: sub,
+      ports: { runner: replayPython(record.steps), clock: { now: () => 0 } },
+    });
+    expect(fromProject.exitCode).toBe(0);
+    expect(extractPrintedLogPath(fromProject.stdout)).toBe(expectedLog);
+
+    const nested = join(sub, "myapp");
+    const fromNested = main(["check", "--verbose"], {
+      version: record.kitVersion,
+      cwd: nested,
+      ports: { runner: replayPython(record.steps), clock: { now: () => 0 } },
+    });
+    expect(fromNested.exitCode).toBe(0);
+    expect(extractPrintedLogPath(fromNested.stdout)).toBe(expectedLog);
+    expect(existsSync(expectedLog)).toBe(true);
+  });
+
+  it("keeps the relative check log path at the repository root, even from a folder inside it or with --verbose", () => {
+    const { dir, record } = adoptedPython("clean");
+
+    const fromRoot = main(["check"], {
+      version: record.kitVersion,
+      cwd: dir,
+      ports: { runner: replayPython(record.steps), clock: { now: () => 0 } },
+    });
+    expect(fromRoot.exitCode).toBe(0);
+    expect(extractPrintedLogPath(fromRoot.stdout)).toBe(LOG_REL);
+
+    const fromNested = main(["check"], {
+      version: record.kitVersion,
+      cwd: join(dir, "myapp"),
+      ports: { runner: replayPython(record.steps), clock: { now: () => 0 } },
+    });
+    expect(fromNested.exitCode).toBe(0);
+    expect(extractPrintedLogPath(fromNested.stdout)).toBe(LOG_REL);
+
+    const verbose = main(["check", "--verbose"], {
+      version: record.kitVersion,
+      cwd: dir,
+      ports: { runner: replayPython(record.steps), clock: { now: () => 0 } },
+    });
+    expect(verbose.exitCode).toBe(0);
+    expect(extractPrintedLogPath(verbose.stdout)).toBe(LOG_REL);
   });
 });

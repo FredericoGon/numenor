@@ -349,6 +349,7 @@ function summary(
   counts: TypescriptBaselineCounts,
   existedBefore: ReadonlySet<string>,
   checkResults: readonly StepResult[],
+  location: ProjectLocation,
 ): string {
   const lines = [
     "Númenor adopted (TypeScript).",
@@ -360,7 +361,7 @@ function summary(
     `Architecture: ${String(plan.legacyModules.length)} legacy modules in numenor.json.`,
     `Baselines: ${String(counts.lint)} lint violations, ${String(counts.format)} unformatted files, ${String(counts.types)} type errors.`,
     "",
-    ...adoptionCheckSection(checkResults, USUAL_CAUSES),
+    ...adoptionCheckSection(checkResults, USUAL_CAUSES, location),
   ];
   if (plan.notes.length > 0) lines.push("", ...plan.notes);
   if (plan.leftAlone.length > 0) {
@@ -405,11 +406,11 @@ function runTypescriptInit(
   const counts = recordBaselinesOrRefuse(ports, root);
   const settings = readProjectSettings(ports, root);
   if (typeof settings === "string") throw new Refusal(`the files were written, but ${settings}`);
-  const { results } = runCheckSteps(root, kitVersion, settings, undo.unwrapped);
+  const { results } = runCheckSteps(location, kitVersion, settings, undo.unwrapped);
   const warnings = writeWarnings(ports, root, undo.written());
   return {
     exitCode: 0,
-    stdout: `\n${withWarnings(summary(plan, docs, counts, existedBefore, results), warnings)}`,
+    stdout: `\n${withWarnings(summary(plan, docs, counts, existedBefore, results, location), warnings)}`,
     stderr: "",
   };
 }

@@ -1,11 +1,17 @@
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { FileSystem } from "./ports.ts";
+import { pathFromRoot, type ProjectLocation } from "./project-folder.ts";
 
 /** Relative path of the check log inside a project folder. */
 export const CHECK_LOG_PATH = "node_modules/.cache/numenor/check.log";
 
 /** Relative path of the file that makes git ignore the check log's folder, as pytest and Ruff do for their caches. */
 export const CHECK_LOG_GITIGNORE_PATH = "node_modules/.cache/numenor/.gitignore";
+
+/** Path of the check log to print: relative at the repository root, absolute in a subfolder. */
+export function printedCheckLogPath(location: ProjectLocation): string {
+  return pathFromRoot(location) === "" ? CHECK_LOG_PATH : resolve(location.folder, CHECK_LOG_PATH);
+}
 
 function errorReason(error: unknown): string {
   if (error instanceof Error && error.message !== "") return error.message;

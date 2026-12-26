@@ -1,7 +1,15 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ProcessRunner } from "../src/core/ports.ts";
 import {
@@ -581,6 +589,22 @@ describe("numenor init --typescript when the check fails", () => {
 
     expect(result.stdout).toContain("an ESLint config");
     expect(result.stdout).not.toContain("a `test` script that fails");
+  });
+
+  it("prints the absolute check log path when init's check fails in a subfolder", () => {
+    const dir = repo({
+      "README.md": "root\n",
+      "tool/package.json": manifest("^6.0.3", { scripts: { test: "vitest run" } }),
+    });
+    const sub = join(dir, "tool");
+    const result = init(sub, FLAGS, failing("test"));
+    const expectedLog = join(realpathSync(sub), "node_modules/.cache/numenor/check.log");
+
+    expect(result.exitCode).toBe(0);
+    expect(isAbsolute(expectedLog)).toBe(true);
+    expect(result.stdout).toContain(`Full output: ${expectedLog}\n`);
+    expect(result.stdout).toContain(`see ${expectedLog} for the full output.`);
+    expect(existsSync(expectedLog)).toBe(true);
   });
 
   it("prints the check step lines before the summary and writes the check log", () => {
