@@ -103,4 +103,4 @@ The shared hexagonal page gets one added line (the Java packages, `interface` po
 
 ## 5. Decisions
 
-ADRs 0012 to 0015 hold them. Still not built: a CI job for the check, Gradle, multi-module builds, SpotBugs and PMD.
+ADRs 0012 to 0015 hold them. A CI job for the check was decided against (ADR 0012). Still not built: Gradle, multi-module builds, SpotBugs and PMD.

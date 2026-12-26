@@ -80,7 +80,7 @@ As before: core logic through the core's interface with in-memory fakes; command
 - SpotBugs and PMD (ADR 0013), NullAway's JSpecify mode.
 - Choosing the project's test framework or version.
 - Mapping a project's existing packages onto the layers, and absorbing a project's own ArchUnit test into the kit's.
-- A CI job for the check (ticket 13).
+- A CI job for the check (ticket 13, decided against: ADR 0012).
 - Creating a Maven wrapper.
 - Git hooks and CI templates.
 
