@@ -131,6 +131,8 @@ function formatSummaryLines(results: readonly StepResult[], totalMs: number): st
 
 export interface CheckReporterOptions {
   readonly verbose?: boolean;
+  /** Path printed after `Full output:`. Defaults to `CHECK_LOG_PATH`. */
+  readonly logPath?: string;
 }
 
 export function createCheckReporter(
@@ -139,6 +141,7 @@ export function createCheckReporter(
   options?: CheckReporterOptions,
 ): CheckReporter {
   const verbose = options?.verbose ?? false;
+  const logPath = options?.logPath ?? CHECK_LOG_PATH;
   const isTerminal = output.isTerminal;
   let showingRunningLine = false;
   let warned = false;
@@ -183,7 +186,7 @@ export function createCheckReporter(
     finished(results, totalMs) {
       const summary = formatSummaryLines(results, totalMs);
       warnIfFailed(log.append(`${summary.join("\n")}\n`));
-      const lines = log.available ? [...summary, `Full output: ${CHECK_LOG_PATH}`] : summary;
+      const lines = log.available ? [...summary, `Full output: ${logPath}`] : summary;
       output.write(`${verbose ? "" : "\n"}${lines.join("\n")}\n`);
     },
   };

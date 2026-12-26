@@ -7,7 +7,7 @@ import { recordWrites, refusedResult, type UndoRecorder } from "../../init-undo.
 import { failureDetail } from "../../failure-detail.ts";
 import { indentOf, jsonObject, Refusal, type InitResult } from "../../init-support.ts";
 import type { Ports } from "../../ports.ts";
-import { initFolder } from "../../project-folder.ts";
+import { initFolder, type ProjectLocation } from "../../project-folder.ts";
 import { serializeSettings } from "../../settings.ts";
 import { NUMENOR_PACKAGE, uncommittedChangesProblem } from "../../uncommitted-changes.ts";
 import { JavaToolFailure, recordJavaBaselines, type JavaBaselineCounts } from "./baselines.ts";
@@ -225,6 +225,7 @@ function summary(
   docs: readonly WrittenFile[],
   existedBefore: ReadonlySet<string>,
   checkResults: readonly StepResult[],
+  location: ProjectLocation,
 ): string {
   const lines = [
     "Númenor adopted (Java).",
@@ -236,7 +237,7 @@ function summary(
     `Architecture: ${String(plan.legacyModules.length)} legacy modules in numenor.json.`,
     `Baselines: ${String(counts.lint)} lint violations, ${String(counts.format)} unformatted files.`,
     "",
-    ...adoptionCheckSection(checkResults, USUAL_CAUSES),
+    ...adoptionCheckSection(checkResults, USUAL_CAUSES, location),
   ];
   if (plan.notes.length > 0) lines.push("", ...plan.notes);
   if (plan.leftAlone.length > 0) {
@@ -343,11 +344,11 @@ function runJavaInit(
   if (typeof writtenSettings === "string") {
     throw new Refusal(`the files were written, but ${writtenSettings}`);
   }
-  const { results } = runCheckSteps(root, kitVersion, writtenSettings, undo.unwrapped);
+  const { results } = runCheckSteps(location, kitVersion, writtenSettings, undo.unwrapped);
   const warnings = writeWarnings(ports, root, undo.written());
   return {
     exitCode: 0,
-    stdout: `\n${withWarnings(summary(plan, counts, docs, existedBefore, results), warnings)}`,
+    stdout: `\n${withWarnings(summary(plan, counts, docs, existedBefore, results, location), warnings)}`,
     stderr: "",
   };
 }

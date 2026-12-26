@@ -6,10 +6,13 @@ The log stays where it is; only the printed path changes. `CHECK_LOG_PATH` is st
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] In a subfolder project, the printed path is absolute and names the file that was written, whether the check ran from the project folder or from a folder inside it
-- [ ] The same holds with `--verbose`, and for a failed check at the end of `init`
-- [ ] At the repository root the output is unchanged
+- [x] In a subfolder project, the printed path is absolute and names the file that was written, whether the check ran from the project folder or from a folder inside it
+- [x] The same holds with `--verbose`, and for a failed check at the end of `init`
+- [x] At the repository root the output is unchanged
 
 ## Comments
+
+- Added `printedCheckLogPath(location)` in `src/core/check-log.ts` using `pathFromRoot(location) === ""` to keep `CHECK_LOG_PATH` at the repository root and `resolve(location.folder, CHECK_LOG_PATH)` in a subfolder. `CHECK_LOG_PATH` stays relative for the log writer and loosening guard.
+- Passed `ProjectLocation` into `runCheckSteps` and `adoptionCheckSection` so `numenor check` (normal and `--verbose`) and all three languages' `init` commands print the same path.

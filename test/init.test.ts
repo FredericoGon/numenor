@@ -1,7 +1,15 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ProcessRunner, RunResult } from "../src/core/ports.ts";
 import { main } from "../src/entrypoints/main.ts";
@@ -799,5 +807,26 @@ describe("numenor in a subfolder of its repository", () => {
     const grown = run();
     expect(grown.exitCode).toBe(1);
     expect(grown.stdout).toContain("FAILED   loosening guard");
+  });
+
+  it("prints the absolute check log path on a failed check at the end of init", () => {
+    const { sub } = inSubfolder();
+    const base = fakeUv();
+    const runner: ProcessRunner = {
+      run: (command, args, cwd) =>
+        args.includes("lint-imports")
+          ? { exitCode: 1, stdout: "contract broken\n", stderr: "" }
+          : base.runner.run(command, args, cwd),
+    };
+
+    const result = init(sub, FLAGS, { runner, calls: base.calls });
+    const expectedLog = join(realpathSync(sub), "node_modules/.cache/numenor/check.log");
+
+    expect(result.exitCode).toBe(0);
+    expect(isAbsolute(expectedLog)).toBe(true);
+    expect(result.stdout).toContain(`Full output: ${expectedLog}\n`);
+    expect(result.stdout).toContain(`see ${expectedLog} for the full output.`);
+    expect(existsSync(expectedLog)).toBe(true);
+    expect(readFileSync(expectedLog, "utf8")).toContain("contract broken");
   });
 });

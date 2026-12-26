@@ -7,7 +7,7 @@ import { recordWrites, refusedResult, type UndoRecorder } from "../../init-undo.
 import { failureDetail } from "../../failure-detail.ts";
 import { indentOf, jsonObject, Refusal, type InitResult } from "../../init-support.ts";
 import type { Ports } from "../../ports.ts";
-import { initFolder } from "../../project-folder.ts";
+import { initFolder, type ProjectLocation } from "../../project-folder.ts";
 import { serializeSettings } from "../../settings.ts";
 import { uncommittedChangesProblem } from "../../uncommitted-changes.ts";
 import { pythonAdoptionDocs } from "./docs.ts";
@@ -277,6 +277,7 @@ function summary(
   docs: readonly WrittenFile[],
   existedBefore: ReadonlySet<string>,
   checkResults: readonly StepResult[],
+  location: ProjectLocation,
 ): string {
   const lines = [
     "Númenor adopted.",
@@ -293,7 +294,7 @@ function summary(
     `  types: ${String(counts.types)} entries in .basedpyright/baseline.json`,
     `  architecture: ${String(plan.legacyModules)} legacy modules in numenor.json`,
   );
-  lines.push("", ...adoptionCheckSection(checkResults, USUAL_CAUSES));
+  lines.push("", ...adoptionCheckSection(checkResults, USUAL_CAUSES, location));
   if (plan.notes.length > 0) lines.push("", ...plan.notes);
   if (plan.leftAlone.length > 0) {
     lines.push("", "Found and left alone (remove or keep them knowingly):");
@@ -362,11 +363,11 @@ function runPythonInit(
   for (const doc of docs) ports.fs.writeText(join(root, doc.path), doc.text);
   const settings = readProjectSettings(ports, root);
   if (typeof settings === "string") throw new Refusal(`the files were written, but ${settings}`);
-  const { results } = runCheckSteps(root, kitVersion, settings, undo.unwrapped);
+  const { results } = runCheckSteps(location, kitVersion, settings, undo.unwrapped);
   const warnings = writeWarnings(ports, root, undo.written());
   return {
     exitCode: 0,
-    stdout: `\n${withWarnings(summary(plan, counts, docs, existedBefore, results), warnings)}`,
+    stdout: `\n${withWarnings(summary(plan, counts, docs, existedBefore, results, location), warnings)}`,
     stderr: "",
   };
 }

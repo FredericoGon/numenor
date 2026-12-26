@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { createCheckLog } from "./check-log.ts";
+import { createCheckLog, printedCheckLogPath } from "./check-log.ts";
 import { createCheckReporter, type CheckReporter } from "./check-reporter.ts";
 import { evaluateLooseningGuard, formatLooseningFailure } from "./loosening.ts";
 import {
@@ -15,7 +15,7 @@ export type { StepResult } from "./languages/language.ts";
 import type { Clock, Ports } from "./ports.ts";
 import { hasCommonSettings, INCOMPLETE_SETTINGS, type LanguageSettings } from "./settings.ts";
 import { describeStale } from "./stale-entry.ts";
-import { findProject } from "./project-folder.ts";
+import { findProject, type ProjectLocation } from "./project-folder.ts";
 
 export interface CheckResult {
   readonly exitCode: 0 | 1;
@@ -93,14 +93,19 @@ function differingFiles(
   return [...files, ...extra];
 }
 
-/** Runs every step of the check in the project at `root`. */
+/** Runs every step of the check in the project at `location.folder`. */
 export function runCheckSteps(
-  root: string,
+  location: ProjectLocation,
   kitVersion: string,
   settings: LanguageSettings,
   ports: Ports,
-  reporter: CheckReporter = createCheckReporter(ports.output, createCheckLog(ports.fs, root)),
+  reporter: CheckReporter = createCheckReporter(
+    ports.output,
+    createCheckLog(ports.fs, location.folder),
+    { logPath: printedCheckLogPath(location) },
+  ),
 ): { readonly results: StepResult[] } {
+  const root = location.folder;
   const results: StepResult[] = [];
   const language = languageOf(ports.languages, settings);
   const checkStart = ports.clock.now();
@@ -357,18 +362,19 @@ export function check(
       stderr: `numenor check: unknown option ${parsed}\n${suffix}`,
     };
   }
-  const root = findProject(ports, cwd)?.folder;
-  if (root === undefined) {
+  const location = findProject(ports, cwd);
+  if (location === undefined) {
     return { exitCode: 1, stdout: "", stderr: "numenor check: not inside a git repository\n" };
   }
-  const settings = readProjectSettings(ports, root);
+  const settings = readProjectSettings(ports, location.folder);
   if (typeof settings === "string") {
     return { exitCode: 1, stdout: "", stderr: `numenor check: ${settings}\n` };
   }
-  const reporter = createCheckReporter(ports.output, createCheckLog(ports.fs, root), {
+  const reporter = createCheckReporter(ports.output, createCheckLog(ports.fs, location.folder), {
     verbose: parsed.verbose,
+    logPath: printedCheckLogPath(location),
   });
-  const { results } = runCheckSteps(root, kitVersion, settings, ports, reporter);
+  const { results } = runCheckSteps(location, kitVersion, settings, ports, reporter);
   const failed = results.some((result) => !result.ok);
   return { exitCode: failed ? 1 : 0, stdout: "", stderr: "" };
 }
