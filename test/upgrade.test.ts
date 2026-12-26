@@ -200,12 +200,12 @@ describe("numenor upgrade", () => {
     expect(check).toMatchObject({ exitCode: 0 });
   });
 
-  it("fails the loosening guard when the same growth comes with a source change", () => {
+  it("explains a mixed upgrade with a source change and lists suppressions with undo advice", () => {
     const dir = adoptedOnMain();
     run(dir, "0.2.0", KIT_V2, strict, "upgrade");
     writeFileSync(
       join(dir, "myapp/legacy.py"),
-      `${readFileSync(join(dir, "myapp/legacy.py"), "utf8")}\n`,
+      `${readFileSync(join(dir, "myapp/legacy.py"), "utf8")}\n# noqa: F401\n`,
     );
     sh(dir, "add", "-A");
     sh(dir, "commit", "-q", "-m", "upgrade and edit");
@@ -214,6 +214,15 @@ describe("numenor upgrade", () => {
 
     expect(check.exitCode).toBe(1);
     expect(check.stdout).toContain("FAILED   loosening guard");
+    expect(check.stdout).toContain("upgrades Númenor from 0.1.0 to 0.2.0");
+    expect(check.stdout).toContain("another file: myapp/legacy.py.");
+    expect(check.stdout).toContain(
+      "Put the upgrade on a branch of its own, merge it first, then bring this branch up to date.",
+    );
+    expect(check.stdout).not.toContain(".numenor/:");
+    expect(check.stdout).toContain("  format baseline: added myapp/legacy.py");
+    expect(check.stdout).toContain('  suppression: added myapp/legacy.py "# noqa: F401"');
+    expect(check.stdout).toContain("Undo the loosening");
   });
 
   it("changes only kit-owned files and baselines", () => {

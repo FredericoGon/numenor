@@ -10,6 +10,7 @@ import {
 } from "../src/core/languages/java/baselines.ts";
 import { findJavaSuppressions, javaLoosenings } from "../src/core/languages/java/loosening.ts";
 import { NUMENOR_END, NUMENOR_START } from "../src/core/languages/java/pom-text.ts";
+import { looseningFingerprint } from "../src/core/loosening.ts";
 import type { ProcessRunner, RunResult } from "../src/core/ports.ts";
 import { main } from "../src/entrypoints/main.ts";
 
@@ -648,8 +649,11 @@ describe(
       writeFileSync(csPath, `${readFileSync(csPath, "utf8")}\n<!-- edited -->\n`);
       const csFail = run(dir, "check");
       expect(csFail.exitCode).toBe(1);
-      expect(csFail.stdout).toContain("loosening guard: FAILED");
-      expect(csFail.stdout).toContain("kit file: changed .numenor/checkstyle.xml");
+      expect(csFail.stdout).toContain(
+        'loosening guard: FAILED. Standards were loosened compared with base branch "main":',
+      );
+      expect(csFail.stdout).toContain("  kit file: changed .numenor/checkstyle.xml");
+      expect(csFail.stdout).toContain("Undo the loosening");
 
       const dirPom = adoptedOnBranch();
       const pomPath = join(dirPom, "pom.xml");
@@ -861,7 +865,66 @@ describe(
       });
       const mixedCheck = run(dir, "check");
       expect(mixedCheck.stdout).toContain("FAILED   loosening guard");
-      expect(mixedCheck.stdout).toContain("pom.xml: changed marked numenor profile");
+      expect(mixedCheck.stdout).toContain(
+        'loosening guard: FAILED. This branch upgrades Númenor from 0.4.0 to 0.5.0 compared with base branch "main" and also changes another file: src/main/java/com/myapp/core/Greeting.java.',
+      );
+      expect(mixedCheck.stdout).toContain(
+        "Put the upgrade on a branch of its own, merge it first, then bring this branch up to date.",
+      );
+      expect(mixedCheck.stdout).toContain("  .numenor/: 1 file changed");
+      expect(mixedCheck.stdout).not.toContain("kit file: changed .numenor/README.md");
+      expect(mixedCheck.stdout).toContain("  pom.xml: changed marked numenor profile");
+      expect(mixedCheck.stdout).toContain("Undo the other loosenings");
+    });
+
+    it("omits undo advice on a Java mixed upgrade with only .numenor/ edits, lists suppressions, and accepts pre-existing approvals", () => {
+      const dir = adoptedOnBranch();
+      const readmePath = join(dir, ".numenor/README.md");
+      writeFileSync(
+        readmePath,
+        readFileSync(readmePath, "utf8").replace("Númenor 0.4.0", "Númenor 0.5.0"),
+      );
+      const csPath = join(dir, ".numenor/checkstyle.xml");
+      writeFileSync(csPath, `${readFileSync(csPath, "utf8")}\n<!-- upgraded -->\n`);
+      const sourceFile = "src/main/java/com/myapp/core/Greeting.java";
+      write(dir, {
+        [sourceFile]:
+          "package com.myapp.core;\n\npublic record Greeting(String text) { /* x */ }\n",
+      });
+
+      const mixed = run(dir, "check");
+      expect(mixed.exitCode).toBe(1);
+      expect(mixed.stdout).toContain(
+        [
+          `loosening guard: FAILED. This branch upgrades Númenor from 0.4.0 to 0.5.0 compared with base branch "main" and also changes another file: ${sourceFile}.`,
+          "Put the upgrade on a branch of its own, merge it first, then bring this branch up to date.",
+          "  .numenor/: 2 files changed",
+        ].join("\n"),
+      );
+      expect(mixed.stdout).not.toContain("kit file: changed .numenor/");
+      expect(mixed.stdout).not.toContain("Undo ");
+
+      // A pre-existing approval computed over the individual kit-file loosenings is still accepted.
+      const fp = looseningFingerprint([
+        "kit file: changed .numenor/README.md",
+        "kit file: changed .numenor/checkstyle.xml",
+      ]);
+      write(dir, { "docs/adr/0002-loosen-mixed.md": `# Loosen\n\nNúmenor-loosening: ${fp}\n` });
+      expect(run(dir, "check").stdout).toContain("passed   loosening guard");
+      rmSync(join(dir, "docs/adr/0002-loosen-mixed.md"));
+
+      // Adding a suppression lists it on its own line with undo advice.
+      write(dir, {
+        [sourceFile]:
+          'package com.myapp.core;\n\n@SuppressWarnings("unchecked")\npublic record Greeting(String text) {}\n',
+      });
+      const withSuppression = run(dir, "check");
+      expect(withSuppression.exitCode).toBe(1);
+      expect(withSuppression.stdout).toContain("  .numenor/: 2 files changed");
+      expect(withSuppression.stdout).toContain(
+        `  suppression: added ${sourceFile} ${JSON.stringify('@SuppressWarnings("unchecked")')}`,
+      );
+      expect(withSuppression.stdout).toContain("Undo the other loosening");
     });
 
     it("catches -nowarn in a parent pom of the repository, and ignores one outside it", () => {

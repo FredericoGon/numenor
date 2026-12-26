@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { createCheckLog } from "./check-log.ts";
 import { createCheckReporter, type CheckReporter } from "./check-reporter.ts";
-import { evaluateLooseningGuard } from "./loosening.ts";
+import { evaluateLooseningGuard, formatLooseningFailure } from "./loosening.ts";
 import {
   findLanguage,
   languageOf,
@@ -307,11 +307,7 @@ export function runCheckSteps(
     reporter.stepFinished({
       result,
       durationMs: elapsedMs(ports.clock, looseningStart),
-      explanations: [
-        `${LOOSENING_GUARD_NAME}: FAILED. Standards were loosened compared with base branch "${loosening.baseBranch}":`,
-        ...loosening.loosenings.map((item) => `  ${item}`),
-        'Undo the loosening (only a human approves deliberate loosenings with `numenor approve-loosening --reason "<why>"`).',
-      ],
+      explanations: formatLooseningFailure(LOOSENING_GUARD_NAME, loosening),
     });
   } else {
     const explanations =
