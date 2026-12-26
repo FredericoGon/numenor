@@ -23,6 +23,11 @@ const TYPE_BASELINE_FILE = ".basedpyright/baseline.json";
 /** A baseline file that does not exist, which makes basedpyright ignore the real one. */
 const NO_TYPE_BASELINE = ".basedpyright/none.json";
 
+/** Baseline files that `upgrade` may update for a Python project. */
+export function pythonBaselineFiles(ports: Ports, root: string): readonly string[] {
+  return [ruffConfigFor(ports, root).file, TYPE_BASELINE_FILE];
+}
+
 export const LINT_UNBASELINED = [
   ...UV_RUN,
   ...["ruff", "check", "--config", UNBASELINED_CONFIG, "--output-format", "json"],

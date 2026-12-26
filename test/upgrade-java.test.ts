@@ -494,6 +494,7 @@ describe("numenor upgrade on a Java project", { timeout: 30_000 }, () => {
     expect(result.stdout).toContain("  .numenor/checkstyle.xml");
     expect(result.stdout).toContain("  .numenor/versions.json");
     expect(result.stdout).toContain("  pom.xml (numenor profile)");
+    expect(result.stdout).not.toContain("Changed baseline files:");
     expect(result.stdout).toContain("no baseline grew");
 
     expect(readFileSync(join(dir, ".numenor/README.md"), "utf8")).toContain("Númenor 0.5.0");
@@ -528,6 +529,17 @@ describe("numenor upgrade on a Java project", { timeout: 30_000 }, () => {
     const result = run(dir, "0.5.0", KIT_V2, strictRunner, "upgrade");
 
     expect(result).toMatchObject({ exitCode: 0, stderr: "" });
+    expect(result.stdout).toContain(
+      [
+        "  pom.xml (numenor profile)",
+        "",
+        "Changed baseline files:",
+        "  .numenor-baseline/format.json",
+        "  .numenor-baseline/lint.json",
+        "",
+        "Added ",
+      ].join("\n"),
+    );
     expect(result.stdout).toContain(
       "lint baseline: src/main/java/com/myapp/core/WarnIssues.java errorprone:MissingOverride",
     );
@@ -574,6 +586,7 @@ describe("numenor upgrade on a Java project", { timeout: 30_000 }, () => {
     const result = run(dir, "0.5.0", KIT_V2, nullAwayRunner, "upgrade");
 
     expect(result).toMatchObject({ exitCode: 0, stderr: "" });
+    expect(result.stdout).not.toContain("Changed baseline files:");
     expect(result.stdout).toContain("No baseline grew.");
     expect(result.stdout).not.toContain("finds no new violations");
     expect(result.stdout).toContain("2 violations that are never baselined");
@@ -695,6 +708,7 @@ describe("numenor upgrade on a Java project", { timeout: 30_000 }, () => {
 
     expect(result).toMatchObject({ exitCode: 0, stderr: "" });
     expect(result.stdout).toContain("  (none: already up to date)");
+    expect(result.stdout).not.toContain("Changed baseline files:");
     expect(result.stdout).toContain("no baseline grew");
     expect(sh(dir, "git", "status", "--porcelain", "--untracked-files=all")).toBe("");
   });

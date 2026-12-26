@@ -2,10 +2,15 @@ import { join } from "node:path";
 import type { CliResult } from "../../cli.ts";
 import { failureDetail } from "../../failure-detail.ts";
 import type { Ports } from "../../ports.ts";
-import { rewriteKitFolder, upgradeFailure, upgradeReport } from "../../upgrade-support.ts";
+import {
+  rewriteKitFolder,
+  trackChangedFiles,
+  upgradeFailure,
+  upgradeReport,
+} from "../../upgrade-support.ts";
 import { dependencyPins, generateNumenorDir } from "./kit-files.ts";
 import { pythonKit } from "./kit.ts";
-import { addNewViolations, ToolFailure } from "./ratchet.ts";
+import { addNewViolations, pythonBaselineFiles, ToolFailure } from "./ratchet.ts";
 import type { PythonSettings } from "./settings.ts";
 import { setStringArray } from "./toml-text.ts";
 
@@ -48,8 +53,14 @@ export function upgradePython(
     );
   }
   let added: string[];
+  let changedBaselines: string[];
   try {
-    added = addNewViolations(ports, root);
+    ({ result: added, changed: changedBaselines } = trackChangedFiles(
+      ports,
+      root,
+      pythonBaselineFiles(ports, root),
+      () => addNewViolations(ports, root),
+    ));
   } catch (error) {
     if (error instanceof ToolFailure) {
       return upgradeFailure(
@@ -59,5 +70,11 @@ export function upgradePython(
     throw error;
   }
 
-  return upgradeReport(kitVersion, changed, "uv.lock (uv lock)", added);
+  return upgradeReport({
+    kitVersion,
+    changed,
+    lock: "uv.lock (uv lock)",
+    changedBaselines,
+    added,
+  });
 }
