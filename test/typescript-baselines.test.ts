@@ -186,6 +186,7 @@ describe("TypeScript baselines (core, in-memory)", () => {
     const counts = recordTypescriptBaselines(portsOf(fs, runner), ROOT);
 
     expect(counts).toEqual({ lint: 2, format: 2, types: 3 });
+    expect(fs.readText(`${ROOT}/eslint-suppressions.json`)).toBe(`${ESLINT_SUPPRESSIONS}\n`);
     expect(fs.readText(`${ROOT}/.prettierignore`)).toBe(
       [
         "dist/",
@@ -334,12 +335,61 @@ describe("TypeScript baselines (core, in-memory)", () => {
     const run = runEslintStep(portsOf(badJsonFs, badJsonRunner), ROOT, eslintStep);
     expect(badJsonFs.exists(`${ROOT}/eslint-suppressions.pruned.tmp.json`)).toBe(false);
     expect(badJsonFs.readText(`${ROOT}/eslint-suppressions.json`)).toBe(ESLINT_SUPPRESSIONS);
-    expect(run.stale?.error).toContain("not valid JSON");
+    expect(run.stale?.error).toContain("eslint-suppressions.pruned.tmp.json is not valid JSON");
     expect(findStaleTypescript(portsOf(badJsonFs, badJsonRunner), ROOT, "lint", run)).toEqual({
       stale: [],
       error: run.stale?.error,
       runs: [],
     });
+  });
+
+  it("normalizes eslint-suppressions.json to two-space JSON with a final newline and names it on bad JSON", () => {
+    const compact = '{"src/core/bad.ts":{"no-var":{"count":1}}}';
+    const expected =
+      '{\n  "src/core/bad.ts": {\n    "no-var": {\n      "count": 1\n    }\n  }\n}\n';
+
+    const initFs = memoryFs({});
+    const initTools = scripted(
+      {
+        "--suppress-all": (f) => {
+          f.writeText(`${ROOT}/eslint-suppressions.json`, compact);
+          return { exitCode: 0, stdout: "", stderr: "" };
+        },
+      },
+      initFs,
+    );
+    recordTypescriptBaselines(portsOf(initFs, initTools.runner), ROOT);
+    expect(initFs.readText(`${ROOT}/eslint-suppressions.json`)).toBe(expected);
+
+    const upgradeFs = memoryFs({});
+    const upgradeTools = scripted(
+      {
+        "--suppress-all": (f) => {
+          f.writeText(`${ROOT}/eslint-suppressions.json`, compact);
+          return { exitCode: 0, stdout: "", stderr: "" };
+        },
+      },
+      upgradeFs,
+    );
+    addNewTypescriptViolations(portsOf(upgradeFs, upgradeTools.runner), ROOT);
+    expect(upgradeFs.readText(`${ROOT}/eslint-suppressions.json`)).toBe(expected);
+
+    const badFs = memoryFs({});
+    const badTools = scripted(
+      {
+        "--suppress-all": (f) => {
+          f.writeText(`${ROOT}/eslint-suppressions.json`, "{not json");
+          return { exitCode: 0, stdout: "", stderr: "" };
+        },
+      },
+      badFs,
+    );
+    expect(() => recordTypescriptBaselines(portsOf(badFs, badTools.runner), ROOT)).toThrow(
+      "eslint-suppressions.json is not valid JSON",
+    );
+    expect(() => addNewTypescriptViolations(portsOf(badFs, badTools.runner), ROOT)).toThrow(
+      "eslint-suppressions.json is not valid JSON",
+    );
   });
 
   it("reports could not be measured when a reused tsc run crashes or fails without diagnostics", () => {
@@ -746,6 +796,7 @@ describe("TypeScript baselines (commands end to end)", { timeout: 30_000 }, () =
     const dir = adopt();
 
     expect(run(dir, "check").exitCode).toBe(0);
+    expect(readFileSync(join(dir, "eslint-suppressions.json"), "utf8")).toMatch(/\n$/);
     expect(readFileSync(join(dir, ".prettierignore"), "utf8")).toContain("src/core/ugly.ts");
     expect(JSON.parse(readFileSync(join(dir, ".numenor-baseline/types.json"), "utf8"))).toEqual({
       files: { "src/core/bad.ts": { TS2322: 2 } },

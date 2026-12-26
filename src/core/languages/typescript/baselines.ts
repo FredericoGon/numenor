@@ -13,6 +13,7 @@ const SUPPRESSIONS_FILE = "eslint-suppressions.json";
 const SUPPRESSIONS_PRUNED_FILE = "eslint-suppressions.pruned.tmp.json";
 const TYPES_FILE = ".numenor-baseline/types.json";
 const PRETTIER_IGNORE = ".prettierignore";
+export const TYPESCRIPT_BASELINE_FILES = [SUPPRESSIONS_FILE, PRETTIER_IGNORE, TYPES_FILE] as const;
 const PRETTIER_UNBASELINED = ".numenor-prettierignore.tmp";
 const BLOCK_START = "# >>> numenor baseline (managed by numenor: `numenor baseline --shrink`)";
 const BLOCK_END = "# <<< numenor baseline";
@@ -246,16 +247,19 @@ function writeTypeBaseline(ports: Ports, root: string, counts: TypeCounts): void
   ports.fs.writeText(path, `${JSON.stringify({ files }, null, 2)}\n`);
 }
 
-/** Rewrites a suppressions file in a stable layout, so the pruned copy compares and reads cleanly. */
-function normalizeSuppressions(ports: Ports, path: string): void {
-  if (!ports.fs.exists(path)) return;
+/** Rewrites a suppressions file in Númenor's standard layout: two-space JSON with a final newline. */
+function normalizeSuppressions(ports: Ports, root: string, path: string): void {
+  const file = join(root, path);
+  if (!ports.fs.exists(file)) return;
+  const text = ports.fs.readText(file);
   let parsed: unknown;
   try {
-    parsed = JSON.parse(ports.fs.readText(path));
+    parsed = JSON.parse(text);
   } catch {
-    throw new ToolFailure(`${SUPPRESSIONS_PRUNED_FILE} is not valid JSON`);
+    throw new ToolFailure(`${path} is not valid JSON`);
   }
-  ports.fs.writeText(path, `${JSON.stringify(parsed, null, 2)}\n`);
+  const normalized = `${JSON.stringify(parsed, null, 2)}\n`;
+  if (normalized !== text) ports.fs.writeText(file, normalized);
 }
 
 function measureFormat(ports: Ports, root: string, runs?: LoggedRun[]): string[] {
@@ -379,9 +383,9 @@ function lintStaleFromPruned(before: LintCounts, after: LintCounts): StaleEntry[
   return stale;
 }
 
-function readPrunedStale(ports: Ports, root: string, copy: string): StaleEntry[] {
+function readPrunedStale(ports: Ports, root: string): StaleEntry[] {
   const before = readTypescriptLintBaseline(ports, root);
-  normalizeSuppressions(ports, copy);
+  normalizeSuppressions(ports, root, SUPPRESSIONS_PRUNED_FILE);
   const after = countsOf(readJsonObject(ports, root, SUPPRESSIONS_PRUNED_FILE), (item) =>
     isRecord(item) ? item.count : undefined,
   );
@@ -429,7 +433,7 @@ export function runEslintStep(ports: Ports, root: string, step: Step): StepRun {
       };
     }
     try {
-      return { ...run, command, stale: { stale: readPrunedStale(ports, root, copy) } };
+      return { ...run, command, stale: { stale: readPrunedStale(ports, root) } };
     } catch (error) {
       if (error instanceof ToolFailure) {
         return { ...run, command, stale: { stale: [], error: error.message } };
@@ -457,7 +461,7 @@ function pruneLint(ports: Ports, root: string, apply: boolean, runs?: LoggedRun[
         eslintFailureMessage("npx", ["npx", ...ESLINT_PRUNE_ARGS].join(" "), run),
       );
     }
-    const stale = readPrunedStale(ports, root, copy);
+    const stale = readPrunedStale(ports, root);
     if (apply && stale.length > 0) ports.fs.writeText(original, ports.fs.readText(copy));
     return stale;
   } finally {
@@ -624,6 +628,7 @@ function hasNoInputs(counts: TypeCounts): boolean {
 export function recordTypescriptBaselines(ports: Ports, root: string): TypescriptBaselineCounts {
   ignoreSuppressionsFile(ports, root);
   runOrFail(ports, root, "npx", ESLINT_SUPPRESS_ALL);
+  normalizeSuppressions(ports, root, SUPPRESSIONS_FILE);
   const format = measureFormat(ports, root);
   writeFormatBaseline(ports, root, format);
   const measured = measureTypes(ports, root);
@@ -672,6 +677,7 @@ export function addNewTypescriptViolations(ports: Ports, root: string): string[]
 
   const lintBefore = readTypescriptLintBaseline(ports, root);
   runOrFail(ports, root, "npx", ESLINT_SUPPRESS_ALL);
+  normalizeSuppressions(ports, root, SUPPRESSIONS_FILE);
   const added = grew(lintBefore, readTypescriptLintBaseline(ports, root), "lint baseline");
 
   const recorded = readTypescriptFormatBaseline(ports, root);

@@ -2,8 +2,19 @@ import { join } from "node:path";
 import type { CliResult } from "../../cli.ts";
 import { Refusal } from "../../init-support.ts";
 import type { Ports } from "../../ports.ts";
-import { rewriteKitFolder, upgradeFailure, upgradeReport } from "../../upgrade-support.ts";
-import { addNewJavaViolations, describeDiagnostic, JavaToolFailure } from "./baselines.ts";
+import {
+  rewriteKitFolder,
+  trackChangedFiles,
+  upgradeFailure,
+  upgradeReport,
+} from "../../upgrade-support.ts";
+import {
+  addNewJavaViolations,
+  describeDiagnostic,
+  JAVA_FORMAT_BASELINE,
+  JAVA_LINT_BASELINE,
+  JavaToolFailure,
+} from "./baselines.ts";
 import { generateJavaNumenorDir } from "./kit-files.ts";
 import { javaKit } from "./kit.ts";
 import { renderPomProfile, replaceMarkedProfile } from "./pom-text.ts";
@@ -35,8 +46,19 @@ export function upgradeJava(
   }
 
   try {
-    const { added, nullAway } = addNewJavaViolations(ports, root, settings);
-    return upgradeReport(kitVersion, changed, undefined, added, nullAway.map(describeDiagnostic));
+    const {
+      result: { added, nullAway },
+      changed: changedBaselines,
+    } = trackChangedFiles(ports, root, [JAVA_FORMAT_BASELINE, JAVA_LINT_BASELINE], () =>
+      addNewJavaViolations(ports, root, settings),
+    );
+    return upgradeReport({
+      kitVersion,
+      changed,
+      changedBaselines,
+      added,
+      neverBaselined: nullAway.map(describeDiagnostic),
+    });
   } catch (error) {
     if (error instanceof JavaToolFailure) {
       return upgradeFailure(

@@ -3,8 +3,13 @@ import { failureDetail } from "../../failure-detail.ts";
 import { indentOf } from "../../init-support.ts";
 import type { CliResult } from "../../cli.ts";
 import type { Ports } from "../../ports.ts";
-import { rewriteKitFolder, upgradeFailure, upgradeReport } from "../../upgrade-support.ts";
-import { addNewTypescriptViolations, ToolFailure } from "./baselines.ts";
+import {
+  rewriteKitFolder,
+  trackChangedFiles,
+  upgradeFailure,
+  upgradeReport,
+} from "../../upgrade-support.ts";
+import { addNewTypescriptViolations, ToolFailure, TYPESCRIPT_BASELINE_FILES } from "./baselines.ts";
 import { spellOutInclude, unextendTsconfig } from "./configs.ts";
 import { generateTypescriptNumenorDir } from "./kit-files.ts";
 import { typescriptKit } from "./kit.ts";
@@ -74,8 +79,19 @@ export function upgradeTypescript(
     );
   }
   try {
-    const added = addNewTypescriptViolations(ports, root);
-    return upgradeReport(kitVersion, changed, "package-lock.json (npm install)", added);
+    const { result: added, changed: changedBaselines } = trackChangedFiles(
+      ports,
+      root,
+      TYPESCRIPT_BASELINE_FILES,
+      () => addNewTypescriptViolations(ports, root),
+    );
+    return upgradeReport({
+      kitVersion,
+      changed,
+      lock: "package-lock.json (npm install)",
+      changedBaselines,
+      added,
+    });
   } catch (error) {
     if (error instanceof ToolFailure) {
       return upgradeFailure(

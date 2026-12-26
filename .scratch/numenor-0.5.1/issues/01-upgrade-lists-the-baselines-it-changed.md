@@ -8,11 +8,14 @@
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] After a TypeScript `init` and after an `upgrade`, `eslint-suppressions.json` ends with a newline, even when the ESLint run wrote it without one
-- [ ] A TypeScript upgrade that changes `eslint-suppressions.json`, `.prettierignore` or `.numenor-baseline/types.json` lists each changed file under "Changed baseline files:"
-- [ ] Python and Java upgrades that grow a baseline list its file in the same way
-- [ ] An upgrade that changes no baseline file prints no such heading
+- [x] After a TypeScript `init` and after an `upgrade`, `eslint-suppressions.json` ends with a newline, even when the ESLint run wrote it without one
+- [x] A TypeScript upgrade that changes `eslint-suppressions.json`, `.prettierignore` or `.numenor-baseline/types.json` lists each changed file under "Changed baseline files:"
+- [x] Python and Java upgrades that grow a baseline list its file in the same way
+- [x] An upgrade that changes no baseline file prints no such heading
 
 ## Comments
+
+- Snapshot baseline file contents immediately around each language's baseline-updating step (`trackChangedFiles` in `src/core/upgrade-support.ts`), so `pyproject.toml` appears under "Changed baseline files:" only when the baseline update actually changes it (while still appearing under both headings when both the `numenor` dependency group and the Ruff baselines change).
+- Changed `upgradeReport` to accept a structured `UpgradeReport` object instead of six positional arguments.

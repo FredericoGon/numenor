@@ -128,6 +128,18 @@ describe("numenor upgrade", () => {
     const result = run(dir, "0.2.0", KIT_V2, strict, "upgrade");
 
     expect(result).toMatchObject({ exitCode: 0, stderr: "" });
+    expect(result.stdout).toContain(
+      [
+        "  pyproject.toml (numenor dependency group)",
+        "  uv.lock (uv lock)",
+        "",
+        "Changed baseline files:",
+        "  .basedpyright/baseline.json",
+        "  pyproject.toml",
+        "",
+        "Added ",
+      ].join("\n"),
+    );
     expect(result.stdout).toContain("lint baseline: myapp/legacy.py");
     expect(result.stdout).toContain("format baseline: myapp/legacy.py");
     expect(result.stdout).toContain("type baseline: myapp/legacy.py reportUnusedImport");
@@ -137,6 +149,43 @@ describe("numenor upgrade", () => {
     expect(pyproject).toContain('"ruff==0.18.0"');
     expect(pyproject).not.toContain('"ruff==0.17.7"');
     expect(pyproject).toContain("myapp/legacy.py");
+  });
+
+  it("omits the changed baseline files heading when no baseline file content changed", () => {
+    const dir = adoptedOnMain();
+    mkdirSync(join(dir, ".basedpyright"), { recursive: true });
+    writeFileSync(join(dir, ".basedpyright/baseline.json"), legacy.typeBaseline);
+    sh(dir, "add", "-A");
+    sh(dir, "commit", "-q", "-m", "record type baseline");
+    const rewriteSameTypes: ProcessRunner = {
+      run(command, args, cwd) {
+        if (args.includes("--writebaseline")) {
+          writeFileSync(join(cwd, ".basedpyright/baseline.json"), legacy.typeBaseline);
+          return { exitCode: 0, stdout: "", stderr: "" };
+        }
+        return quiet.run(command, args, cwd);
+      },
+    };
+
+    const result = run(dir, "0.2.0", KIT_V2, rewriteSameTypes, "upgrade");
+
+    expect(result).toMatchObject({ exitCode: 0, stderr: "" });
+    expect(result.stdout).toContain("  pyproject.toml (numenor dependency group)");
+    expect(result.stdout).not.toContain("Changed baseline files:");
+  });
+
+  it("lists a standalone ruff.toml when it holds the changed Ruff baseline", () => {
+    const dir = adoptedOnMain();
+    writeFileSync(join(dir, "ruff.toml"), 'extend = ".numenor/ruff.toml"\n');
+    sh(dir, "add", "ruff.toml");
+    sh(dir, "commit", "-q", "-m", "use standalone ruff.toml");
+
+    const result = run(dir, "0.2.0", KIT_V2, strict, "upgrade");
+
+    expect(result).toMatchObject({ exitCode: 0, stderr: "" });
+    expect(result.stdout).toContain(
+      ["Changed baseline files:", "  .basedpyright/baseline.json", "  ruff.toml", ""].join("\n"),
+    );
   });
 
   it("leaves check passing and the branch passing the loosening guard", () => {

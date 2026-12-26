@@ -37,14 +37,39 @@ export function rewriteKitFolder(
   return changed;
 }
 
-/** `neverBaselined` lists violations the check fails on and no baseline can hold. */
-export function upgradeReport(
-  kitVersion: string,
-  changed: readonly string[],
-  lock: string | undefined,
-  added: readonly string[],
-  neverBaselined: readonly string[] = [],
-): CliResult {
+/**
+ * Reads `files` (relative to `root`) before running `work`, and returns the result together with
+ * every file whose content (or presence) differs afterwards, sorted.
+ */
+export function trackChangedFiles<T>(
+  ports: Ports,
+  root: string,
+  files: readonly string[],
+  work: () => T,
+): { readonly result: T; readonly changed: string[] } {
+  const unique = [...new Set(files)];
+  const read = (path: string): string | undefined => {
+    const file = join(root, path);
+    return ports.fs.exists(file) ? ports.fs.readText(file) : undefined;
+  };
+  const before = new Map(unique.map((file) => [file, read(file)]));
+  const result = work();
+  const changed = unique.filter((file) => read(file) !== before.get(file)).sort();
+  return { result, changed };
+}
+
+export interface UpgradeReport {
+  readonly kitVersion: string;
+  readonly changed: readonly string[];
+  readonly lock?: string;
+  readonly changedBaselines: readonly string[];
+  readonly added: readonly string[];
+  /** Violations the check fails on and no baseline can hold. */
+  readonly neverBaselined?: readonly string[];
+}
+
+export function upgradeReport(report: UpgradeReport): CliResult {
+  const { kitVersion, changed, lock, changedBaselines, added, neverBaselined = [] } = report;
   const nothingAdded =
     neverBaselined.length > 0
       ? "No baseline grew."
@@ -53,6 +78,9 @@ export function upgradeReport(
     `Númenor upgraded to ${kitVersion}. Rewrote kit-owned files:`,
     ...(changed.length > 0 ? changed.map((file) => `  ${file}`) : ["  (none: already up to date)"]),
     ...(lock === undefined ? [] : [`  ${lock}`]),
+    ...(changedBaselines.length > 0
+      ? ["", "Changed baseline files:", ...changedBaselines.map((file) => `  ${file}`)]
+      : []),
     "",
     added.length > 0
       ? `Added ${String(added.length)} violations the new version finds to the baselines:`

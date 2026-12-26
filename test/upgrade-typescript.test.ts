@@ -116,9 +116,24 @@ describe("numenor upgrade on a TypeScript project", { timeout: 30_000 }, () => {
     const result = run(dir, "0.2.0", KIT_V2, strict, "upgrade");
 
     expect(result).toMatchObject({ exitCode: 0, stderr: "" });
+    expect(result.stdout).toContain(
+      [
+        "  package-lock.json (npm install)",
+        "",
+        "Changed baseline files:",
+        "  .numenor-baseline/types.json",
+        "  .prettierignore",
+        "  eslint-suppressions.json",
+        "",
+        "Added 3 violations the new version finds to the baselines:",
+      ].join("\n"),
+    );
     expect(result.stdout).toContain("lint baseline: src/core/a.ts no-negated-condition (2 more)");
     expect(result.stdout).toContain("format baseline: src/core/ugly.ts");
     expect(result.stdout).toContain("type baseline: src/core/a.ts TS2322");
+    expect(readFileSync(join(dir, "eslint-suppressions.json"), "utf8")).toBe(
+      `${NEW_SUPPRESSIONS}\n`,
+    );
     expect(readFileSync(join(dir, ".numenor/eslint.config.js"), "utf8")).toContain(
       "no-negated-condition",
     );
@@ -132,6 +147,57 @@ describe("numenor upgrade on a TypeScript project", { timeout: 30_000 }, () => {
     expect(JSON.parse(readFileSync(join(dir, ".numenor-baseline/types.json"), "utf8"))).toEqual({
       files: { "src/core/a.ts": { TS2322: 1 } },
     });
+  });
+
+  it("omits the changed baseline files heading when no baseline file content changed", () => {
+    const dir = adoptedOnMain();
+    write(dir, { "eslint-suppressions.json": `${NEW_SUPPRESSIONS}\n` });
+    sh(dir, "git", "add", "eslint-suppressions.json");
+    sh(dir, "git", "commit", "-q", "-m", "record normalized suppressions");
+    const rewriteSame: ProcessRunner = {
+      run(command, args, cwd) {
+        if (args.includes("--suppress-all")) {
+          // Real ESLint writes without a trailing newline; normalization restores the exact bytes.
+          write(cwd, { "eslint-suppressions.json": NEW_SUPPRESSIONS });
+          return { exitCode: 0, stdout: "", stderr: "" };
+        }
+        return quiet.run(command, args, cwd);
+      },
+    };
+
+    const result = run(dir, "0.2.0", KIT_V2, rewriteSame, "upgrade");
+
+    expect(result).toMatchObject({ exitCode: 0, stderr: "" });
+    expect(result.stdout).not.toContain("Changed baseline files:");
+    expect(readFileSync(join(dir, "eslint-suppressions.json"), "utf8")).toBe(
+      `${NEW_SUPPRESSIONS}\n`,
+    );
+  });
+
+  it("lists eslint-suppressions.json when normalization adds a missing final newline", () => {
+    const dir = adoptedOnMain();
+    write(dir, { "eslint-suppressions.json": NEW_SUPPRESSIONS });
+    sh(dir, "git", "add", "eslint-suppressions.json");
+    sh(dir, "git", "commit", "-q", "-m", "record unnormalized suppressions");
+    const rewriteSame: ProcessRunner = {
+      run(command, args, cwd) {
+        if (args.includes("--suppress-all")) {
+          write(cwd, { "eslint-suppressions.json": NEW_SUPPRESSIONS });
+          return { exitCode: 0, stdout: "", stderr: "" };
+        }
+        return quiet.run(command, args, cwd);
+      },
+    };
+
+    const result = run(dir, "0.2.0", KIT_V2, rewriteSame, "upgrade");
+
+    expect(result).toMatchObject({ exitCode: 0, stderr: "" });
+    expect(result.stdout).toContain(
+      ["Changed baseline files:", "  eslint-suppressions.json", ""].join("\n"),
+    );
+    expect(readFileSync(join(dir, "eslint-suppressions.json"), "utf8")).toBe(
+      `${NEW_SUPPRESSIONS}\n`,
+    );
   });
 
   it("runs npm install after the pins change", () => {
