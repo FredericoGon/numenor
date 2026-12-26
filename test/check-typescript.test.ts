@@ -729,4 +729,136 @@ describe("numenor check on a TypeScript project", () => {
       );
     });
   });
+
+  describe("hiding npm notice run lines in failed steps", () => {
+    it("leaves npm notice run lines out of failed npm test and npx steps while keeping npm error, log and --verbose", () => {
+      const { dir } = adopted();
+      const calls: string[] = [];
+      const base = replay(["eslint", "prettier"]);
+      const npmTestNotices = "npm notice run myapp@1.0.0 test\nnpm notice run vitest run\n";
+      const eslintNotices =
+        "npm notice run myapp@1.0.0 npx\nnpm notice run 'eslint' . --pass-on-unpruned-suppressions\n";
+      const prettierNotices =
+        "npm notice run myapp@1.0.0 npx\nnpm notice run 'prettier' --check .\n";
+
+      const runner: ProcessRunner = {
+        run(command, args, cwd) {
+          calls.push(`${command} ${args.join(" ")}`);
+          if (command === "npm" && args[0] === "test") {
+            return {
+              exitCode: 1,
+              stdout: " Test Files  1 failed (1)\n",
+              stderr: `${npmTestNotices}npm error Lifecycle script \`test\` failed with error:\n`,
+            };
+          }
+          if (command === "npx" && args.includes("eslint")) {
+            const fail = base.run(command, args, cwd);
+            return { ...fail, stderr: `${eslintNotices}${fail.stderr}` };
+          }
+          if (command === "npx" && args.includes("prettier")) {
+            const fail = base.run(command, args, cwd);
+            return { ...fail, stderr: `${prettierNotices}${fail.stderr}` };
+          }
+          return base.run(command, args, cwd);
+        },
+      };
+
+      const result = main(["check"], {
+        version: "0.0.0",
+        cwd: dir,
+        ports: { runner, clock: { now: () => 0 } },
+      });
+
+      expect(result.exitCode).toBe(1);
+      expect(calls).toContain("npm test");
+      expect(result.stdout).toContain(" Test Files  1 failed (1)\n");
+      expect(result.stdout).toContain("npm error Lifecycle script `test` failed with error:\n");
+      expect(result.stdout).toContain("Unexpected var, use let or const instead  no-var");
+      expect(result.stdout).toContain("[warn] src/core/ugly.ts");
+      expect(result.stdout).not.toContain("npm notice run ");
+
+      const log = checkLog(dir);
+      expect(log).toContain(npmTestNotices);
+      expect(log).toContain(eslintNotices);
+      expect(log).toContain(prettierNotices);
+
+      const verbose = main(["check", "--verbose"], {
+        version: "0.0.0",
+        cwd: dir,
+        ports: { runner, clock: { now: () => 0 } },
+      });
+      expect(verbose.exitCode).toBe(1);
+      expect(verbose.stdout).toContain(npmTestNotices);
+      expect(verbose.stdout).toContain(eslintNotices);
+      expect(verbose.stdout).toContain(prettierNotices);
+    });
+
+    it("prints failing steps in full, including npm notice run lines, when the check log cannot be written", () => {
+      const { dir } = adopted();
+      rmSync(join(dir, "node_modules/.cache/numenor"), { recursive: true, force: true });
+      write(dir, { "node_modules/.cache/numenor": "not a directory\n" });
+      const base = replay([]);
+      const npmTestNotices = "npm notice run myapp@1.0.0 test\nnpm notice run vitest run\n";
+      const runner: ProcessRunner = {
+        run(command, args, cwd) {
+          if (command === "npm" && args[0] === "test") {
+            return {
+              exitCode: 1,
+              stdout: " Test Files  1 failed (1)\n",
+              stderr: npmTestNotices,
+            };
+          }
+          return base.run(command, args, cwd);
+        },
+      };
+
+      const result = main(["check"], {
+        version: "0.0.0",
+        cwd: dir,
+        ports: { runner, clock: { now: () => 0 } },
+      });
+
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout).toContain(npmTestNotices);
+      expect(result.stdout).toContain(" Test Files  1 failed (1)\n");
+      expect(result.stdout).not.toContain("Full output:");
+      expect(result.stderr).toMatch(
+        /^numenor check: could not write the check log \(.+\); failing steps are printed in full\.\n$/,
+      );
+    });
+
+    it("never takes lint baseline failure detail from npm notice run lines when eslint crashes", () => {
+      const { dir } = adopted();
+      write(dir, {
+        "eslint-suppressions.json":
+          '{\n  "src/core/old.js": {\n    "no-var": {\n      "count": 1\n    }\n  }\n}\n',
+      });
+      const base = replay([]);
+      const eslintNotices =
+        "npm notice run myapp@1.0.0 npx\nnpm notice run 'eslint' . --prune-suppressions\n";
+      const runner: ProcessRunner = {
+        run(command, args, cwd) {
+          if (args.includes("--prune-suppressions")) {
+            return {
+              exitCode: 2,
+              stdout: "",
+              stderr: `${eslintNotices}Invalid option '--bad'\n`,
+            };
+          }
+          return base.run(command, args, cwd);
+        },
+      };
+
+      const result = main(["check"], {
+        version: "0.0.0",
+        cwd: dir,
+        ports: { runner, clock: { now: () => 0 } },
+      });
+
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout).toContain("Invalid option '--bad'");
+      expect(result.stdout).not.toContain("npm notice run ");
+      expect(checkLog(dir)).toContain(eslintNotices);
+    });
+  });
 });
