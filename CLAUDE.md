@@ -47,4 +47,4 @@ The loosening guard is skipped when the check runs on the base branch (or at its
 
 ## Standard output of the CLI
 
-The CLI writes to standard output synchronously through `nodeOutput` (`src/adapters/output.ts`), which must survive a reader that stops early (`EPIPE`, as with `| head -1`) and a non-blocking pipe with a slow reader (`EAGAIN`). Write anything that must be kept, such as the check log, before printing. When you change what the check prints, also try `node dist/entrypoints/cli.js check | head -1` and a slow reader; `test/output-child.ts` drives these cases in the tests.
+The CLI writes to standard output synchronously through `nodeOutput` (`src/adapters/output.ts`), which must survive a reader that stops early (`EPIPE`, as with `| head -1`) and a non-blocking pipe with a slow reader (`EAGAIN`). Write anything that must be kept, such as the check log, before printing. When you change what the check prints, build first (`npm run build`) and try `node <repo>/dist/entrypoints/cli.js check | head -1` and a slow reader in an adopted project (this repository itself has no `numenor.json`); `test/output-child.ts` drives these cases in the tests.
