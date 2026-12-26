@@ -41,6 +41,7 @@ function throwawayProject(): string {
   const dir = mkdtempSync(join(tmpdir(), "numenor-e2e-"));
   temps.push(dir);
   cpSync(new URL("fixtures/projects/legacy", import.meta.url).pathname, dir, { recursive: true });
+  write(dir, ".gitignore", "node_modules/\n");
   git(dir, "init", "-q", "-b", "main");
   git(dir, "config", "user.email", "t@example.com");
   git(dir, "config", "user.name", "t");

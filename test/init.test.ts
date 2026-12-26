@@ -101,6 +101,7 @@ describe("numenor init on a clean Python project", () => {
       "myapp/adapters/__init__.py",
       "myapp/core/__init__.py",
       "myapp/entrypoints/__init__.py",
+      "node_modules/.cache/numenor/check.log",
       "numenor.json",
       "package.json",
       "pyproject.toml",
@@ -479,12 +480,19 @@ describe("numenor init runs the check at the end", () => {
     const result = init(dir, FLAGS, failingPytest());
 
     expect(result.exitCode).toBe(0);
+    const adoptedAt = result.stdout.indexOf("Númenor adopted.");
+    expect(result.stdout.indexOf("FAILED   pytest")).toBeGreaterThanOrEqual(0);
+    expect(result.stdout.indexOf("FAILED   pytest")).toBeLessThan(adoptedAt);
+    expect(result.stdout.slice(0, adoptedAt)).toContain("ModuleNotFoundError");
     expect(result.stdout).toContain("the check fails");
     expect(result.stdout).toMatch(/pytest \(exit code 2\)/);
     expect(result.stdout).toContain("not declared in pyproject.toml `dependencies`");
     expect(result.stdout).toContain("[tool.pytest.ini_options] pythonpath");
-    expect(result.stdout).not.toContain("base branch");
+    expect(result.stdout.slice(adoptedAt)).not.toContain("base branch");
     expect(existsSync(join(dir, "numenor.json"))).toBe(true);
+    expect(readFileSync(join(dir, "node_modules/.cache/numenor/check.log"), "utf8")).toContain(
+      "ModuleNotFoundError: No module named 'requests'",
+    );
   });
 
   it("says how to fix a missing base branch, and nothing about steps that passed", () => {
@@ -539,7 +547,9 @@ describe("numenor init runs the check at the end", () => {
 
     expect(result.stdout).toMatch(/lint-imports \(exit code 1/);
     expect(result.stdout).not.toContain("causes");
-    expect(result.stdout).toContain("run `npm run check` to see the details");
+    expect(result.stdout).toContain(
+      "see node_modules/.cache/numenor/check.log for the full output",
+    );
   });
 
   it("says the check passed when every step passes", () => {
@@ -550,6 +560,75 @@ describe("numenor init runs the check at the end", () => {
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toContain("The check passed");
     expect(result.stdout).not.toContain("pythonpath");
+  });
+
+  it("prints the check step lines as steps finish before the summary and writes the check log", () => {
+    const dir = repo({ ".gitignore": "node_modules/\n", "script.py": "" });
+    const base = fakeUv();
+    let printed = "";
+    let printedBeforePytest = "";
+    const runner: ProcessRunner = {
+      run(command, args, cwd) {
+        if (args.includes("pytest")) {
+          printedBeforePytest = printed;
+          return { exitCode: 0, stdout: "1 passed\n", stderr: "" };
+        }
+        if (args.includes("ruff") && args.includes("check") && !args.includes("--output-format")) {
+          return { exitCode: 0, stdout: "ruff passing note\n", stderr: "" };
+        }
+        return base.runner.run(command, args, cwd);
+      },
+    };
+    const result = main(FLAGS, {
+      version: "0.0.0",
+      cwd: dir,
+      ports: {
+        runner,
+        clock: { now: () => 0 },
+        output: {
+          isTerminal: false,
+          write(text) {
+            printed += text;
+          },
+          writeError: () => undefined,
+        },
+      },
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(printedBeforePytest).toContain("passed   ruff check (0.0 s)\n");
+    expect(printed).toBe(
+      [
+        "passed   .numenor/ is up to date (0.0 s)",
+        "passed   ruff format --check (0.0 s)",
+        "passed   ruff check (0.0 s)",
+        "passed   basedpyright (0.0 s)",
+        "passed   lint-imports (0.0 s)",
+        "passed   pytest (0.0 s)",
+        "passed   lint baseline has no stale entries (0.0 s)",
+        "passed   format baseline has no stale entries (0.0 s)",
+        "passed   type baseline has no stale entries (0.0 s)",
+        "passed   module placement (0.0 s)",
+        'skipped  loosening guard (on base branch "main")',
+        "",
+        "Finished in 0.0 s.",
+        "All 10 steps passed, 1 skipped.",
+        "Full output: node_modules/.cache/numenor/check.log",
+        "",
+      ].join("\n"),
+    );
+    expect(printed).not.toContain("ruff passing note");
+    expect(result.stdout).toMatch(/^\nNúmenor adopted\./);
+    expect(result.stdout).not.toContain("Warning:");
+
+    const log = readFileSync(join(dir, "node_modules/.cache/numenor/check.log"), "utf8");
+    expect(log).toContain("$ uv run --group numenor ruff check\n");
+    expect(log).toContain("ruff passing note\n");
+    expect(log).toContain(
+      "$ uv run --group numenor python -m pytest -o strict=true --import-mode=importlib -ra --cov --cov-branch\n",
+    );
+    expect(log).toContain("1 passed\n");
+    expect(log).toContain("All 10 steps passed, 1 skipped.\n");
   });
 });
 

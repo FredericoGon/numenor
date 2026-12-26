@@ -8,9 +8,15 @@ The closing line of `adoptionCheckSection` ("run `npm run check` to see the deta
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `init` in a Python, a TypeScript and a Java project prints the step lines of its check before its summary
-- [ ] After `init`, the check log holds the check's full output
-- [ ] Neither `init`'s warnings about ignored files nor its undo commands mention the log
-- [ ] Tests in `test/init.test.ts`, `test/init-typescript.test.ts`, `test/init-java.test.ts` and `test/init-warnings.test.ts` (or `test/init-undo.test.ts`) cover the above, and the existing `init` tests pass with their expectations updated to the new lines
+- [x] `init` in a Python, a TypeScript and a Java project prints the step lines of its check before its summary
+- [x] After `init`, the check log holds the check's full output
+- [x] Neither `init`'s warnings about ignored files nor its undo commands mention the log
+- [x] Tests in `test/init.test.ts`, `test/init-typescript.test.ts`, `test/init-java.test.ts` and `test/init-warnings.test.ts` (or `test/init-undo.test.ts`) cover the above, and the existing `init` tests pass with their expectations updated to the new lines
+
+## Comments
+
+- Exposed `unwrapped` ports on `UndoRecorder` (`src/core/init-undo.ts`) and passed `undo.unwrapped` to `runCheckSteps` in Python, TypeScript and Java `init`, so neither the check log nor any temporary files written during the check are recorded in `undo.written()` or `undo.commands()`.
+- Changed `runCheckSteps` to default to `createCheckReporter(ports.output, createCheckLog(ports.fs, root))` and removed the now-unused `QUIET_REPORTER`.
+- Separated `init`'s summary from the check's printed output with a blank line (`\n` before `Númenor adopted…`), and updated `adoptionCheckSection`'s closing line to point at `node_modules/.cache/numenor/check.log` (`see node_modules/.cache/numenor/check.log for the full output.`).

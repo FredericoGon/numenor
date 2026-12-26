@@ -405,11 +405,11 @@ function runTypescriptInit(
   const counts = recordBaselinesOrRefuse(ports, root);
   const settings = readProjectSettings(ports, root);
   if (typeof settings === "string") throw new Refusal(`the files were written, but ${settings}`);
-  const { results } = runCheckSteps(root, kitVersion, settings, ports);
+  const { results } = runCheckSteps(root, kitVersion, settings, undo.unwrapped);
   const warnings = writeWarnings(ports, root, undo.written());
   return {
     exitCode: 0,
-    stdout: withWarnings(summary(plan, docs, counts, existedBefore, results), warnings),
+    stdout: `\n${withWarnings(summary(plan, docs, counts, existedBefore, results), warnings)}`,
     stderr: "",
   };
 }

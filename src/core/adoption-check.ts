@@ -1,3 +1,4 @@
+import { CHECK_LOG_PATH } from "./check-log.ts";
 import type { StepResult } from "./check.ts";
 
 /** The usual causes of a step failing right after adoption, by step name. */
@@ -25,6 +26,6 @@ export function adoptionCheckSection(
     "WARNING: the check fails right after adoption. Failing steps:",
     ...failed.map((result) => `  ${result.name} (${result.detail})`),
     ...(causes.length === 0 ? [] : ["Likely causes:", ...causes.map((cause) => `  - ${cause}`)]),
-    "Fix them before you open the adoption's pull request; run `npm run check` to see the details.",
+    `Fix them before you open the adoption's pull request; see ${CHECK_LOG_PATH} for the full output.`,
   ];
 }

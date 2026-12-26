@@ -718,6 +718,7 @@ describe("when the check log cannot be written", () => {
   }
 
   function blockLogFolder(dir: string): void {
+    rmSync(join(dir, "node_modules/.cache/numenor"), { recursive: true, force: true });
     mkdirSync(join(dir, "node_modules/.cache"), { recursive: true });
     writeFileSync(join(dir, "node_modules/.cache/numenor"), "not a directory\n");
   }

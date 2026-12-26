@@ -343,11 +343,11 @@ function runJavaInit(
   if (typeof writtenSettings === "string") {
     throw new Refusal(`the files were written, but ${writtenSettings}`);
   }
-  const { results } = runCheckSteps(root, kitVersion, writtenSettings, ports);
+  const { results } = runCheckSteps(root, kitVersion, writtenSettings, undo.unwrapped);
   const warnings = writeWarnings(ports, root, undo.written());
   return {
     exitCode: 0,
-    stdout: withWarnings(summary(plan, counts, docs, existedBefore, results), warnings),
+    stdout: `\n${withWarnings(summary(plan, counts, docs, existedBefore, results), warnings)}`,
     stderr: "",
   };
 }
