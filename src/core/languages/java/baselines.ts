@@ -122,22 +122,67 @@ export function describeDiagnostic(diagnostic: CompilerDiagnostic): string {
   return `${file}:[${position}] [${check}]${message === "" ? "" : ` ${message}`}`;
 }
 
+function matchCompilerDiagnostic(line: string): CompilerDiagnostic | undefined {
+  const match = DIAGNOSTIC_LINE.exec(line);
+  if (match === null) return undefined;
+  const [, file = "", lineText = "", columnText, check = "", message = ""] = match;
+  return {
+    file,
+    line: Number(lineText),
+    ...(columnText === undefined ? {} : { column: Number(columnText) }),
+    check,
+    message,
+  };
+}
+
 /** Parses Error Prone and NullAway diagnostics from Maven compiler output. */
 export function parseCompilerDiagnostics(output: string): CompilerDiagnostic[] {
   const found: CompilerDiagnostic[] = [];
   for (const line of output.split(/\r?\n/)) {
-    const match = DIAGNOSTIC_LINE.exec(line);
-    if (match === null) continue;
-    const [, file = "", lineText = "", columnText, check = "", message = ""] = match;
-    found.push({
-      file,
-      line: Number(lineText),
-      ...(columnText === undefined ? {} : { column: Number(columnText) }),
-      check,
-      message,
-    });
+    const matched = matchCompilerDiagnostic(line);
+    if (matched !== undefined) found.push(matched);
   }
   return found;
+}
+
+/**
+ * The lines of Maven compiler output for every uncovered Error Prone diagnostic and every
+ * `[NullAway]` finding (never baselined), including the indented lines that follow and continue
+ * each matching diagnostic up to the next unindented line.
+ */
+export function uncoveredCompilerLines(
+  fs: FileSystem,
+  root: string,
+  output: string,
+  uncovered: readonly UncoveredViolation[],
+): string[] {
+  const wanted = new Map<string, Set<string>>();
+  for (const { file, rule } of uncovered) {
+    if (!rule.startsWith(ERRORPRONE_PREFIX)) continue;
+    let checks = wanted.get(file);
+    if (checks === undefined) {
+      checks = new Set();
+      wanted.set(file, checks);
+    }
+    checks.add(rule.slice(ERRORPRONE_PREFIX.length));
+  }
+  const kept: string[] = [];
+  let keeping = false;
+  for (const line of output.split(/\r?\n/)) {
+    const matched = matchCompilerDiagnostic(line);
+    if (matched !== undefined) {
+      const file = toProjectRelativePath(fs, root, matched.file);
+      keeping = matched.check === NULLAWAY_CHECK || (wanted.get(file)?.has(matched.check) ?? false);
+      if (keeping) kept.push(line);
+      continue;
+    }
+    if (keeping && /^[ \t]/.test(line)) {
+      kept.push(line);
+    } else {
+      keeping = false;
+    }
+  }
+  return kept;
 }
 
 /**
@@ -199,6 +244,41 @@ export function checkstyleRuleName(source: string): string {
       ? short.slice(0, -"Check".length)
       : short;
   return `${CHECKSTYLE_PREFIX}${trimmed}`;
+}
+
+const CHECKSTYLE_CONSOLE_LINE =
+  /^(?:\[(?:ERROR|WARN|WARNING)\]\s+)?(.+?):\d+(?::\d+)?:\s+.*\[([A-Za-z0-9_.$]+)\]\s*$/;
+
+/**
+ * The lines of Maven Checkstyle console output for every uncovered file and `checkstyle:<Rule>`
+ * entry, matched by project-relative path and by the rule name in brackets.
+ */
+export function uncoveredCheckstyleLines(
+  fs: FileSystem,
+  root: string,
+  output: string,
+  uncovered: readonly UncoveredViolation[],
+): string[] {
+  const wanted = new Map<string, Set<string>>();
+  for (const { file, rule } of uncovered) {
+    if (!rule.startsWith(CHECKSTYLE_PREFIX)) continue;
+    let rules = wanted.get(file);
+    if (rules === undefined) {
+      rules = new Set();
+      wanted.set(file, rules);
+    }
+    rules.add(rule);
+  }
+  const kept: string[] = [];
+  for (const line of output.split(/\r?\n/)) {
+    const match = CHECKSTYLE_CONSOLE_LINE.exec(line);
+    if (match === null) continue;
+    const [, rawFile = "", rawRule = ""] = match;
+    const file = toProjectRelativePath(fs, root, rawFile);
+    const rule = checkstyleRuleName(rawRule);
+    if (wanted.get(file)?.has(rule) === true) kept.push(line);
+  }
+  return kept;
 }
 
 /** Parses Checkstyle's XML report (`target/checkstyle-result.xml`) into per-file rule counts. */

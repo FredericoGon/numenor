@@ -33,6 +33,7 @@ interface JavaCaptured {
   readonly compile: {
     readonly pass: CapturedTool;
     readonly failWarningsMode: CapturedTool;
+    readonly failRepeatedErrorProne: CapturedTool;
   };
   readonly checkstyle: {
     readonly pass: CapturedTool;
@@ -61,6 +62,10 @@ const repoRoot = new URL("..", import.meta.url).pathname;
 const CAPTURED = JSON.parse(
   readFileSync(join(repoRoot, "test/fixtures/java/captured/java-tools.json"), "utf8"),
 ) as JavaCaptured;
+const CHECKSTYLE_VIOLATIONS_XML = readFileSync(
+  join(repoRoot, "test/fixtures/java/captured/checkstyle-result-violations.xml"),
+  "utf8",
+);
 
 const MVN_VERSION_21 = [
   "Apache Maven 3.10.0 (c43a36b8d67be7e0805a411bc0898af1a51f5472)",
@@ -747,5 +752,363 @@ describe("numenor check on a Java project (replayed tool output)", () => {
     );
     expect(compileFailed.stdout).toMatch(/passed {3}type baseline has no stale entries \(/);
     expect(compileFailed.stdout).toContain("3 of 12 steps failed, 1 skipped.");
+  });
+
+  describe("failing compile, Checkstyle and format output with baselines", () => {
+    const ALL_CHECKSTYLE_VIOLATIONS: Record<string, Record<string, number>> = {
+      "src/main/java/com/myapp/legacy/checkstyle_violations.java": {
+        "checkstyle:ConstantName": 1,
+        "checkstyle:CyclomaticComplexity": 1,
+        "checkstyle:LocalVariableName": 1,
+        "checkstyle:MemberName": 1,
+        "checkstyle:MethodLength": 1,
+        "checkstyle:MethodName": 1,
+        "checkstyle:MissingJavadocMethod": 2,
+        "checkstyle:MissingJavadocType": 1,
+        "checkstyle:ParameterNumber": 1,
+        "checkstyle:TypeName": 1,
+      },
+      "src/main/java/com/myapp/core/WarnIssues.java": {
+        "checkstyle:MissingJavadocMethod": 1,
+      },
+      "src/main/java/com/myapp/core/BadFormatTwo.java": {
+        "checkstyle:MissingJavadocMethod": 1,
+      },
+      "src/main/java/com/myapp/core/BadFormatOne.java": {
+        "checkstyle:MissingJavadocMethod": 1,
+      },
+    };
+
+    function runTimedCheck(
+      dir: string,
+      overrides: ReplayOverrides = {},
+      lintBaseline?: Record<string, Record<string, number>>,
+    ) {
+      if (lintBaseline !== undefined) {
+        write(dir, {
+          ".numenor-baseline/lint.json": `${JSON.stringify({ files: lintBaseline }, null, 2)}\n`,
+        });
+      }
+      return main(["check"], {
+        version: "0.4.0",
+        cwd: dir,
+        ports: { runner: replay(overrides), clock: { now: () => 0 } },
+      });
+    }
+
+    function checkstyleViolationsOverrides(): ReplayOverrides {
+      return {
+        checkstyle: CAPTURED.checkstyle.fail,
+        onCall(_command, args, cwd) {
+          if (args.includes("checkstyle:check")) {
+            write(cwd, {
+              "target/checkstyle-result.xml": CHECKSTYLE_VIOLATIONS_XML.replaceAll(
+                "<project>",
+                cwd,
+              ),
+            });
+          }
+        },
+      };
+    }
+
+    it("prints only the uncovered Error Prone diagnostic with its continuation lines when others are covered", () => {
+      const dir = adopted();
+      const result = runTimedCheck(
+        dir,
+        { compile: CAPTURED.compile.failRepeatedErrorProne },
+        {
+          "src/main/java/com/myapp/core/ErrorProneAndNullIssues.java": {
+            "errorprone:ArrayEquals": 2,
+          },
+          "src/main/java/com/myapp/core/WarnIssues.java": {
+            "errorprone:MissingOverride": 1,
+          },
+        },
+      );
+
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout).toContain(
+        [
+          "FAILED   clean test-compile (0.0 s)",
+          "clean test-compile: Error Prone diagnostics not covered by the lint baseline:",
+          `[WARNING] ${dir}/src/main/java/com/myapp/core/ErrorProneAndNullIssues.java:[15,23] [InvalidPatternSyntax] Invalid syntax used for a regular expression: Unclosed character class near index 8`,
+          "  [unclosed",
+          "          ^",
+          "    (see https://errorprone.info/bugpattern/InvalidPatternSyntax)",
+          "passed   checkstyle:check (0.0 s)",
+        ].join("\n"),
+      );
+      expect(result.stdout).not.toContain("[ArrayEquals]");
+      expect(result.stdout).not.toContain("[MissingOverride]");
+      expect(result.stdout).not.toContain("WarnIssues.java");
+      expect(checkLog(dir)).toContain(
+        CAPTURED.compile.failRepeatedErrorProne.stdout.replaceAll("<project>", dir),
+      );
+    });
+
+    it("prints every occurrence of an Error Prone check in one file that exceeds the baseline", () => {
+      const dir = adopted();
+      const result = runTimedCheck(
+        dir,
+        { compile: CAPTURED.compile.failRepeatedErrorProne },
+        {
+          "src/main/java/com/myapp/core/ErrorProneAndNullIssues.java": {
+            "errorprone:InvalidPatternSyntax": 1,
+            "errorprone:ArrayEquals": 1,
+          },
+          "src/main/java/com/myapp/core/WarnIssues.java": {
+            "errorprone:MissingOverride": 1,
+          },
+        },
+      );
+
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout).toContain(
+        [
+          "FAILED   clean test-compile (0.0 s)",
+          "clean test-compile: Error Prone diagnostics not covered by the lint baseline:",
+          `[WARNING] ${dir}/src/main/java/com/myapp/core/ErrorProneAndNullIssues.java:[27,20] [ArrayEquals] Reference equality used to compare arrays`,
+          "    (see https://errorprone.info/bugpattern/ArrayEquals)",
+          "  Did you mean 'if (Arrays.equals(a, b)) {'?",
+          `[WARNING] ${dir}/src/main/java/com/myapp/core/ErrorProneAndNullIssues.java:[30,23] [ArrayEquals] Reference equality used to compare arrays`,
+          "    (see https://errorprone.info/bugpattern/ArrayEquals)",
+          "  Did you mean 'return Arrays.equals(b, a);'?",
+          "passed   checkstyle:check (0.0 s)",
+        ].join("\n"),
+      );
+      expect(result.stdout).not.toContain("[InvalidPatternSyntax]");
+      expect(result.stdout).not.toContain("[MissingOverride]");
+      expect(checkLog(dir)).toContain(
+        CAPTURED.compile.failRepeatedErrorProne.stdout.replaceAll("<project>", dir),
+      );
+    });
+
+    it("prints every NullAway finding, both alone and alongside uncovered Error Prone diagnostics", () => {
+      const dir = adopted();
+      const nullAwayOnly = runTimedCheck(
+        dir,
+        { compile: CAPTURED.compile.failWarningsMode },
+        {
+          "src/main/java/com/myapp/core/ErrorProneAndNullIssues.java": {
+            "errorprone:InvalidPatternSyntax": 1,
+            "errorprone:ArrayEquals": 1,
+          },
+          "src/main/java/com/myapp/core/WarnIssues.java": {
+            "errorprone:MissingOverride": 1,
+          },
+        },
+      );
+
+      expect(nullAwayOnly.exitCode).toBe(1);
+      expect(nullAwayOnly.stdout).toContain(
+        [
+          "FAILED   clean test-compile (0.0 s)",
+          "clean test-compile: 2 [NullAway] diagnostics found (never baselined):",
+          `[WARNING] ${dir}/src/main/java/com/myapp/core/ErrorProneAndNullIssues.java:[37,8] [NullAway] returning @Nullable expression from method with @NonNull return type`,
+          "    (see http://t.uber.com/nullaway )",
+          `[WARNING] ${dir}/src/main/java/com/myapp/core/ErrorProneAndNullIssues.java:[47,20] [NullAway] dereferenced expression 'maybe' is @Nullable`,
+          "    (see http://t.uber.com/nullaway )",
+          "passed   checkstyle:check (0.0 s)",
+        ].join("\n"),
+      );
+      expect(nullAwayOnly.stdout).not.toContain("[InvalidPatternSyntax]");
+      expect(nullAwayOnly.stdout).not.toContain("[ArrayEquals]");
+      expect(nullAwayOnly.stdout).not.toContain("[MissingOverride]");
+
+      const withUncoveredEp = runTimedCheck(
+        dir,
+        { compile: CAPTURED.compile.failWarningsMode },
+        {
+          "src/main/java/com/myapp/core/ErrorProneAndNullIssues.java": {
+            "errorprone:InvalidPatternSyntax": 1,
+            "errorprone:ArrayEquals": 1,
+          },
+        },
+      );
+
+      expect(withUncoveredEp.exitCode).toBe(1);
+      expect(withUncoveredEp.stdout).toContain(
+        [
+          "FAILED   clean test-compile (0.0 s)",
+          "clean test-compile: 2 [NullAway] diagnostics found (never baselined):",
+          "clean test-compile: Error Prone diagnostics not covered by the lint baseline:",
+          `[WARNING] ${dir}/src/main/java/com/myapp/core/ErrorProneAndNullIssues.java:[37,8] [NullAway] returning @Nullable expression from method with @NonNull return type`,
+          "    (see http://t.uber.com/nullaway )",
+          `[WARNING] ${dir}/src/main/java/com/myapp/core/ErrorProneAndNullIssues.java:[47,20] [NullAway] dereferenced expression 'maybe' is @Nullable`,
+          "    (see http://t.uber.com/nullaway )",
+          `[WARNING] ${dir}/src/main/java/com/myapp/core/WarnIssues.java:[22,18] [MissingOverride] toString overrides method in Object; expected @Override`,
+          "    (see https://errorprone.info/bugpattern/MissingOverride)",
+          "  Did you mean '@Override public String toString() {'?",
+          "passed   checkstyle:check (0.0 s)",
+        ].join("\n"),
+      );
+      expect(withUncoveredEp.stdout).not.toContain("[InvalidPatternSyntax]");
+      expect(withUncoveredEp.stdout).not.toContain("[ArrayEquals]");
+    });
+
+    it("prints only the uncovered Checkstyle violation when others in the same and other files are covered", () => {
+      const dir = adopted();
+      const baseline = structuredClone(ALL_CHECKSTYLE_VIOLATIONS);
+      const legacy = baseline["src/main/java/com/myapp/legacy/checkstyle_violations.java"];
+      if (legacy === undefined) throw new Error("missing baseline entry");
+      delete legacy["checkstyle:MethodLength"];
+
+      const result = runTimedCheck(dir, checkstyleViolationsOverrides(), baseline);
+
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout).toContain(
+        [
+          "FAILED   checkstyle:check (0.0 s)",
+          "checkstyle:check: violations not covered by the lint baseline:",
+          `[ERROR] ${dir}/src/main/java/com/myapp/legacy/checkstyle_violations.java:27:5: Method tooLongMethod length is 89 lines (max allowed is 80). [MethodLength]`,
+          "passed   archunit (0.0 s)",
+        ].join("\n"),
+      );
+      expect(result.stdout).not.toContain("[MissingJavadocType]");
+      expect(result.stdout).not.toContain("[MissingJavadocMethod]");
+      expect(result.stdout).not.toContain("WarnIssues.java");
+      expect(checkLog(dir)).toContain(CAPTURED.checkstyle.fail.stdout.replaceAll("<project>", dir));
+    });
+
+    it("prints every occurrence of a Checkstyle rule in one file that exceeds the baseline", () => {
+      const dir = adopted();
+      const baseline = structuredClone(ALL_CHECKSTYLE_VIOLATIONS);
+      const legacy = baseline["src/main/java/com/myapp/legacy/checkstyle_violations.java"];
+      if (legacy === undefined) throw new Error("missing baseline entry");
+      legacy["checkstyle:MissingJavadocMethod"] = 1;
+
+      const result = runTimedCheck(dir, checkstyleViolationsOverrides(), baseline);
+
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout).toContain(
+        [
+          "FAILED   checkstyle:check (0.0 s)",
+          "checkstyle:check: violations not covered by the lint baseline:",
+          `[ERROR] ${dir}/src/main/java/com/myapp/legacy/checkstyle_violations.java:8:5: Missing a Javadoc comment for 'Bad_Method'. [MissingJavadocMethod]`,
+          `[ERROR] ${dir}/src/main/java/com/myapp/legacy/checkstyle_violations.java:27:5: Missing a Javadoc comment for 'tooLongMethod'. [MissingJavadocMethod]`,
+          "passed   archunit (0.0 s)",
+        ].join("\n"),
+      );
+      expect(result.stdout).not.toContain("[MethodLength]");
+      expect(result.stdout).not.toContain("WarnIssues.java");
+      expect(result.stdout).not.toContain("BadFormatOne.java");
+      expect(checkLog(dir)).toContain(CAPTURED.checkstyle.fail.stdout.replaceAll("<project>", dir));
+    });
+
+    it("prints the heading and full tool output for failing compile and Checkstyle steps when the check log cannot be written", () => {
+      const dir = adopted();
+      rmSync(join(dir, "node_modules/.cache/numenor"), { recursive: true, force: true });
+      write(dir, { "node_modules/.cache/numenor": "not a directory\n" });
+
+      const compileResult = runTimedCheck(
+        dir,
+        { compile: CAPTURED.compile.failRepeatedErrorProne },
+        {
+          "src/main/java/com/myapp/core/ErrorProneAndNullIssues.java": {
+            "errorprone:ArrayEquals": 2,
+          },
+          "src/main/java/com/myapp/core/WarnIssues.java": {
+            "errorprone:MissingOverride": 1,
+          },
+        },
+      );
+
+      expect(compileResult.exitCode).toBe(1);
+      expect(compileResult.stdout).toContain(
+        [
+          "FAILED   clean test-compile (0.0 s)",
+          "clean test-compile: Error Prone diagnostics not covered by the lint baseline:",
+          CAPTURED.compile.failRepeatedErrorProne.stdout.replaceAll("<project>", dir).trimEnd(),
+          "passed   checkstyle:check (0.0 s)",
+        ].join("\n"),
+      );
+      expect(compileResult.stdout).not.toContain("Full output:");
+      expect(compileResult.stderr).toMatch(
+        /^numenor check: could not write the check log \(.+\); failing steps are printed in full\.\n$/,
+      );
+
+      const baseline = structuredClone(ALL_CHECKSTYLE_VIOLATIONS);
+      const legacy = baseline["src/main/java/com/myapp/legacy/checkstyle_violations.java"];
+      if (legacy === undefined) throw new Error("missing baseline entry");
+      delete legacy["checkstyle:MethodLength"];
+
+      const checkstyleResult = runTimedCheck(dir, checkstyleViolationsOverrides(), baseline);
+
+      expect(checkstyleResult.exitCode).toBe(1);
+      expect(checkstyleResult.stdout).toContain(
+        [
+          "FAILED   checkstyle:check (0.0 s)",
+          "checkstyle:check: violations not covered by the lint baseline:",
+          CAPTURED.checkstyle.fail.stdout.replaceAll("<project>", dir).trimEnd(),
+          "passed   archunit (0.0 s)",
+        ].join("\n"),
+      );
+      expect(checkstyleResult.stdout).not.toContain("Full output:");
+      expect(checkstyleResult.stderr).toMatch(
+        /^numenor check: could not write the check log \(.+\); failing steps are printed in full\.\n$/,
+      );
+    });
+
+    it("lists uncovered format files without printing Spotless output, while logging it", () => {
+      const dir = adopted();
+      const result = runTimedCheck(dir, {
+        onCall(_command, args, cwd) {
+          if (args.includes("spotless:apply")) {
+            write(cwd, {
+              "src/main/java/com/myapp/App.java": "package com.myapp;\n\npublic class App {\n}\n",
+            });
+          }
+        },
+      });
+
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout).toContain(
+        [
+          "FAILED   spotless (0.0 s)",
+          "spotless: unformatted files not in the format baseline:",
+          "  src/main/java/com/myapp/App.java",
+          "Run `mvn -Pnumenor spotless:apply` to format them.",
+          "passed   clean test-compile (0.0 s)",
+        ].join("\n"),
+      );
+      expect(result.stdout).not.toContain("Spotless.Java");
+      expect(result.stdout).not.toContain("[INFO] Scanning for projects...");
+      expect(checkLog(dir)).toContain(CAPTURED.spotless.pass.stdout);
+    });
+
+    it("prints the last 100 lines when compile or Checkstyle fails without uncovered violations", () => {
+      const dir = adopted();
+      const lines = Array.from({ length: 105 }, (_, i) => `crash line ${String(i + 1)}`);
+      const crash: RunResult = { exitCode: 1, stdout: "", stderr: `${lines.join("\n")}\n` };
+
+      const compileCrash = runTimedCheck(dir, { compile: crash });
+      expect(compileCrash.exitCode).toBe(1);
+      expect(compileCrash.stdout).toContain(
+        [
+          "FAILED   clean test-compile (0.0 s)",
+          "(5 earlier lines left out; the check log has them all)",
+          ...lines.slice(5),
+          "passed   checkstyle:check (0.0 s)",
+        ].join("\n"),
+      );
+      expect(compileCrash.stdout).not.toContain("\ncrash line 5\n");
+      expect(compileCrash.stdout).not.toContain("Error Prone diagnostics not covered");
+      expect(checkLog(dir)).toContain(`${lines.join("\n")}\n`);
+
+      const checkstyleCrash = runTimedCheck(dir, { checkstyle: crash });
+      expect(checkstyleCrash.exitCode).toBe(1);
+      expect(checkstyleCrash.stdout).toContain(
+        [
+          "FAILED   checkstyle:check (0.0 s)",
+          "(5 earlier lines left out; the check log has them all)",
+          ...lines.slice(5),
+          "passed   archunit (0.0 s)",
+        ].join("\n"),
+      );
+      expect(checkstyleCrash.stdout).not.toContain("\ncrash line 5\n");
+      expect(checkstyleCrash.stdout).not.toContain("violations not covered");
+      expect(checkLog(dir)).toContain(`${lines.join("\n")}\n`);
+    });
   });
 });

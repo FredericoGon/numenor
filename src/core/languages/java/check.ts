@@ -7,7 +7,6 @@ import {
   cleanupCompiledArchitectureTest,
   compiledArchitectureTestPath,
   countErrorProneDiagnostics,
-  describeDiagnostic,
   ERRORPRONE_PREFIX,
   JAVA_STEP_NAMES,
   JavaToolFailure,
@@ -18,6 +17,8 @@ import {
   readJavaFormatBaseline,
   readJavaLintBaseline,
   runSpotlessInCopy,
+  uncoveredCheckstyleLines,
+  uncoveredCompilerLines,
   uncoveredFormat,
   uncoveredLint,
   type CompilerDiagnostic,
@@ -127,6 +128,7 @@ function judgeFormat(ports: Ports, root: string, item: Step, run: StepRun): Step
       ...uncovered.map((file) => `  ${file}`),
       `Run \`${item.tool} -Pnumenor spotless:apply\` to format them.`,
     ],
+    printedOutput: [],
   };
 }
 
@@ -148,18 +150,16 @@ function judgeCompile(ports: Ports, root: string, item: Step, run: StepRun): Ste
   if (nullAway.length > 0) {
     lines.push(
       `${item.name}: ${String(nullAway.length)} [NullAway] diagnostic${nullAway.length === 1 ? "" : "s"} found (never baselined):`,
-      ...nullAway.map((diagnostic) => `  ${describeDiagnostic(diagnostic)}`),
     );
   }
   if (uncovered.length > 0) {
-    lines.push(
-      `${item.name}: Error Prone diagnostics not covered by the lint baseline:`,
-      ...uncovered.map(
-        (v) => `  ${v.file} ${v.rule} (${String(v.extra)} more than the baseline records)`,
-      ),
-    );
+    lines.push(`${item.name}: Error Prone diagnostics not covered by the lint baseline:`);
   }
-  return { ok: false, lines };
+  return {
+    ok: false,
+    lines,
+    printedOutput: uncoveredCompilerLines(ports.fs, root, output, uncovered),
+  };
 }
 
 function judgeCheckstyle(ports: Ports, root: string, item: Step, run: StepRun): StepJudgement {
@@ -172,14 +172,28 @@ function judgeCheckstyle(ports: Ports, root: string, item: Step, run: StepRun): 
       ? { ok: true, lines: [`${item.name}: passed (every violation is in the lint baseline)`] }
       : { ok: true };
   }
+  const matched = uncoveredCheckstyleLines(
+    ports.fs,
+    root,
+    `${run.stdout}\n${run.stderr}`,
+    uncovered,
+  );
+  if (matched.length === 0) {
+    return {
+      ok: false,
+      lines: [
+        `${item.name}: violations not covered by the lint baseline:`,
+        ...uncovered.map(
+          (v) => `  ${v.file} ${v.rule} (${String(v.extra)} more than the baseline records)`,
+        ),
+      ],
+      printedOutput: [],
+    };
+  }
   return {
     ok: false,
-    lines: [
-      `${item.name}: violations not covered by the lint baseline:`,
-      ...uncovered.map(
-        (v) => `  ${v.file} ${v.rule} (${String(v.extra)} more than the baseline records)`,
-      ),
-    ],
+    lines: [`${item.name}: violations not covered by the lint baseline:`],
+    printedOutput: matched,
   };
 }
 

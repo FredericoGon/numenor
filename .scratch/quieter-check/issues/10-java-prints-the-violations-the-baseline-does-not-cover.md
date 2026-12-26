@@ -14,18 +14,21 @@ Tests replay `test/fixtures/java/captured/java-tools.json` and the Checkstyle XM
 
 **Blocked by:** 09
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] An uncovered Error Prone diagnostic next to a covered one: only the uncovered one's lines, with their continuation lines, are printed
-- [ ] Several identical Error Prone diagnostics in one file, beyond the baseline's count: all are printed
-- [ ] Every NullAway finding is printed
-- [ ] An uncovered Checkstyle violation next to a covered one: only the uncovered one's line is printed
-- [ ] Several identical Checkstyle violations in one file, beyond the baseline's count: all are printed
-- [ ] With a log that cannot be written, the full output of a failing compile or Checkstyle step is printed
-- [ ] The format step lists the uncovered files, as today
-- [ ] A compile or Checkstyle step that fails with no uncovered violation prints the last 100 lines
-- [ ] Tests in `test/check-java.test.ts` cover the above with captured output
+- [x] An uncovered Error Prone diagnostic next to a covered one: only the uncovered one's lines, with their continuation lines, are printed
+- [x] Several identical Error Prone diagnostics in one file, beyond the baseline's count: all are printed
+- [x] Every NullAway finding is printed
+- [x] An uncovered Checkstyle violation next to a covered one: only the uncovered one's line is printed
+- [x] Several identical Checkstyle violations in one file, beyond the baseline's count: all are printed
+- [x] With a log that cannot be written, the full output of a failing compile or Checkstyle step is printed
+- [x] The format step lists the uncovered files, as today
+- [x] A compile or Checkstyle step that fails with no uncovered violation prints the last 100 lines
+- [x] Tests in `test/check-java.test.ts` cover the above with captured output
 
 ## Comments
 
 - The spec names the continuation lines only for `tsc`. Error Prone's messages continue on indented lines too (the source line and caret), so I included them for the compile step; the reviewer may decide otherwise.
+- When Checkstyle XML reports uncovered violations but no matching console lines appear in Maven output (for example if `<consoleOutput>` were turned off), `judgeCheckstyle` falls back to printing the per-file/rule summary with `printedOutput: []` so the heading is never left empty.
+- Added `compile.failRepeatedErrorProne` to `test/fixtures/java/captured/java-tools.json`, captured from real Maven (`mvn -B -ntp -Pnumenor clean test-compile`) on a throwaway copy of `test/fixtures/java/projects/boot3-violations` with two `ArrayEquals` calls in `ErrorProneAndNullIssues.java` and scrubbed to `<project>`.
+- Ran `NUMENOR_E2E=1 npx vitest run test/e2e.test.ts -t Java` against real JDK 21 and Maven 3.10.2; passed.
