@@ -576,6 +576,69 @@ describe("numenor init --java on a clean project", () => {
     expect(result.stdout).toContain("WARNING: the check fails right after adoption");
     expect(result.stdout).toContain("mvn test (exit code 1)");
     expect(result.stdout).toContain("test suite failed");
+    expect(result.stdout).toContain(
+      "see node_modules/.cache/numenor/check.log for the full output",
+    );
+  });
+
+  it("leaves nothing under node_modules/ untracked when .gitignore does not list it", () => {
+    const dir = project();
+
+    const result = init(dir);
+
+    expect(result.exitCode).toBe(0);
+    expect(read(dir, "node_modules/.cache/numenor/check.log")).toContain("mvn");
+    expect(read(dir, "node_modules/.cache/numenor/.gitignore")).toBe("*\n");
+    expect(status(dir)).not.toContain("node_modules/");
+    expect(result.stdout).not.toContain("node_modules/.cache/numenor/.gitignore");
+    expect(result.stdout).not.toContain("Warning:");
+  });
+
+  it("prints the check step lines before the summary and writes the check log", () => {
+    const dir = project();
+    const base = fakeMaven();
+    const runner: ProcessRunner = {
+      run(command, args, cwd) {
+        if (args.includes("checkstyle:check")) {
+          return { exitCode: 0, stdout: "[INFO] checkstyle passed\n", stderr: "" };
+        }
+        return base.runner.run(command, args, cwd);
+      },
+    };
+
+    const result = main(FLAGS, {
+      version: "0.4.0",
+      cwd: dir,
+      ports: { runner, clock: { now: () => 0 } },
+    });
+
+    expect(result.exitCode).toBe(0);
+    const checkSection = [
+      "passed   .numenor/ is up to date (0.0 s)",
+      "passed   spotless (0.0 s)",
+      "passed   clean test-compile (0.0 s)",
+      "passed   checkstyle:check (0.0 s)",
+      "passed   archunit (0.0 s)",
+      "passed   mvn test (0.0 s)",
+      "passed   layer packages are @NullMarked (0.0 s)",
+      "passed   lint baseline has no stale entries (0.0 s)",
+      "passed   format baseline has no stale entries (0.0 s)",
+      "passed   type baseline has no stale entries (0.0 s)",
+      "passed   module placement (0.0 s)",
+      'skipped  loosening guard (on base branch "main")',
+      "",
+      "Finished in 0.0 s.",
+      "All 11 steps passed, 1 skipped.",
+      "Full output: node_modules/.cache/numenor/check.log",
+      "",
+      "Númenor adopted (Java).",
+    ].join("\n");
+    expect(result.stdout.startsWith(checkSection)).toBe(true);
+    expect(result.stdout).not.toContain("[INFO] checkstyle passed");
+
+    const log = read(dir, "node_modules/.cache/numenor/check.log");
+    expect(log).toContain("[INFO] checkstyle passed\n");
+    expect(log).toContain("All 11 steps passed, 1 skipped.\n");
   });
 
   it("works in a repository subfolder and leaves existing layer package-info.java alone", () => {

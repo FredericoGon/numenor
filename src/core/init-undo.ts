@@ -7,6 +7,8 @@ import type { ProjectLocation } from "./project-folder.ts";
 export interface UndoRecorder {
   /** The ports to use for `init`: writes through them are recorded. */
   readonly ports: Ports;
+  /** The unwrapped ports, for writes that do not belong to `init` (such as the check log). */
+  readonly unwrapped: Ports;
   /** Records a file a tool (not `init` itself) is about to write. */
   note(path: string): void;
   /** Every file written so far, as absolute paths. */
@@ -60,6 +62,7 @@ export function recordWrites(ports: Ports, location: ProjectLocation): UndoRecor
     shellQuote(relative(location.folder, absolute).split("\\").join("/"));
   return {
     ports: recording,
+    unwrapped: ports,
     note,
     written: () => [...written],
     commands() {

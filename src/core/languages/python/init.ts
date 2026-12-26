@@ -362,11 +362,11 @@ function runPythonInit(
   for (const doc of docs) ports.fs.writeText(join(root, doc.path), doc.text);
   const settings = readProjectSettings(ports, root);
   if (typeof settings === "string") throw new Refusal(`the files were written, but ${settings}`);
-  const { results } = runCheckSteps(root, kitVersion, settings, ports);
+  const { results } = runCheckSteps(root, kitVersion, settings, undo.unwrapped);
   const warnings = writeWarnings(ports, root, undo.written());
   return {
     exitCode: 0,
-    stdout: withWarnings(summary(plan, counts, docs, existedBefore, results), warnings),
+    stdout: `\n${withWarnings(summary(plan, counts, docs, existedBefore, results), warnings)}`,
     stderr: "",
   };
 }

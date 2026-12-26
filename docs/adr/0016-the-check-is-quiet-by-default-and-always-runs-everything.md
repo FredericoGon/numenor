@@ -6,7 +6,7 @@ The check now prints one line per step as the step finishes, with the time it to
 
 A failing step prints the last 100 lines of its output, and Númenor's own explanations in full. When a step compares its result with a baseline, the check prints the tool's own lines for each file and rule the baseline does not cover. It cannot tell which of several identical violations is the new one, so it prints them all. Warnings from a step that passes appear only in the log.
 
-The check log, `node_modules/.cache/numenor/check.log`, always holds the full output. It is written as the check runs and replaced by the next one. Every adopted project installs Númenor through npm, so the folder exists and is normally ignored already. If the log cannot be written, the check warns, prints failing steps in full, and its result does not change.
+The check log, `node_modules/.cache/numenor/check.log`, always holds the full output. It is written as the check runs and replaced by the next one. Every adopted project installs Númenor through npm, so the folder exists. The check also writes a `.gitignore` holding `*` into the log's folder, as pytest and Ruff do for their caches, so the folder ignores itself and the log is never committed by accident, even in a project whose `.gitignore` does not list `node_modules/`. If the log cannot be written, the check warns, prints failing steps in full, and its result does not change.
 
 `--verbose` prints everything and still writes the log. `numenor init` shows the same lines and writes the same log when it runs the check.
 

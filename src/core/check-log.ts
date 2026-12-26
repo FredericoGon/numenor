@@ -4,6 +4,9 @@ import type { FileSystem } from "./ports.ts";
 /** Relative path of the check log inside a project folder. */
 export const CHECK_LOG_PATH = "node_modules/.cache/numenor/check.log";
 
+/** Relative path of the file that makes git ignore the check log's folder, as pytest and Ruff do for their caches. */
+export const CHECK_LOG_GITIGNORE_PATH = "node_modules/.cache/numenor/.gitignore";
+
 function errorReason(error: unknown): string {
   if (error instanceof Error && error.message !== "") return error.message;
   return String(error);
@@ -20,6 +23,7 @@ export interface CheckLog {
 
 export function createCheckLog(fs: FileSystem, root: string): CheckLog {
   const path = join(root, CHECK_LOG_PATH);
+  const gitignore = join(root, CHECK_LOG_GITIGNORE_PATH);
   let content = "";
   let started = false;
   let available = true;
@@ -34,21 +38,36 @@ export function createCheckLog(fs: FileSystem, root: string): CheckLog {
     }
   }
 
+  /** Makes the log's folder ignore itself, so the log is never committed by accident. */
+  function ignoreFolder(): string | undefined {
+    try {
+      if (!fs.exists(gitignore)) fs.writeText(gitignore, "*\n");
+      return undefined;
+    } catch (error) {
+      available = false;
+      return errorReason(error);
+    }
+  }
+
+  function begin(): string | undefined {
+    started = true;
+    content = "";
+    return ignoreFolder();
+  }
+
   return {
     get available() {
       return available;
     },
     start() {
       if (!available || started) return undefined;
-      started = true;
-      content = "";
-      return flush();
+      return begin() ?? flush();
     },
     append(text) {
       if (!available) return undefined;
       if (!started) {
-        started = true;
-        content = "";
+        const reason = begin();
+        if (reason !== undefined) return reason;
       }
       content += text;
       return flush();

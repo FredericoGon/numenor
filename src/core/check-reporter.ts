@@ -30,12 +30,6 @@ export interface CheckReporter {
   finished(results: readonly StepResult[], totalMs: number): void;
 }
 
-export const QUIET_REPORTER: CheckReporter = {
-  stepStarted: () => undefined,
-  stepFinished: () => undefined,
-  finished: () => undefined,
-};
-
 const MARK_WIDTH = "skipped".length;
 const CLEAR_LINE = "\r\x1b[K";
 

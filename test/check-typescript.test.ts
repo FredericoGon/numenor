@@ -706,6 +706,7 @@ describe("numenor check on a TypeScript project", () => {
     it("prints the heading and tsc's full output when the check log cannot be written", () => {
       const { dir } = adopted();
       const tsc = tscRun("failMulti");
+      rmSync(join(dir, "node_modules/.cache/numenor"), { recursive: true, force: true });
       write(dir, { "node_modules/.cache/numenor": "not a directory\n" });
 
       const result = runWithTsc(dir, tsc, {

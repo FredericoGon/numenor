@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { createCheckLog } from "./check-log.ts";
-import { createCheckReporter, QUIET_REPORTER, type CheckReporter } from "./check-reporter.ts";
+import { createCheckReporter, type CheckReporter } from "./check-reporter.ts";
 import { evaluateLooseningGuard } from "./loosening.ts";
 import {
   findLanguage,
@@ -99,7 +99,7 @@ export function runCheckSteps(
   kitVersion: string,
   settings: LanguageSettings,
   ports: Ports,
-  reporter: CheckReporter = QUIET_REPORTER,
+  reporter: CheckReporter = createCheckReporter(ports.output, createCheckLog(ports.fs, root)),
 ): { readonly results: StepResult[] } {
   const results: StepResult[] = [];
   const language = languageOf(ports.languages, settings);

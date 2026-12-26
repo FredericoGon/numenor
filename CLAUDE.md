@@ -43,7 +43,7 @@ The loosening guard is skipped when the check runs on the base branch (or at its
 
 ## Check log in test repositories
 
-`numenor check` writes `node_modules/.cache/numenor/check.log`. Throwaway git repositories in tests that assert a clean `git status` or run `git add -A` followed by `git checkout` need `node_modules/` in `.gitignore` so the log is not left untracked or accidentally committed.
+`numenor check` and `numenor init` write `node_modules/.cache/numenor/check.log`, next to a `.gitignore` holding `*` that makes the folder ignore itself. Throwaway git repositories in tests therefore need no `node_modules/` line in their `.gitignore` for the log; don't add one, or it hides a log that git would otherwise see.
 
 ## Standard output of the CLI
 

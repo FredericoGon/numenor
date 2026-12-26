@@ -559,7 +559,9 @@ describe("numenor init --typescript when the check fails", () => {
     expect(result.stdout).toContain("npm test (exit code 1)");
     expect(result.stdout).toContain("a `test` script that fails");
     expect(result.stdout).not.toContain("an ESLint config");
-    expect(result.stdout).not.toContain("base branch");
+    expect(
+      result.stdout.slice(result.stdout.indexOf("Númenor adopted (TypeScript).")),
+    ).not.toContain("base branch");
   });
 
   it("says how to fix a missing base branch, and nothing about steps that passed", () => {
@@ -579,6 +581,52 @@ describe("numenor init --typescript when the check fails", () => {
 
     expect(result.stdout).toContain("an ESLint config");
     expect(result.stdout).not.toContain("a `test` script that fails");
+  });
+
+  it("prints the check step lines before the summary and writes the check log", () => {
+    const dir = project();
+    const base = fakeNpm();
+    const runner: ProcessRunner = {
+      run(command, args, cwd) {
+        if (args.includes("eslint")) {
+          return { exitCode: 0, stdout: "eslint passing warning\n", stderr: "" };
+        }
+        return base.runner.run(command, args, cwd);
+      },
+    };
+    const result = main(FLAGS, {
+      version: "0.0.0",
+      cwd: dir,
+      ports: { runner, clock: { now: () => 0 } },
+    });
+
+    expect(result.exitCode).toBe(0);
+    const checkSection = [
+      "passed   .numenor/ is up to date (0.0 s)",
+      "passed   prettier --check (0.0 s)",
+      "passed   eslint (0.0 s)",
+      "passed   tsc --noEmit (0.0 s)",
+      "passed   depcruise (0.0 s)",
+      "skipped  npm test (package.json has no `test` script)",
+      "passed   lint baseline has no stale entries (0.0 s)",
+      "passed   format baseline has no stale entries (0.0 s)",
+      "passed   type baseline has no stale entries (0.0 s)",
+      "passed   module placement (0.0 s)",
+      'skipped  loosening guard (on base branch "main")',
+      "",
+      "Finished in 0.0 s.",
+      "All 9 steps passed, 2 skipped.",
+      "Full output: node_modules/.cache/numenor/check.log",
+      "",
+      "Númenor adopted (TypeScript).",
+    ].join("\n");
+    expect(result.stdout.startsWith(checkSection)).toBe(true);
+    expect(result.stdout).not.toContain("eslint passing warning");
+    expect(result.stdout).not.toContain("Warning:");
+
+    const log = read(dir, "node_modules/.cache/numenor/check.log");
+    expect(log).toContain("eslint passing warning\n");
+    expect(log).toContain("All 9 steps passed, 2 skipped.\n");
   });
 });
 

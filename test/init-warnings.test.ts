@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -115,6 +115,16 @@ describe("init warns about ignored files and files outside the project", () => {
     expect(result.exitCode).toBe(0);
     expect(result.stdout).not.toContain("Warning:");
     expect(result.stdout).not.toContain("outside the project folder");
+  });
+
+  it("does not warn about the check log when git ignores node_modules/", () => {
+    const dir = repo({ ".gitignore": "node_modules/\n", "pom.xml": POM });
+    const result = main(JAVA, { version: "0.4.0", cwd: dir, ports: { runner: javaRunner(false) } });
+
+    expect(result.exitCode).toBe(0);
+    expect(existsSync(join(dir, "node_modules/.cache/numenor/check.log"))).toBe(true);
+    expect(result.stdout).not.toContain("Warning:");
+    expect(result.stdout).not.toContain("check.log is ignored");
   });
 });
 

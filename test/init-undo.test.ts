@@ -1,11 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ProcessRunner, RunResult } from "../src/core/ports.ts";
 import { nodeFileSystem } from "../src/adapters/filesystem.ts";
 import { nodeGit } from "../src/adapters/git.ts";
+import { CHECK_LOG_PATH } from "../src/core/check-log.ts";
 import { recordWrites } from "../src/core/init-undo.ts";
 import { initFolder } from "../src/core/project-folder.ts";
 import { main } from "../src/entrypoints/main.ts";
@@ -196,6 +197,36 @@ describe("a failed init says how to undo it", () => {
     expect(commands).toContain("git restore -- ../CLAUDE.md pom.xml");
     expect(commands).toContain("rm -r -- docs");
     undo(folder, commands);
+    expect(status(dir)).toBe("");
+  });
+
+  it("excludes writes through unwrapped ports (such as the check log) from written files and undo", () => {
+    const dir = repo({ ".gitignore": "node_modules/\n", "pom.xml": POM });
+    const ports = {
+      fs: nodeFileSystem,
+      git: nodeGit,
+      runner: javaRunner(false),
+      output: { isTerminal: false, write: () => undefined, writeError: () => undefined },
+      clock: { now: () => 0 },
+      kit: () => {
+        throw new Error("unused");
+      },
+      languages: {},
+    };
+    const location = initFolder(ports, dir);
+    if (location === undefined) throw new Error("not in a repository");
+    const recorder = recordWrites(ports, location);
+
+    recorder.ports.fs.writeText(join(dir, "pom.xml"), `${POM}\n`);
+    recorder.unwrapped.fs.writeText(join(dir, CHECK_LOG_PATH), "check output\n");
+
+    expect(recorder.written()).toEqual([join(dir, "pom.xml")]);
+    const commands = recorder.commands();
+    expect(commands).toContain("git restore -- pom.xml");
+    expect(commands).not.toContain("node_modules");
+    expect(commands).not.toContain("check.log");
+    undo(dir, commands);
+    expect(existsSync(join(dir, CHECK_LOG_PATH))).toBe(true);
     expect(status(dir)).toBe("");
   });
 });
