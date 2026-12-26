@@ -22,6 +22,8 @@ import {
   parseCheckstyleXml,
   recordJavaBaselines,
   shrinkJavaBaselines,
+  uncoveredCheckstyleLines,
+  uncoveredCompilerLines,
   type JavaLintCounts,
 } from "../src/core/languages/java/baselines.ts";
 import type { JavaSettings } from "../src/core/languages/java/settings.ts";
@@ -231,6 +233,52 @@ describe("Java baselines (core, in-memory, real captured fixtures)", () => {
     expect(nullAway.map((d) => `${d.file}:${String(d.line)}:${String(d.column)}`)).toEqual([
       "src/main/java/com/myapp/core/ErrorProneAndNullIssues.java:37:8",
       "src/main/java/com/myapp/core/ErrorProneAndNullIssues.java:47:20",
+    ]);
+  });
+
+  it("extracts compiler and Checkstyle lines for uncovered rules, including continuations and NullAway", () => {
+    const fs = memoryFs({});
+    const compilerOut = CAPTURED.compile.failWarningsMode.stdout.replaceAll("<project>", ROOT);
+    expect(
+      uncoveredCompilerLines(fs, ROOT, compilerOut, [
+        {
+          file: "src/main/java/com/myapp/core/ErrorProneAndNullIssues.java",
+          rule: "errorprone:InvalidPatternSyntax",
+          extra: 1,
+        },
+      ]),
+    ).toEqual([
+      `[WARNING] ${ROOT}/src/main/java/com/myapp/core/ErrorProneAndNullIssues.java:[16,23] [InvalidPatternSyntax] Invalid syntax used for a regular expression: Unclosed character class near index 8`,
+      "  [unclosed",
+      "          ^",
+      "    (see https://errorprone.info/bugpattern/InvalidPatternSyntax)",
+      `[WARNING] ${ROOT}/src/main/java/com/myapp/core/ErrorProneAndNullIssues.java:[37,8] [NullAway] returning @Nullable expression from method with @NonNull return type`,
+      "    (see http://t.uber.com/nullaway )",
+      `[WARNING] ${ROOT}/src/main/java/com/myapp/core/ErrorProneAndNullIssues.java:[47,20] [NullAway] dereferenced expression 'maybe' is @Nullable`,
+      "    (see http://t.uber.com/nullaway )",
+    ]);
+
+    const csOut = [
+      CAPTURED.checkstyle.fail.stdout.replaceAll("<project>", ROOT),
+      `[ERROR] ${ROOT}/src/main/java/com/myapp/core/NoCol.java:10: Line is too long. [LineLengthCheck]`,
+    ].join("\n");
+    expect(
+      uncoveredCheckstyleLines(fs, ROOT, csOut, [
+        {
+          file: "src/main/java/com/myapp/legacy/checkstyle_violations.java",
+          rule: "checkstyle:MissingJavadocMethod",
+          extra: 1,
+        },
+        {
+          file: "src/main/java/com/myapp/core/NoCol.java",
+          rule: "checkstyle:LineLength",
+          extra: 1,
+        },
+      ]),
+    ).toEqual([
+      `[ERROR] ${ROOT}/src/main/java/com/myapp/legacy/checkstyle_violations.java:8:5: Missing a Javadoc comment for 'Bad_Method'. [MissingJavadocMethod]`,
+      `[ERROR] ${ROOT}/src/main/java/com/myapp/legacy/checkstyle_violations.java:27:5: Missing a Javadoc comment for 'tooLongMethod'. [MissingJavadocMethod]`,
+      `[ERROR] ${ROOT}/src/main/java/com/myapp/core/NoCol.java:10: Line is too long. [LineLengthCheck]`,
     ]);
   });
 
@@ -558,10 +606,20 @@ function javaReplayRunner(observer?: ReplayObserver): ProcessRunner {
         }
         xmlLines.push("</checkstyle>", "");
         write(cwd, { [CHECKSTYLE_REPORT]: xmlLines.join("\n") });
+        const consoleLines = csMarkers
+          .filter(([rel]) => rel.startsWith("src/main/java/"))
+          .map(
+            ([rel, line, rule]) =>
+              `[ERROR] ${join(cwd, rel)}:${String(line)}:1: Violation of ${rule}. [${rule}]`,
+          );
         return csMarkers.length > 0
           ? {
               exitCode: 1,
-              stdout: `[ERROR] Failed during checkstyle execution: There are ${String(csMarkers.length)} errors reported by Checkstyle 14.5.0.\n`,
+              stdout: [
+                ...consoleLines,
+                `[ERROR] Failed during checkstyle execution: There are ${String(csMarkers.length)} errors reported by Checkstyle 14.5.0.`,
+                "",
+              ].join("\n"),
               stderr: "",
             }
           : {
@@ -719,12 +777,26 @@ describe("Java baselines (CLI end to end with replayed output)", () => {
     expect(withNew.stdout).toContain("  src/main/java/com/myapp/legacy/LegacyB.java");
     expect(withNew.stdout).toMatch(/FAILED {3}clean test-compile \(/);
     expect(withNew.stdout).toContain(
-      "src/main/java/com/myapp/legacy/LegacyA.java errorprone:ArrayEquals (1 more than the baseline records)",
+      "clean test-compile: Error Prone diagnostics not covered by the lint baseline:",
     );
+    expect(withNew.stdout).toContain(
+      "src/main/java/com/myapp/legacy/LegacyA.java:[5,5] [ArrayEquals]",
+    );
+    expect(withNew.stdout).toContain(
+      "src/main/java/com/myapp/legacy/LegacyA.java:[6,5] [ArrayEquals]",
+    );
+    expect(withNew.stdout).not.toContain("[MissingOverride]");
     expect(withNew.stdout).toMatch(/FAILED {3}checkstyle:check \(/);
     expect(withNew.stdout).toContain(
-      "src/main/java/com/myapp/legacy/LegacyA.java checkstyle:MissingJavadocType (1 more than the baseline records)",
+      "checkstyle:check: violations not covered by the lint baseline:",
     );
+    expect(withNew.stdout).toContain(
+      "src/main/java/com/myapp/legacy/LegacyA.java:3:1: Violation of MissingJavadocType. [MissingJavadocType]",
+    );
+    expect(withNew.stdout).toContain(
+      "src/main/java/com/myapp/legacy/LegacyA.java:4:1: Violation of MissingJavadocType. [MissingJavadocType]",
+    );
+    expect(withNew.stdout).not.toContain("[TypeName]");
 
     // 2. Fix LegacyA completely (format + Checkstyle + Error Prone) while leaving LegacyB unchanged.
     write(dir, {
