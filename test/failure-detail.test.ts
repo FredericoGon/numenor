@@ -217,7 +217,7 @@ function memoryPorts(root: string, files: Record<string, string>, runner: Proces
     fs,
     git,
     runner,
-    output: { write: () => undefined, writeError: () => undefined },
+    output: { isTerminal: false, write: () => undefined, writeError: () => undefined },
     clock: { now: () => 0 },
     kit: () => {
       throw new Error("not needed");

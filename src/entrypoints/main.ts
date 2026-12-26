@@ -18,6 +18,7 @@ export function main(args: readonly string[], options: MainOptions): CliResult {
   let streamed = "";
   let streamedError = "";
   const bufferedOutput: Output = {
+    isTerminal: false,
     write(text) {
       streamed += text;
     },

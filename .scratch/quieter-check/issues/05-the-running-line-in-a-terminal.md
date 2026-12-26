@@ -10,12 +10,19 @@ The running line is also checked by eye in a real terminal before the release (t
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Size:** small
 
-- [ ] With the terminal port saying "terminal", each step prints `running  <name>` and its result line replaces it
-- [ ] With the terminal port saying "not a terminal", the output is exactly that of ticket 01, with no `running` text and no control characters
-- [ ] The log is the same in both cases
-- [ ] Output larger than 64 KB, written through the real adapters to a pipe whose reader starts late, arrives complete (a test starts a small Node process for this)
-- [ ] Tests cover both terminal cases through `main` with replaced ports
+- [x] With the terminal port saying "terminal", each step prints `running  <name>` and its result line replaces it
+- [x] With the terminal port saying "not a terminal", the output is exactly that of ticket 01, with no `running` text and no control characters
+- [x] The log is the same in both cases
+- [x] Output larger than 64 KB, written through the real adapters to a pipe whose reader starts late, arrives complete (a test starts a small Node process for this)
+- [x] Tests cover both terminal cases through `main` with replaced ports
+
+## Comments
+
+- Implementation notes:
+  - Added `readonly isTerminal: boolean` to the `Output` port in `src/core/ports.ts` rather than creating a separate port: terminal status is a property of standard output (`stdoutFd`), keeps `bufferedOutput` in `src/entrypoints/main.ts` non-terminal (`isTerminal: false`) so tests stay deterministic even when run in an interactive terminal, and connects automatically via `nodeOutput` in `src/entrypoints/cli.ts`.
+  - Implemented `isTerminal` on `createNodeOutput(stdoutFd, stderrFd)` in `src/adapters/output.ts` with `isatty(stdoutFd)` from `node:tty` (via a getter), never touching `process.stdout.isTTY`, so fd 1 remains blocking on pipes.
+  - Updated `createCheckReporter` in `src/core/check-reporter.ts` to write `running  <name>` (aligned with `MARK_WIDTH`, no trailing newline) in `stepStarted` when `output.isTerminal` is true and prepend `\r\x1b[K` when the step finishes (for passing, failing, skipped, and `--verbose` steps alike). The check log never records the running line or control characters.

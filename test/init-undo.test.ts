@@ -176,7 +176,7 @@ describe("a failed init says how to undo it", () => {
       fs: nodeFileSystem,
       git: nodeGit,
       runner: javaRunner(false),
-      output: { write: () => undefined, writeError: () => undefined },
+      output: { isTerminal: false, write: () => undefined, writeError: () => undefined },
       clock: { now: () => 0 },
       kit: () => {
         throw new Error("unused");

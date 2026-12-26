@@ -37,6 +37,7 @@ export const QUIET_REPORTER: CheckReporter = {
 };
 
 const MARK_WIDTH = "skipped".length;
+const CLEAR_LINE = "\r\x1b[K";
 
 export function formatDuration(ms: number): string {
   const clamped = Math.max(0, ms);
@@ -144,29 +145,44 @@ export function createCheckReporter(
   options?: CheckReporterOptions,
 ): CheckReporter {
   const verbose = options?.verbose ?? false;
+  const isTerminal = output.isTerminal;
+  let showingRunningLine = false;
   let warned = false;
+
+  function clearRunningLine(): string {
+    if (!showingRunningLine) return "";
+    showingRunningLine = false;
+    return CLEAR_LINE;
+  }
 
   function warnIfFailed(reason: string | undefined): void {
     if (reason === undefined || warned) return;
     warned = true;
+    const clear = clearRunningLine();
+    if (clear !== "") output.write(clear);
     output.writeError(
       `numenor check: could not write the check log (${reason}); failing steps are printed in full.\n`,
     );
   }
 
   return {
-    stepStarted() {
+    stepStarted(name) {
       warnIfFailed(log.start());
+      if (isTerminal) {
+        output.write(`${"running".padEnd(MARK_WIDTH)}  ${name}`);
+        showingRunningLine = true;
+      }
     },
     // The log is written before anything is printed, so it stays complete when printing fails.
     stepFinished(step) {
       const entry = formatLogEntry(step);
       warnIfFailed(log.append(entry));
+      const clear = clearRunningLine();
       if (verbose) {
-        output.write(entry);
+        output.write(`${clear}${entry}`);
         return;
       }
-      const line = `${formatStepLine(step, false)}\n`;
+      const line = `${clear}${formatStepLine(step, false)}\n`;
       const details = log.available ? formatPrintedDetails(step) : formatLogDetails(step);
       output.write(step.result.ok ? line : `${line}${details}`);
     },

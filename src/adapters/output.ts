@@ -1,4 +1,5 @@
 import { writeSync } from "node:fs";
+import { isatty } from "node:tty";
 import type { Output } from "../core/ports.ts";
 
 /** How long to wait before writing again when a non-blocking pipe is full. */
@@ -39,7 +40,8 @@ function createFdWriter(fd: number): (text: string) => void {
 /**
  * Writes synchronously to file descriptors `stdoutFd` and `stderrFd`, so each check step's line
  * and any warning appear before the next blocking tool starts. Callers must not touch
- * `process.stdout` beforehand, because Node then marks fd 1 non-blocking on pipes.
+ * `process.stdout` beforehand, because Node then marks fd 1 non-blocking on pipes; `isTerminal`
+ * therefore checks `isatty(stdoutFd)` from `node:tty` instead of `process.stdout.isTTY`.
  *
  * - When a descriptor is non-blocking and its pipe is full (`EAGAIN`), it waits briefly and
  *   writes the rest, so no output is lost to a slow reader.
@@ -48,6 +50,9 @@ function createFdWriter(fd: number): (text: string) => void {
  */
 export function createNodeOutput(stdoutFd = 1, stderrFd = 2): Output {
   return {
+    get isTerminal() {
+      return isatty(stdoutFd);
+    },
     write: createFdWriter(stdoutFd),
     writeError: createFdWriter(stderrFd),
   };
