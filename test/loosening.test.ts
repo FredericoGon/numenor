@@ -2,7 +2,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { runCli } from "../src/core/cli.ts";
-import { evaluateLooseningGuard, looseningFingerprint } from "../src/core/loosening.ts";
+import {
+  evaluateLooseningGuard,
+  formatLooseningFailure,
+  looseningFingerprint,
+} from "../src/core/loosening.ts";
 import { LANGUAGES } from "../src/core/languages/registry.ts";
 import type { PythonKit } from "../src/core/languages/python/kit.ts";
 import type { PythonSettings } from "../src/core/languages/python/settings.ts";
@@ -546,14 +550,149 @@ describe("upgrade-only branches", () => {
     ).toEqual({ status: "passed", count: 0 });
   });
 
-  it("counts baseline growth when a source file changed too", () => {
-    expect(evaluate("0.2.0", [".numenor/README.md", "numenor.json", "myapp/new.py"])).toMatchObject(
-      { status: "failed" },
+  it("counts baseline growth when a source file changed too, and reports the mixed upgrade", () => {
+    expect(evaluate("0.2.0", [".numenor/README.md", "numenor.json", "myapp/new.py"])).toEqual({
+      status: "failed",
+      baseBranch: "main",
+      loosenings: ["architecture baseline: added myapp.extra_old"],
+      mixedUpgrade: {
+        fromVersion: "0.1.0",
+        toVersion: "0.2.0",
+        otherFiles: ["myapp/new.py"],
+      },
+    });
+  });
+
+  it("sorts non-upgrade files and accepts a pre-existing approval on a mixed branch", () => {
+    const expectedLoosenings = ["architecture baseline: added myapp.extra_old"];
+    const result = evaluate("0.2.0", [
+      ".numenor/README.md",
+      "numenor.json",
+      "myapp/z.py",
+      "myapp/a.py",
+      "myapp/m.py",
+      "myapp/b.py",
+    ]);
+    expect(result).toEqual({
+      status: "failed",
+      baseBranch: "main",
+      loosenings: expectedLoosenings,
+      mixedUpgrade: {
+        fromVersion: "0.1.0",
+        toVersion: "0.2.0",
+        otherFiles: ["myapp/a.py", "myapp/b.py", "myapp/m.py", "myapp/z.py"],
+      },
+    });
+
+    const adr = `# Loosen\n\nNúmenor-loosening: ${looseningFingerprint(expectedLoosenings)}\n`;
+    const { ports } = fakePorts(
+      baseWorkingFiles({
+        "numenor.json": serializeSettings(grown),
+        ".numenor/README.md": readme("0.2.0"),
+        "docs/adr/0001-loosen-mixed.md": adr,
+      }),
+      {
+        commits: { "c-base": baseCommit },
+        changedFiles: [".numenor/README.md", "numenor.json", "myapp/new.py"],
+      },
     );
+    expect(evaluateLooseningGuard(ports, "/repo", grown)).toEqual({
+      status: "passed",
+      approvedBy: "docs/adr/0001-loosen-mixed.md",
+      count: 1,
+    });
   });
 
   it("counts baseline growth when the kit version did not change", () => {
-    expect(evaluate("0.1.0", ["numenor.json"])).toMatchObject({ status: "failed" });
+    const result = evaluate("0.1.0", ["numenor.json"]);
+    expect(result).toEqual({
+      status: "failed",
+      baseBranch: "main",
+      loosenings: ["architecture baseline: added myapp.extra_old"],
+    });
+  });
+});
+
+describe("formatLooseningFailure", () => {
+  it("keeps the standard text when the branch is not a mixed upgrade", () => {
+    expect(
+      formatLooseningFailure("loosening guard", {
+        status: "failed",
+        baseBranch: "main",
+        loosenings: ["kit file: changed .numenor/tsconfig.json"],
+      }),
+    ).toEqual([
+      'loosening guard: FAILED. Standards were loosened compared with base branch "main":',
+      "  kit file: changed .numenor/tsconfig.json",
+      'Undo the loosening (only a human approves deliberate loosenings with `numenor approve-loosening --reason "<why>"`).',
+    ]);
+  });
+
+  it("explains a mixed upgrade with only .numenor/ edits without undo advice", () => {
+    expect(
+      formatLooseningFailure("loosening guard", {
+        status: "failed",
+        baseBranch: "main",
+        loosenings: [
+          "kit file: changed .numenor/README.md",
+          "kit file: changed .numenor/eslint.config.js",
+          "kit file: changed .numenor/versions.json",
+        ],
+        mixedUpgrade: {
+          fromVersion: "0.4.0",
+          toVersion: "0.5.0",
+          otherFiles: ["src/core/a.ts"],
+        },
+      }),
+    ).toEqual([
+      'loosening guard: FAILED. This branch upgrades Númenor from 0.4.0 to 0.5.0 compared with base branch "main" and also changes another file: src/core/a.ts.',
+      "Put the upgrade on a branch of its own, merge it first, then bring this branch up to date.",
+      "  .numenor/: 3 files changed",
+    ]);
+  });
+
+  it("names the first three non-upgrade files, counts the rest, and keeps undo advice for non-.numenor/ loosenings", () => {
+    expect(
+      formatLooseningFailure("loosening guard", {
+        status: "failed",
+        baseBranch: "main",
+        loosenings: [
+          "kit file: changed .numenor/README.md",
+          'suppression: added src/a.ts "// @ts-ignore"',
+        ],
+        mixedUpgrade: {
+          fromVersion: "0.4.0",
+          toVersion: "0.5.0",
+          otherFiles: ["src/a.ts", "src/b.ts", "src/c.ts", "src/d.ts", "src/e.ts"],
+        },
+      }),
+    ).toEqual([
+      'loosening guard: FAILED. This branch upgrades Númenor from 0.4.0 to 0.5.0 compared with base branch "main" and also changes other files: src/a.ts, src/b.ts, src/c.ts, and 2 more.',
+      "Put the upgrade on a branch of its own, merge it first, then bring this branch up to date.",
+      "  .numenor/: 1 file changed",
+      '  suppression: added src/a.ts "// @ts-ignore"',
+      'Undo the other loosening (only a human approves deliberate loosenings with `numenor approve-loosening --reason "<why>"`).',
+    ]);
+  });
+
+  it("omits the .numenor/ line when no .numenor/ loosening entries exist (Python)", () => {
+    expect(
+      formatLooseningFailure("loosening guard", {
+        status: "failed",
+        baseBranch: "main",
+        loosenings: ["lint baseline: added myapp/legacy.py F401"],
+        mixedUpgrade: {
+          fromVersion: "0.1.0",
+          toVersion: "0.2.0",
+          otherFiles: ["myapp/a.py", "myapp/b.py", "myapp/c.py"],
+        },
+      }),
+    ).toEqual([
+      'loosening guard: FAILED. This branch upgrades Númenor from 0.1.0 to 0.2.0 compared with base branch "main" and also changes other files: myapp/a.py, myapp/b.py, myapp/c.py.',
+      "Put the upgrade on a branch of its own, merge it first, then bring this branch up to date.",
+      "  lint baseline: added myapp/legacy.py F401",
+      'Undo the loosening (only a human approves deliberate loosenings with `numenor approve-loosening --reason "<why>"`).',
+    ]);
   });
 });
 
