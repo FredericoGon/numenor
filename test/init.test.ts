@@ -101,12 +101,24 @@ describe("numenor init on a clean Python project", () => {
       "myapp/adapters/__init__.py",
       "myapp/core/__init__.py",
       "myapp/entrypoints/__init__.py",
-      "node_modules/.cache/numenor/check.log",
       "numenor.json",
       "package.json",
       "pyproject.toml",
     ]);
     expect(uv.calls).toContain("uv lock");
+  });
+
+  it("leaves nothing under node_modules/ untracked when .gitignore does not list it", () => {
+    const dir = repo({ "script.py": "print('hi')\n" });
+
+    const result = init(dir);
+
+    expect(result.exitCode).toBe(0);
+    expect(existsSync(join(dir, "node_modules/.cache/numenor/check.log"))).toBe(true);
+    expect(readFileSync(join(dir, "node_modules/.cache/numenor/.gitignore"), "utf8")).toBe("*\n");
+    expect(status(dir)).not.toContain("node_modules/");
+    expect(result.stdout).not.toContain("node_modules/.cache/numenor/.gitignore");
+    expect(result.stdout).not.toContain("Warning:");
   });
 
   it("lists new files under Created and files already in the repository under Edited", () => {

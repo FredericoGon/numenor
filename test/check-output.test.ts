@@ -712,6 +712,76 @@ describe("check output of a failing tool step is limited to 100 lines", () => {
   });
 });
 
+describe("the check log's folder ignores itself", () => {
+  const GITIGNORE_REL = "node_modules/.cache/numenor/.gitignore";
+
+  function gitStatus(dir: string): string {
+    return spawnSync("git", ["status", "--porcelain", "--untracked-files=all"], {
+      cwd: dir,
+      encoding: "utf8",
+    }).stdout;
+  }
+
+  it("leaves nothing under node_modules/ untracked when the project's .gitignore does not list it", () => {
+    const { dir, record } = adoptedPython("clean");
+    sh(dir, "git", "add", "-A");
+    sh(dir, "git", "commit", "-q", "-m", "adopt");
+    rmSync(join(dir, "node_modules"), { recursive: true, force: true });
+
+    const result = main(["check"], {
+      version: record.kitVersion,
+      cwd: dir,
+      ports: { runner: replayPython(record.steps), clock: { now: () => 0 } },
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(readFileSync(join(dir, LOG_REL), "utf8")).toContain("All 10 steps passed, 1 skipped.");
+    expect(readFileSync(join(dir, GITIGNORE_REL), "utf8")).toBe("*\n");
+    expect(gitStatus(dir)).toBe("");
+  });
+
+  it("leaves an existing .gitignore in the log's folder as it is", () => {
+    const { dir, record } = adoptedPython("clean");
+    writeFileSync(join(dir, GITIGNORE_REL), "check.log\n");
+
+    const result = main(["check"], {
+      version: record.kitVersion,
+      cwd: dir,
+      ports: { runner: replayPython(record.steps), clock: { now: () => 0 } },
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(readFileSync(join(dir, GITIGNORE_REL), "utf8")).toBe("check.log\n");
+  });
+
+  it("treats a .gitignore that cannot be written like a log that cannot be written", () => {
+    const { dir, record } = adoptedPython("clean");
+    const gitignorePath = join(dir, GITIGNORE_REL);
+    rmSync(gitignorePath);
+    const failingFs: FileSystem = {
+      ...nodeFileSystem,
+      writeText(path, text) {
+        if (path === gitignorePath) throw new Error("EACCES: permission denied");
+        nodeFileSystem.writeText(path, text);
+      },
+    };
+
+    const result = main(["check"], {
+      version: record.kitVersion,
+      cwd: dir,
+      ports: { fs: failingFs, runner: replayPython(record.steps), clock: { now: () => 0 } },
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("All 10 steps passed, 1 skipped.\n");
+    expect(result.stdout).not.toContain("Full output:");
+    expect(result.stderr).toBe(
+      "numenor check: could not write the check log (EACCES: permission denied); failing steps are printed in full.\n",
+    );
+    expect(existsSync(gitignorePath)).toBe(false);
+  });
+});
+
 describe("when the check log cannot be written", () => {
   function numbered(prefix: string, count: number): string {
     return Array.from({ length: count }, (_, index) => `${prefix} ${String(index + 1)}\n`).join("");

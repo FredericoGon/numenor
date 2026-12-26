@@ -412,7 +412,6 @@ describe("numenor init --java on a clean project", () => {
       "CLAUDE.md",
       "docs/adr/0001-adopt-numenor.md",
       "docs/coding-standards.md",
-      "node_modules/.cache/numenor/check.log",
       "numenor.json",
       "package.json",
       "pom.xml",
@@ -580,6 +579,19 @@ describe("numenor init --java on a clean project", () => {
     expect(result.stdout).toContain(
       "see node_modules/.cache/numenor/check.log for the full output",
     );
+  });
+
+  it("leaves nothing under node_modules/ untracked when .gitignore does not list it", () => {
+    const dir = project();
+
+    const result = init(dir);
+
+    expect(result.exitCode).toBe(0);
+    expect(read(dir, "node_modules/.cache/numenor/check.log")).toContain("mvn");
+    expect(read(dir, "node_modules/.cache/numenor/.gitignore")).toBe("*\n");
+    expect(status(dir)).not.toContain("node_modules/");
+    expect(result.stdout).not.toContain("node_modules/.cache/numenor/.gitignore");
+    expect(result.stdout).not.toContain("Warning:");
   });
 
   it("prints the check step lines before the summary and writes the check log", () => {
