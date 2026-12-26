@@ -219,6 +219,8 @@ describe("numenor upgrade", () => {
     expect(check.stdout).toContain(
       "Put the upgrade on a branch of its own, merge it first, then bring this branch up to date.",
     );
+    expect(check.stdout).not.toContain(".numenor/:");
+    expect(check.stdout).toContain("  format baseline: added myapp/legacy.py");
     expect(check.stdout).toContain('  suppression: added myapp/legacy.py "# noqa: F401"');
     expect(check.stdout).toContain("Undo the loosening");
   });
