@@ -37,6 +37,7 @@ export const QUIET_REPORTER: CheckReporter = {
 };
 
 const MARK_WIDTH = "skipped".length;
+const CLEAR_LINE = "\r\x1b[K";
 
 export function formatDuration(ms: number): string {
   const clamped = Math.max(0, ms);
@@ -144,6 +145,8 @@ export function createCheckReporter(
   options?: CheckReporterOptions,
 ): CheckReporter {
   const verbose = options?.verbose ?? false;
+  const isTerminal = output.isTerminal;
+  let showingRunningLine = false;
   let warned = false;
 
   function warnIfFailed(reason: string | undefined): void {
@@ -155,18 +158,24 @@ export function createCheckReporter(
   }
 
   return {
-    stepStarted() {
+    stepStarted(name) {
       warnIfFailed(log.start());
+      if (isTerminal) {
+        output.write(`${"running".padEnd(MARK_WIDTH)}  ${name}`);
+        showingRunningLine = true;
+      }
     },
     // The log is written before anything is printed, so it stays complete when printing fails.
     stepFinished(step) {
       const entry = formatLogEntry(step);
       warnIfFailed(log.append(entry));
+      const clear = showingRunningLine ? CLEAR_LINE : "";
+      showingRunningLine = false;
       if (verbose) {
-        output.write(entry);
+        output.write(`${clear}${entry}`);
         return;
       }
-      const line = `${formatStepLine(step, false)}\n`;
+      const line = `${clear}${formatStepLine(step, false)}\n`;
       const details = log.available ? formatPrintedDetails(step) : formatLogDetails(step);
       output.write(step.result.ok ? line : `${line}${details}`);
     },

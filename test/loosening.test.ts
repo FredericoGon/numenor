@@ -145,7 +145,7 @@ function fakePorts(
       fs,
       git,
       runner: { run: () => ({ exitCode: 0, stdout: "", stderr: "" }) },
-      output: { write: () => undefined, writeError: () => undefined },
+      output: { isTerminal: false, write: () => undefined, writeError: () => undefined },
       clock: { now: () => 0 },
       kit: () => dummyKit,
       languages: LANGUAGES,

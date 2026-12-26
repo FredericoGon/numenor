@@ -1203,6 +1203,7 @@ describe("numenor check options", () => {
 
     let printed = "";
     const output: Output = {
+      isTerminal: false,
       write(chunk) {
         printed += chunk;
       },

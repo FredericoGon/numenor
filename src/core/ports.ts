@@ -56,6 +56,8 @@ export interface ProcessRunner {
 }
 
 export interface Output {
+  /** Whether standard output is a terminal (shows a transient `running` line per step). */
+  readonly isTerminal: boolean;
   /** Writes `text` synchronously to standard output. */
   write(text: string): void;
   /** Writes `text` synchronously to standard error. */

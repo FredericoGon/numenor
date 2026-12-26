@@ -116,7 +116,7 @@ function adoptedPython(project: string, variant?: string) {
   return { dir, record: changed };
 }
 
-function bufferOutput(): {
+function bufferOutput(isTerminal = false): {
   readonly output: Output;
   readonly text: () => string;
   readonly stderr: () => string;
@@ -125,6 +125,7 @@ function bufferOutput(): {
   let errorContent = "";
   return {
     output: {
+      isTerminal,
       write(chunk) {
         content += chunk;
       },
@@ -533,6 +534,7 @@ describe("check output to a reader that is slow or stops early", { timeout: 30_0
     const { dir, record } = adoptedPython("clean");
     const writes: { readonly text: string; readonly log: string }[] = [];
     const output: Output = {
+      isTerminal: false,
       write(text) {
         writes.push({ text, log: readFileSync(join(dir, LOG_REL), "utf8") });
       },
@@ -575,6 +577,28 @@ describe("check output to a reader that is slow or stops early", { timeout: 30_0
     expect(log).toContain('skipped  loosening guard (on base branch "main") (0.0 s)');
     expect(log).toContain("Failed steps:\n  ruff format --check (exit code 1)\n");
     expect(log).toContain("1 of 11 steps failed, 1 skipped.");
+  });
+
+  it("writes more than 64 KB in full through the real adapters to a pipe whose reader starts late", () => {
+    const { dir, record } = adoptedPython("clean");
+
+    const run = pipeline(
+      '"$NODE" "$CHILD" check "$DIR" "$VERSION" "$CAPTURED" | (sleep 0.5; cat)',
+      {
+        DIR: dir,
+        VERSION: record.kitVersion,
+        CAPTURED: join(here, "fixtures/captured/clean.json"),
+      },
+    );
+
+    expect(run.stderr).toBe("exit 1\n");
+    expect(run.stdout.length).toBeGreaterThan(64 * 1024);
+    expect(run.stdout).toContain(`0 ${"y".repeat(2000)}\n`);
+    expect(run.stdout).toContain(`49 ${"y".repeat(2000)}\n`);
+    expect(run.stdout).toContain(`1 of 11 steps failed, 1 skipped.\nFull output: ${LOG_REL}\n`);
+    expect(run.stdout).not.toContain("running  ");
+    expect(run.stdout).not.toContain("\r");
+    expect(run.stdout).not.toContain("\x1b");
   });
 
   it("writes more than 64 KB in full to a non-blocking pipe with a slow reader", () => {
@@ -833,5 +857,168 @@ describe("when the check log cannot be written", () => {
       "numenor check: could not write the check log (ENOSPC: no space left on device); failing steps are printed in full.\n",
     );
     expect(logWrites).toBe(4);
+  });
+});
+
+describe("running line in a terminal", () => {
+  const CLEAR = "\r\x1b[K";
+
+  it("prints `running  <name>` before each step and replaces it on finish in a terminal, with the same log", () => {
+    const { dir, record } = adoptedPython("clean");
+    const nonTermOut = bufferOutput(false);
+    const nonTermResult = main(["check"], {
+      version: record.kitVersion,
+      cwd: dir,
+      ports: {
+        runner: replayPython(record.steps),
+        output: nonTermOut.output,
+        clock: { now: () => 0 },
+      },
+    });
+    expect(nonTermResult.exitCode).toBe(0);
+    const nonTermLog = readFileSync(join(dir, LOG_REL), "utf8");
+
+    const termOut = bufferOutput(true);
+    const seenBeforeTool = new Map<string, string>();
+    const runner = replayPython(record.steps, undefined, {
+      onRun(line) {
+        if (!seenBeforeTool.has(line)) seenBeforeTool.set(line, termOut.text());
+      },
+    });
+    const termResult = main(["check"], {
+      version: record.kitVersion,
+      cwd: dir,
+      ports: { runner, output: termOut.output, clock: { now: () => 0 } },
+    });
+    expect(termResult).toEqual({ exitCode: 0, stdout: "", stderr: "" });
+    const termLog = readFileSync(join(dir, LOG_REL), "utf8");
+
+    // Non-terminal output has no running text or control characters.
+    expect(nonTermOut.text()).not.toContain("running  ");
+    expect(nonTermOut.text()).not.toContain("\r");
+    expect(nonTermOut.text()).not.toContain("\x1b");
+
+    // While a step's tool runs, its running line is already shown without a newline.
+    const [formatCmd, lintCmd] = record.steps.map((step) => step.command);
+    expect(seenBeforeTool.get(formatCmd ?? "")).toBe(
+      `running  .numenor/ is up to date${CLEAR}passed   .numenor/ is up to date (0.0 s)\nrunning  ruff format --check`,
+    );
+    expect(seenBeforeTool.get(lintCmd ?? "")?.endsWith("\nrunning  ruff check")).toBe(true);
+
+    // Every step (passed and skipped) prints `running  <name>` and replaces it with its result line.
+    const expectedSteps = [
+      ["running  .numenor/ is up to date", "passed   .numenor/ is up to date (0.0 s)"],
+      ["running  ruff format --check", "passed   ruff format --check (0.0 s)"],
+      ["running  ruff check", "passed   ruff check (0.0 s)"],
+      ["running  basedpyright", "passed   basedpyright (0.0 s)"],
+      ["running  lint-imports", "passed   lint-imports (0.0 s)"],
+      ["running  pytest", "passed   pytest (0.0 s)"],
+      [
+        "running  lint baseline has no stale entries",
+        "passed   lint baseline has no stale entries (0.0 s)",
+      ],
+      [
+        "running  format baseline has no stale entries",
+        "passed   format baseline has no stale entries (0.0 s)",
+      ],
+      [
+        "running  type baseline has no stale entries",
+        "passed   type baseline has no stale entries (0.0 s)",
+      ],
+      ["running  module placement", "passed   module placement (0.0 s)"],
+      ["running  loosening guard", 'skipped  loosening guard (on base branch "main")'],
+    ] as const;
+    expect(termOut.text()).toBe(
+      [
+        ...expectedSteps.map(([running, result]) => `${running}${CLEAR}${result}`),
+        "",
+        "Finished in 0.0 s.",
+        "All 10 steps passed, 1 skipped.",
+        `Full output: ${LOG_REL}`,
+        "",
+      ].join("\n"),
+    );
+
+    // The check log is identical in both cases and never contains the running line.
+    expect(termLog).toBe(nonTermLog);
+    expect(termLog).not.toContain("running  ");
+    expect(termLog).not.toContain("\r");
+    expect(termLog).not.toContain("\x1b");
+  });
+
+  it("replaces `running  <name>` with the FAILED line and failure details on a failing step", () => {
+    const { dir, record } = adoptedPython("broken", "new-code");
+    const nonTermOut = bufferOutput(false);
+    main(["check"], {
+      version: record.kitVersion,
+      cwd: dir,
+      ports: {
+        runner: replayPython(record.steps),
+        output: nonTermOut.output,
+        clock: { now: () => 0 },
+      },
+    });
+    const nonTermLog = readFileSync(join(dir, LOG_REL), "utf8");
+
+    const termOut = bufferOutput(true);
+    const result = main(["check"], {
+      version: record.kitVersion,
+      cwd: dir,
+      ports: {
+        runner: replayPython(record.steps),
+        output: termOut.output,
+        clock: { now: () => 0 },
+      },
+    });
+    const termLog = readFileSync(join(dir, LOG_REL), "utf8");
+
+    expect(result.exitCode).toBe(1);
+    expect(termOut.text()).toContain(`running  ruff check${CLEAR}FAILED   ruff check (0.0 s)\n`);
+    expect(termOut.text()).toContain("F401");
+    expect(nonTermOut.text()).not.toContain("running  ");
+    expect(nonTermOut.text()).not.toContain("\r");
+    expect(nonTermOut.text()).not.toContain("\x1b");
+    expect(termLog).toBe(nonTermLog);
+  });
+
+  it("replaces `running  <name>` before the step's output in `--verbose` mode", () => {
+    const { dir, record } = adoptedPython("clean");
+    const nonTermOut = bufferOutput(false);
+    main(["check", "--verbose"], {
+      version: record.kitVersion,
+      cwd: dir,
+      ports: {
+        runner: replayPython(record.steps),
+        output: nonTermOut.output,
+        clock: { now: () => 0 },
+      },
+    });
+    const nonTermLog = readFileSync(join(dir, LOG_REL), "utf8");
+
+    const termOut = bufferOutput(true);
+    const result = main(["check", "--verbose"], {
+      version: record.kitVersion,
+      cwd: dir,
+      ports: {
+        runner: replayPython(record.steps),
+        output: termOut.output,
+        clock: { now: () => 0 },
+      },
+    });
+    const termLog = readFileSync(join(dir, LOG_REL), "utf8");
+
+    expect(result.exitCode).toBe(0);
+    const [formatCmd] = record.steps.map((step) => step.command);
+    expect(termOut.text()).toContain(
+      `running  .numenor/ is up to date${CLEAR}passed   .numenor/ is up to date (0.0 s)\n\n`,
+    );
+    expect(termOut.text()).toContain(`running  ruff format --check${CLEAR}$ ${formatCmd ?? ""}\n`);
+    expect(termOut.text()).toContain(
+      `running  loosening guard${CLEAR}skipped  loosening guard (on base branch "main") (0.0 s)\n\n`,
+    );
+    expect(nonTermOut.text()).not.toContain("running  ");
+    expect(nonTermOut.text()).not.toContain("\r");
+    expect(nonTermOut.text()).not.toContain("\x1b");
+    expect(termLog).toBe(nonTermLog);
   });
 });
