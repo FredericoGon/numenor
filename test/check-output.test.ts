@@ -711,6 +711,18 @@ describe("check output of a failing tool step is limited to 100 lines", () => {
     expect(text).toContain("line 150\n");
     expect(text).not.toContain("\nline 50\n");
   });
+
+  it("leaves npm notice run lines out of any failing step's printed output before applying the 100-line limit, while keeping them in the log", () => {
+    const notices = "npm notice run myapp@1.0.0 check\nnpm notice run uv run ruff check\n";
+    const run = failRuff(numbered("line", 100), notices);
+
+    expect(run.result.exitCode).toBe(1);
+    expect(run.text).toContain(`FAILED   ruff check (0.0 s)\n${numbered("line", 100)}`);
+    expect(run.text).not.toContain("npm notice run ");
+    expect(run.text).not.toContain("left out");
+    const log = readFileSync(join(run.dir, LOG_REL), "utf8");
+    expect(log).toContain(notices);
+  });
 });
 
 describe("the check log's folder ignores itself", () => {

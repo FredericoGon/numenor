@@ -2,6 +2,7 @@ import type { RunResult } from "./ports.ts";
 
 const TAIL_LINES = 20;
 const JVM_PICKED_UP = /^(?:NOTE:\s+)?Picked up [A-Z0-9_]+:/;
+const NPM_RUN_NOTICE = "npm notice run ";
 const MAVEN_BINARY = /^(?:mvn|mvnw)(?:\.(?:cmd|bat|sh))?$/i;
 const MAVEN_BOILERPLATE =
   /^(?:BUILD FAILURE|-> \[Help \d+\]|To see the full stack trace|Re-run Maven|For more information|\[Help \d+\]\s)/;
@@ -12,10 +13,14 @@ export function isMavenTool(tool: string): boolean {
   return MAVEN_BINARY.test(name);
 }
 
-function stripJvmPreamble(text: string): string {
+function isNpmRunNotice(line: string): boolean {
+  return line.startsWith(NPM_RUN_NOTICE);
+}
+
+function stripStderrPreamble(text: string): string {
   return text
     .split(/\r?\n/)
-    .filter((line) => !JVM_PICKED_UP.test(line))
+    .filter((line) => !JVM_PICKED_UP.test(line) && !isNpmRunNotice(line))
     .join("\n")
     .trim();
 }
@@ -38,14 +43,16 @@ function outputLines(text: string): string[] {
 
 /**
  * The output of a failed tool step as the check prints it: the last 100 lines of standard output
- * followed by standard error, counted together. When lines were left out, the first line says how
- * many. Empty when the tool printed nothing. The check log keeps all of it.
+ * followed by standard error (without npm's `npm notice run ` lines), counted together. When lines
+ * were left out, the first line says how many. Empty when nothing remains. The check log keeps all
+ * of it.
  */
 export function checkStepOutput(output: {
   readonly stdout: string;
   readonly stderr: string;
 }): string {
-  const lines = [...outputLines(output.stdout), ...outputLines(output.stderr)];
+  const stderr = outputLines(output.stderr).filter((line) => !isNpmRunNotice(line));
+  const lines = [...outputLines(output.stdout), ...stderr];
   const omitted = lines.length - CHECK_OUTPUT_LINES;
   if (omitted <= 0) return lines.join("\n");
   const noun = omitted === 1 ? "line" : "lines";
@@ -57,8 +64,9 @@ export function checkStepOutput(output: {
  * Turns a failed tool run into the detail shown to the user.
  *
  * - For Maven: the `[ERROR]` lines of stdout, else the last 20 lines of stdout and stderr
- *   (with JVM `Picked up ...` lines stripped from stderr).
- * - For other tools: stderr without JVM `Picked up ...` lines, else the last 20 lines of stdout.
+ *   (with JVM `Picked up ...` and `npm notice run ` lines stripped from stderr).
+ * - For other tools: stderr without JVM `Picked up ...` or `npm notice run ` lines, else the last
+ *   20 lines of stdout.
  */
 export function failureDetail(tool: string, run: RunResult): string {
   if (isMavenTool(tool)) {
@@ -66,12 +74,12 @@ export function failureDetail(tool: string, run: RunResult): string {
     if (errors.some((line) => line.slice("[ERROR]".length).trim() !== "")) {
       return errors.join("\n").trim();
     }
-    const combined = [run.stdout.trim(), stripJvmPreamble(run.stderr)]
+    const combined = [run.stdout.trim(), stripStderrPreamble(run.stderr)]
       .filter((text) => text !== "")
       .join("\n");
     return lastLines(combined);
   }
-  const stderr = stripJvmPreamble(run.stderr);
+  const stderr = stripStderrPreamble(run.stderr);
   if (stderr !== "") return stderr;
   return lastLines(run.stdout);
 }

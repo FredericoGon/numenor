@@ -3,7 +3,12 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { failureDetail, failureSummaryLine, isMavenTool } from "../src/core/failure-detail.ts";
+import {
+  checkStepOutput,
+  failureDetail,
+  failureSummaryLine,
+  isMavenTool,
+} from "../src/core/failure-detail.ts";
 import { findStale } from "../src/core/languages/python/ratchet.ts";
 import { LANGUAGES } from "../src/core/languages/registry.ts";
 import { findStaleTypescript } from "../src/core/languages/typescript/baselines.ts";
@@ -244,6 +249,49 @@ describe("isMavenTool", () => {
   });
 });
 
+describe("checkStepOutput", () => {
+  it("leaves out npm notice run lines from stderr while keeping stdout, npm error and other npm notices", () => {
+    const out = checkStepOutput({
+      stdout: "Test Files  1 failed (1)\nnpm notice run kept on stdout\n",
+      stderr: [
+        "npm notice run myapp@1.0.0 test",
+        "npm notice run vitest run",
+        "npm notice New major version of npm available!",
+        "npm error Lifecycle script `test` failed with error:",
+        "",
+      ].join("\n"),
+    });
+    expect(out).toBe(
+      [
+        "Test Files  1 failed (1)",
+        "npm notice run kept on stdout",
+        "npm notice New major version of npm available!",
+        "npm error Lifecycle script `test` failed with error:",
+      ].join("\n"),
+    );
+  });
+
+  it("returns empty string when stdout is empty and stderr holds only npm notice run lines", () => {
+    expect(
+      checkStepOutput({
+        stdout: "",
+        stderr: "npm notice run myapp@1.0.0 test\nnpm notice run exit 2\n",
+      }),
+    ).toBe("");
+  });
+
+  it("strips npm notice run lines before applying the 100-line limit", () => {
+    const hundred = Array.from({ length: 100 }, (_, i) => `out ${String(i + 1)}`).join("\n");
+    const notices = "npm notice run myapp@1.0.0 test\nnpm notice run vitest run\n";
+    expect(checkStepOutput({ stdout: `${hundred}\n`, stderr: notices })).toBe(hundred);
+
+    const hundredOne = Array.from({ length: 101 }, (_, i) => `out ${String(i + 1)}`).join("\n");
+    const trimmed = checkStepOutput({ stdout: `${hundredOne}\n`, stderr: notices });
+    expect(trimmed).toContain("(1 earlier line left out; the check log has them all)\nout 2\n");
+    expect(trimmed).not.toContain("npm notice run ");
+  });
+});
+
 describe("failureDetail", () => {
   it("extracts Maven [ERROR] lines from stdout even when stderr holds Picked up JAVA_TOOL_OPTIONS", () => {
     for (const tool of ["mvn", "./mvnw"]) {
@@ -370,6 +418,58 @@ describe("failureDetail", () => {
     expect(tail).toContain("out 11");
     expect(tail).toContain("out 30");
   });
+
+  it("strips npm notice run lines from stderr and falls back to stdout when only notices remain", () => {
+    expect(
+      failureDetail("npx", {
+        exitCode: 2,
+        stdout: "ignored stdout\n",
+        stderr: [
+          "npm notice run myapp@1.0.0 npx",
+          "npm notice run 'eslint' --flag-that-does-not-exist",
+          "Invalid option '--flag-that-does-not-exist'",
+          "",
+        ].join("\n"),
+      }),
+    ).toBe("Invalid option '--flag-that-does-not-exist'");
+
+    expect(
+      failureDetail("npx", {
+        exitCode: 2,
+        stdout: "src/app.ts(1,1): error TS2322: bad type\n",
+        stderr: "npm notice run myapp@1.0.0 npx\nnpm notice run 'tsc' --noEmit\n",
+      }),
+    ).toBe("src/app.ts(1,1): error TS2322: bad type");
+
+    expect(
+      failureDetail("npm", {
+        exitCode: 1,
+        stdout: "",
+        stderr: [
+          "npm notice run myapp@1.0.0 test",
+          "npm notice run vitest run",
+          "npm error Lifecycle script `test` failed with error:",
+          "",
+        ].join("\n"),
+      }),
+    ).toBe("npm error Lifecycle script `test` failed with error:");
+
+    expect(
+      failureDetail("npm", {
+        exitCode: 2,
+        stdout: "",
+        stderr: "npm notice run myapp@1.0.0 test\nnpm notice run exit 2\n",
+      }),
+    ).toBe("");
+
+    expect(
+      failureDetail("mvn", {
+        exitCode: 1,
+        stdout: "compiling...\nunexpected failure\n",
+        stderr: "npm notice run myapp@1.0.0 check\n",
+      }),
+    ).toBe("compiling...\nunexpected failure");
+  });
 });
 
 describe("failureSummaryLine", () => {
@@ -419,6 +519,32 @@ describe("failureSummaryLine", () => {
         stderr: "Picked up JAVA_TOOL_OPTIONS: -Xmx1g\nNo such file\nmore detail\n",
       }),
     ).toBe("No such file");
+    expect(
+      failureSummaryLine("npx", {
+        exitCode: 2,
+        stdout: "",
+        stderr: [
+          "npm notice run myapp@1.0.0 npx",
+          "npm notice run 'eslint' --bad",
+          "Invalid option '--bad'",
+          "",
+        ].join("\n"),
+      }),
+    ).toBe("Invalid option '--bad'");
+    expect(
+      failureSummaryLine("npx", {
+        exitCode: 2,
+        stdout: "real stdout error\n",
+        stderr: "npm notice run myapp@1.0.0 npx\nnpm notice run 'tsc' --noEmit\n",
+      }),
+    ).toBe("real stdout error");
+    expect(
+      failureSummaryLine("npm", {
+        exitCode: 1,
+        stdout: "",
+        stderr: "npm notice run myapp@1.0.0 test\nnpm notice run exit 1\n",
+      }),
+    ).toBeUndefined();
     expect(failureSummaryLine("uv", { exitCode: 1, stdout: "", stderr: "" })).toBeUndefined();
   });
 });
@@ -599,5 +725,54 @@ describe("replayed tool failures end to end", () => {
       "lint",
     );
     expect(eslintError.error).toContain("Oops! Something went wrong! ESLint: 10.17.0");
+  });
+
+  it("never takes TypeScript baseline failure details from npm notice run lines", () => {
+    const root = "/repo";
+
+    const eslintNoticeAndError = findStaleTypescript(
+      memoryPorts(
+        root,
+        { "eslint-suppressions.json": "{}\n" },
+        {
+          run: () => ({
+            exitCode: 2,
+            stdout: "",
+            stderr: [
+              "npm notice run myapp@1.0.0 npx",
+              "npm notice run 'eslint' . --prune-suppressions",
+              "Oops! Something went wrong! ESLint: 10.17.0",
+              "",
+            ].join("\n"),
+          }),
+        },
+      ),
+      root,
+      "lint",
+    );
+    expect(eslintNoticeAndError.error).toContain("Oops! Something went wrong! ESLint: 10.17.0");
+    expect(eslintNoticeAndError.error).not.toContain("npm notice run ");
+
+    const tscNoticeOnlyOnStderr = findStaleTypescript(
+      memoryPorts(
+        root,
+        {
+          ".numenor-baseline/types.json": JSON.stringify({
+            files: { "src/core/bad.ts": { TS2322: 1 } },
+          }),
+        },
+        {
+          run: () => ({
+            exitCode: 2,
+            stdout: "Version 6.0.3: unknown compiler option '--bad'\n",
+            stderr: "npm notice run myapp@1.0.0 npx\nnpm notice run 'tsc' --noEmit\n",
+          }),
+        },
+      ),
+      root,
+      "types",
+    );
+    expect(tscNoticeOnlyOnStderr.error).toContain("unknown compiler option '--bad'");
+    expect(tscNoticeOnlyOnStderr.error).not.toContain("npm notice run ");
   });
 });
