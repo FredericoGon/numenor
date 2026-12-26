@@ -9,10 +9,10 @@ The repo is public: examples use generic names such as `myapp`.
 
 **Blocked by:** 01, 02, 03, 04, 05, 09, 10, 11
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Size:** small
 
-- [ ] The README describes the step lines, the log and its path, `--verbose`, and the refused options
-- [ ] The guidance section tells agents not to cut the output and to read the log
-- [ ] `test/budget.test.ts` passes, and `npm run check` passes
+- [x] The README describes the step lines, the log and its path, `--verbose`, and the refused options
+- [x] The guidance section tells agents not to cut the output and to read the log
+- [x] `test/budget.test.ts` passes, and `npm run check` passes
