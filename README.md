@@ -60,11 +60,11 @@ In every language, `init` writes:
 - `docs/coding-standards.md`.
 - An adoption decision record in `docs/adr/`.
 
-It moves no existing code. Its summary lists the files it created apart from the existing files it edited, and warns about any file it wrote that git ignores or that is outside the project folder. It runs the check at the end and says whether it passes; when it fails, it lists the failing steps and their likely causes. If `init` stops after writing files, it prints the commands that undo it. Review the changes, then commit them.
+It moves no existing code. Its summary lists the files it created apart from the existing files it edited, and warns about any file it wrote that git ignores or that is outside the project folder. It runs the check at the end, printing the same step lines and writing the check log, and says whether it passes; when it fails, it lists the failing steps and their likely causes. If `init` stops after writing files, it prints the commands that undo it. Review the changes, then commit them.
 
 ## Commands
 
-- `npm run check` (or `npx --no numenor check`): checks that `.numenor/` is up to date, then runs the language's tools. It fails on stale baseline entries, on a new module outside the layers, and on any loosening compared with the base branch: a grown baseline, a relaxed rule, an added ignore or suppression comment.
+- `npm run check` (or `npx --no numenor check`): checks that `.numenor/` is up to date, then runs the language's tools. It fails on stale baseline entries, on a new module outside the layers, and on any loosening compared with the base branch: a grown baseline, a relaxed rule, an added ignore or suppression comment. It prints one line per step with its time (and shows the running step in a terminal), lists any failed steps at the end, and writes the full output to the check log at `node_modules/.cache/numenor/check.log` (replaced on each check). A failing step prints the last 100 lines of its output and Númenor's explanations in full; for `tsc` and Java's baselined steps, it prints the uncovered violations instead. Pass `--verbose` (`npm run check -- --verbose`, for example in CI) to print everything as each step finishes; other options are refused (ADR 0016).
 - `numenor baseline --report`: lists the remaining debt per file, biggest first, with totals.
 - `numenor baseline --shrink`: removes baseline entries for violations that were fixed.
 - `numenor approve-loosening --reason "<why>"`: records a deliberate loosening in a decision record, which the check then accepts. Only a person should run it.
