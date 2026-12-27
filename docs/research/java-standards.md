@@ -147,3 +147,21 @@ Nullness and architecture need no baseline file: marked packages and the layer p
 5. ~~Surefire `groups`/`excludedGroups`, and adding a test source root from a profile~~ — verified in ticket 02 (`build-helper-maven-plugin:3.6.1`, `-Dgroups`/`-DexcludedGroups`).
 6. Which Java releases are LTS today: the Oracle roadmap page returned 403. JDK 21 and the JDK 17-to-27 range in the Gradle table are the only JDK facts used.
 7. Checkstyle's `google_checks.xml` default severities: out of scope (the kit ships its own `checkstyle.xml`, where every rule defaults to `error`).
+
+## 10. Sonar rules S1075, S2925 and S5778: what the preset's tools can enforce
+
+Checked 2026-12-27 by running Error Prone 2.53.0 (pinned) and 2.54.0, and Checkstyle 14.5.0 (pinned), on small samples, and by reading the rules' source and descriptions (https://github.com/SonarSource/sonar-java).
+
+**Facts**
+- S1075 ("URIs should not be hardcoded", production code) looks at literals given to `new URI(...)` and `new File(...)`, and at variables whose name contains `path` or `filename`. A `static final` relative path of one or two segments is allowed, and so is a path used in an annotation.
+- S2925 (`"Thread.sleep" should not be used in tests`) flags every such call in a test.
+- S5778 ("Only one method invocation is expected when testing runtime exceptions", tests) counts the calls inside the lambda, except a short list that cannot throw, such as `List.of()` and `Optional.empty()`. It applies only when the expected exception is unchecked.
+- The kit's Maven profile sets `includeTestSourceDirectory` to `false`, so Checkstyle does not read tests today. Error Prone does.
+
+| Rule | Error Prone | Checkstyle |
+| --- | --- | --- |
+| S1075 | No check | No dedicated check. A `MatchXpath` query on variable names and literals caught the sample; it is an approximation |
+| S2925 | No check | No dedicated check. A `MatchXpath` query on `Thread.sleep` caught the sample, but tests must be scanned |
+| S5778 | `AssertThrowsMinimizer` and `AssertThrowsMultipleStatements`, on by default. In both versions they match only JUnit 4's `org.junit.Assert.assertThrows`: the samples were caught with it and missed with JUnit Jupiter's, even with the checks enabled by flag. Support for Jupiter is on Error Prone's `master` branch, not in a release yet | No dedicated check. A `MatchXpath` query counting calls in the lambda caught the samples, but it also flags the calls Sonar allows and checked exceptions, and tests must be scanned |
+
+**(synthesis)** No tool in the preset enforces the three rules today for JUnit 5 or 6, so the Java page covers them, as principles rather than one example per rule. [sonar-java-rules.md](sonar-java-rules.md) sorts all 765 of Sonar's Java rules the same way: a tool, the page, or Sonar only.

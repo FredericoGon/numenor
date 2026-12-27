@@ -13,6 +13,7 @@ Only what the presets (Spotless, Error Prone, NullAway, Checkstyle) do not check
 - Core throws unchecked exceptions named for the domain (`PaymentDeclinedException`), not for the mechanism.
 - Adapters catch `IOException`, `SQLException` and library exceptions and throw the core's, always passing the cause. No checked exception crosses a port.
 - Catch an exception only where you can act on it. When adding context and rethrowing, pass the original cause.
+- Throw a specific exception, never `Exception` or `RuntimeException` itself, and catch the narrowest type. Log an exception or rethrow it, not both. After catching `InterruptedException`, restore the interrupt or rethrow.
 
 ## Design
 
@@ -22,6 +23,12 @@ Only what the presets (Spotless, Error Prone, NullAway, Checkstyle) do not check
 - Write an `interface` only for a port (or a `sealed` domain variant); do not add `Foo`/`FooImpl` pairs for internal classes.
 - Time, randomness and the environment reach the core through a port (`Clock`, an ID generator, a config value), not `Instant.now()`, `UUID.randomUUID()` or `System.getenv()`.
 - In Spring, stereotype annotations (`@Service`, `@Component`) on core classes are tolerated; keep framework wiring (`@Configuration`, `@Bean`, `@Value`, `@ConfigurationProperties`) in adapters and entrypoints.
+- In Spring, make `@Transactional`, `@Async` and `@Cacheable` methods public and call them from another bean: a call through `this` skips the proxy.
+- URLs, hosts, paths and credentials are configuration: bind them at the edge and pass them in. Outside annotations such as `@GetMapping`, none is a literal in the code, even when an external contract fixes it.
+- Keep methods short and flat: extract a named method before a third level of nesting, and do not nest ternaries, `switch`es or `try` blocks. Split a class before it collects many fields, methods or dependencies.
+- Make fields `private final`. Copy arrays and mutable collections on the way in and out (`List.copyOf`). Keep no mutable static state, and no per-request state in shared beans.
+- Use `java.util.concurrent` (executors, latches, atomics, concurrent collections), not raw threads, `wait`/`notify`, `synchronized`, `volatile` references or hand-written lazy initialisation.
+- Bind parameters instead of joining text into SQL or shell commands. Do not switch off TLS, certificate, CSRF or HTML-escaping protection. Mark cookies `Secure` and `HttpOnly`. Use `SecureRandom` and a vetted library for passwords, tokens and encryption.
 
 ## Javadoc and suppressions
 
@@ -35,3 +42,5 @@ Only what the presets (Spotless, Error Prone, NullAway, Checkstyle) do not check
 - Build test data with small helpers in the test, not a shared fixture that hides what the test depends on.
 - Use `@ParameterizedTest` for inputs of one behaviour. Do not combine different behaviours into one parameterized test.
 - Share one JUnit contract test (an interface or abstract base class) between the fake and the real adapter.
+- Tests never depend on real time, randomness or sleeping: use a fixed `Clock` and fixed data. Hold a slow fake on a `CountDownLatch` that the test releases, and poll for an asynchronous result (Awaitility).
+- Every test asserts an outcome, with the most specific assertion. Inside `assertThrows`, make exactly one call that can throw and build everything else before it, or the test can pass because the setup threw.
