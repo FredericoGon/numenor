@@ -22,7 +22,15 @@ A push of a `v<version>` tag starts the **Release** workflow. It checks and pack
 
 5. Run `npm pack --dry-run` and check that the package contains only `dist/`, `kit/`, `README.md`, `LICENSE` and `package.json`.
 6. Push the commit and tag with `git push origin main --follow-tags`. The `--follow-tags` option only pushes annotated tags. Wait for the **Release** workflow to finish, including the draft notes job.
-7. Review and approve the staged version with two-factor authentication in the package's **Staged Packages** tab on npmjs.com. With npm 11.15.0 or later, find the version with `npm stage list @fredericogon/numenor` and approve it with `npm stage approve <stage-id>`.
+7. Get the maintainer's approval through a link, so that they don't have to look for the version on npmjs.com:
+   1. Take the stage id (`staged with id ...`) and the shasum from the log of the workflow's `stage` job.
+   2. Ask the maintainer whether they are ready, on their phone if they have that set up. Each npm link stops working after about five minutes, so send one only when they say yes, and offer a new one if it runs out.
+   3. Check `npm whoami`. If it fails, run `npm login` and give the maintainer its link first.
+   4. Check that `npm stage view <stage-id>` shows this version and the same shasum. If it doesn't, stop: don't ask for the approval.
+   5. Run `npm stage approve <stage-id>` in an interactive terminal (npm 11.15.0 or later). It prints an `Authenticate your account at:` link and waits. Give the maintainer that link and say which version it approves. The two-factor step is always theirs.
+
+   As a backup, the maintainer can approve the version on npmjs.com, under **Staged Packages**.
+
 8. Check fresh installs in the three scratch projects, one each for Python, TypeScript and Java. Run `npm install -D --save-exact @fredericogon/numenor@<version>`, then `npx --no numenor init ...` and `npm run check`. A new version can take a few minutes to show up on the registry.
 9. Publish the drafted release notes with `gh release edit v<version> --draft=false`.
 
@@ -31,6 +39,7 @@ A push of a `v<version>` tag starts the **Release** workflow. It checks and pack
 - For a temporary problem, use **Re-run failed jobs** in GitHub Actions.
   - If `stage` failed, first check **Staged Packages** on npm. If npm already staged this version, reject it and wait for it to disappear from the list before rerunning the failed jobs. npm only accepts one staged copy of a version.
   - If `notes` failed, check GitHub Releases for a draft for this tag. If the draft exists and its notes are correct, continue with approval. Otherwise, delete the incomplete draft if present and rerun the failed jobs.
+- If `npm login` stops waiting and asks for a username, its link has probably expired. Stop it, and start again when the maintainer is ready.
 - If the code or workflow needs a fix, fix it on `main` and release the next patch version. Never move or reuse a pushed tag.
 - Reject a bad staged version on npm and delete its draft notes on GitHub if the workflow created them.
 - If a broken version is already published, publish a fixed patch version and deprecate the broken one with `npm deprecate @fredericogon/numenor@<version> "<reason>"`.
