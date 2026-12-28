@@ -6,7 +6,7 @@ This comes from idea FredericoGon/numenor#101. No spec: the design is settled an
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** done
 
 ## The workflow
 
@@ -129,8 +129,13 @@ Do not push a tag, publish, approve a version or change npm settings. The npm se
 
 ## Done when
 
-- [ ] `.github/workflows/release.yml` exists with the three jobs, and only `stage` has `id-token: write` and only `notes` has `contents: write`
-- [ ] A tag that differs from `package.json`'s version, or a tagged commit that is not on `main`, stops the workflow before anything is uploaded to npm
-- [ ] On a pull request that changes the workflow file, only the `package` job runs (its first run is on this ticket's own pull request; the agent notes in Comments that it could not run it locally)
-- [ ] `docs/releasing.md` covers the steps, failures, terminal backup, npm setup and rules above
-- [ ] `npm run check` passes
+- [x] `.github/workflows/release.yml` exists with the three jobs, and only `stage` has `id-token: write` and only `notes` has `contents: write`
+- [x] A tag that differs from `package.json`'s version, or a tagged commit that is not on `main`, stops the workflow before anything is uploaded to npm
+- [x] On a pull request that changes the workflow file, only the `package` job runs (its first run is on this ticket's own pull request; the agent notes in Comments that it could not run it locally)
+- [x] `docs/releasing.md` covers the steps, failures, terminal backup, npm setup and rules above
+- [x] `npm run check` passes
+
+## Comments
+
+- Tested the workflow's tag check locally with a matching tag on `main`, a mismatched tag, and a matching tag on a commit outside `main`. Checked the pull request job conditions and permissions in the workflow file. The hosted GitHub Actions run could not be exercised locally. On this ticket's pull request, confirm that `package` runs and that `stage` and `notes` are skipped.
+- The terminal backup covers creating release notes manually if the workflow leaves no draft.

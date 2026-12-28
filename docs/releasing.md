@@ -2,29 +2,58 @@
 
 Númenor is published to npm as `@fredericogon/numenor`. Projects pin an exact version, so a release reaches a project only when that project runs `numenor upgrade` on a branch of its own.
 
+A push of a `v<version>` tag starts the **Release** workflow. It checks and packs Númenor, uploads the tarball to npm as a staged version, and drafts GitHub release notes. The version becomes installable after a maintainer approves it with two-factor authentication. Merging a pull request alone leaves the package and release notes untouched. [npm staged publishing](https://docs.npmjs.com/staged-publishing/)
+
 ## Steps
 
 1. Start from an up-to-date `main` with a clean working tree.
-2. Run the end-to-end test with real tools: `NUMENOR_E2E=1 npm test`.
+2. Run the end-to-end tests with real tools using `NUMENOR_E2E=1 npm test`. Run these locally before tagging.
 
    This needs `uv`, `npm`, `mvn` and JDK 21 (or newer) on the path, plus network access to PyPI, npm and Maven Central when local caches (`~/.m2`, npm and uv) are cold. Without `NUMENOR_E2E=1`, the end-to-end tests are skipped.
 
-3. Pick the version: patch for fixes, minor for new behaviour or a preset that adds rules, major (once past 1.0) for changes that break adopted projects. While below 1.0, breaking changes bump the minor version.
-4. Set the version, commit it and tag:
+3. Pick a patch version for fixes, a minor version for new behaviour or a preset that adds rules, or a major version (once past 1.0) for changes that break adopted projects. While below 1.0, breaking changes bump the minor version.
+4. Set the version, commit it and create an annotated tag.
 
        npm version <patch|minor|major> --no-git-tag-version
-       git commit -am "Release Númenor <version>" && git tag -a -m "Númenor <version>" v<version>
+       git commit -am "Release Númenor <version>"
+       git tag -a -m "Númenor <version>" v<version>
 
-5. Check the package contents with `npm pack --dry-run`: only `dist/`, `kit/`, `README.md`, `LICENSE` and `package.json`.
-6. Publish: `npm publish`. `prepublishOnly` runs `npm run check`, and `prepack` rebuilds `dist/` from scratch first.
+   If the version commit goes through a pull request, update your local `main` after merging and tag the merged commit there.
 
-   Run it in an interactive terminal: without one, npm can't wait for two-factor approval and fails at once with `EOTP`. Don't pipe its output either. npm prints an `Authenticate your account at:` link and waits. Open it in a browser where you're signed in to npm and complete the two-factor step there. A `404 Not Found - PUT` error means the npm login expired: run `npm login` and publish again.
+5. Run `npm pack --dry-run` and check that the package contains only `dist/`, `kit/`, `README.md`, `LICENSE` and `package.json`.
+6. Push the commit and tag with `git push origin main --follow-tags`. The `--follow-tags` option only pushes annotated tags. Wait for the **Release** workflow to finish, including the draft notes job.
+7. Review and approve the staged version with two-factor authentication in the package's **Staged Packages** tab on npmjs.com. With npm 11.15.0 or later, find the version with `npm stage list @fredericogon/numenor` and approve it with `npm stage approve <stage-id>`.
+8. Check fresh installs in the three scratch projects, one each for Python, TypeScript and Java. Run `npm install -D --save-exact @fredericogon/numenor@<version>`, then `npx --no numenor init ...` and `npm run check`. A new version can take a few minutes to show up on the registry.
+9. Publish the drafted release notes with `gh release edit v<version> --draft=false`.
 
-7. Push the commit and the tag: `git push origin main --follow-tags`.
-8. Check it installs in three scratch projects, one each for Python, TypeScript and Java: `npm install -D --save-exact @fredericogon/numenor@<version>`, then `npx --no numenor init ...` and `npm run check`. A new version can take a few minutes to show up on the registry.
+## When something fails
+
+- For a temporary problem, use **Re-run failed jobs** in GitHub Actions.
+- If the code or workflow needs a fix, fix it on `main` and release the next patch version. Never move or reuse a pushed tag.
+- Reject a bad staged version on npm and delete its draft notes on GitHub if the workflow created them.
+- If a broken version is already published, publish a fixed patch version and deprecate the broken one with `npm deprecate @fredericogon/numenor@<version> "<reason>"`.
+
+## Publishing from a terminal
+
+Use this backup when GitHub or the workflow is unavailable. Follow the steps through `npm pack --dry-run` on a clean `main`. If the workflow also ran, reject the version it staged on npm before publishing from the terminal.
+
+Run `npm publish` in an interactive terminal with its output attached so npm can wait for two-factor approval. `prepublishOnly` runs `npm run check`, and `prepack` rebuilds `dist/` from scratch. Open the `Authenticate your account at:` link in a browser where you're signed in to npm and complete the two-factor step. A non-interactive publish fails with `EOTP`. If you get `404 Not Found - PUT`, refresh your npm login with `npm login` and retry. [npm interactive two-factor authentication](https://docs.npmjs.com/accessing-npm-using-2fa/)
+
+Push the commit and annotated tag if they still need pushing when GitHub is available. If this push runs the workflow after publication, npm rejects staging the published version. Check fresh installs and publish the release notes on GitHub, creating them manually if there is no draft.
+
+## Setting up npm
+
+The developer sets up trusted publishing once, just before a release. npm expires an unused connection after two days, so complete the first release within that window. [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)
+
+1. In the package settings on npmjs.com, add a trusted publisher for **GitHub Actions**. Enter `FredericoGon` for the user, `numenor` for the repository and `release.yml` for the workflow. Leave the environment blank and allow only `npm stage publish`.
+2. Under **Publishing access**, choose **Require two-factor authentication and disallow tokens**, then save the package settings.
+
+The trusted publisher is tied to the workflow filename. Renaming `release.yml` breaks the connection.
 
 ## Rules
 
-- Never commit npm credentials. Log in with `npm login`; the token stays in your user-level `~/.npmrc`, outside this repo.
+- Never commit npm credentials or store them in GitHub. For terminal publishing, `npm login` keeps your credentials in your user-level `~/.npmrc`.
 - Never publish from a branch other than `main`, or with uncommitted changes.
-- A published version can't be reused. If a release is broken, publish a fixed patch version and deprecate the broken one with `npm deprecate @fredericogon/numenor@<version> "<reason>"`.
+- Never reuse a published version.
+- Pin every action in the release workflow to a full commit hash.
+- Keep the project's dependencies in the `package` job. Only `stage` can publish to npm, and only `notes` can write to the repository.
