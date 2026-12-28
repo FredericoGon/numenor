@@ -29,6 +29,8 @@ A push of a `v<version>` tag starts the **Release** workflow. It checks and pack
 ## When something fails
 
 - For a temporary problem, use **Re-run failed jobs** in GitHub Actions.
+  - If `stage` failed, first check **Staged Packages** on npm. If npm already staged this version, reject it and wait for it to disappear from the list before rerunning the failed jobs. npm only accepts one staged copy of a version.
+  - If `notes` failed, check GitHub Releases for a draft for this tag. If the draft exists and its notes are correct, continue with approval. Otherwise, delete the incomplete draft if present and rerun the failed jobs.
 - If the code or workflow needs a fix, fix it on `main` and release the next patch version. Never move or reuse a pushed tag.
 - Reject a bad staged version on npm and delete its draft notes on GitHub if the workflow created them.
 - If a broken version is already published, publish a fixed patch version and deprecate the broken one with `npm deprecate @fredericogon/numenor@<version> "<reason>"`.

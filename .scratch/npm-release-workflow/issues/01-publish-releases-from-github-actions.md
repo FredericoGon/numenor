@@ -139,3 +139,4 @@ Do not push a tag, publish, approve a version or change npm settings. The npm se
 
 - Tested the workflow's tag check locally with a matching tag on `main`, a mismatched tag, and a matching tag on a commit outside `main`. Checked the pull request job conditions and permissions in the workflow file. The hosted GitHub Actions run could not be exercised locally. On this ticket's pull request, confirm that `package` runs and that `stage` and `notes` are skipped.
 - The terminal backup covers creating release notes manually if the workflow leaves no draft.
+- The release guide covers checking npm and GitHub before retrying a failed job that may already have staged the version or created its draft.
