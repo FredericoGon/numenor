@@ -521,11 +521,11 @@ describe("numenor init --java on a clean project", () => {
       ],
     ],
     [
-      "\\-",
+      "\\- with Maven color enabled",
       [
         "[INFO] +- org.springframework.boot:spring-boot-starter-test:jar:4.2.0:test",
         "[INFO] |  \\- org.junit.jupiter:junit-jupiter:jar:6.1.3:test",
-        "[INFO] \\- org.jspecify:jspecify:jar:1.0.1:provided",
+        "[\u001b[34;1mINFO\u001b[0m] \\- org.jspecify:jspecify:jar:1.0.1:provided",
       ],
     ],
   ])("accepts direct JSpecify (%s) with transitive JUnit 6 and uses ./mvnw", (_branch, entries) => {

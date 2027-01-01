@@ -38,7 +38,7 @@ The checks are `ruff format --check`, `ruff check`, basedpyright, import-linter 
 
 ### In a Java project
 
-The project needs a single-module Maven `pom.xml`, Maven (`mvn` on the path, or the project's own `mvnw`) and JDK 21 or later to run the build. The project's own compile target can be older. JUnit Jupiter may be transitive. Declare `org.jspecify:jspecify` as a direct dependency with `compile` or `provided` scope, including in Spring Boot 4 projects. Lombok and MapStruct must be configured in `annotationProcessorPaths`. `init` refuses a project that misses one of these and says what to change.
+The project needs a single-module Maven `pom.xml`, Maven (`mvn` on the path, or the project's own `mvnw`) and JDK 21 or later to run the build. The project's own compile target can be older. JUnit Jupiter is required and may be transitive. Declare `org.jspecify:jspecify` as a direct dependency with `compile` or `provided` scope, including in Spring Boot 4 projects. If `pom.xml` lists Lombok or MapStruct's processor in `<dependencies>`, `init` requires an `<annotationProcessorPaths>` section. `init` checks these requirements and says what to change if it refuses the project.
 
 ```bash
 npm install -D --save-exact @fredericogon/numenor

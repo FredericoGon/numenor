@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { adoptionCheckSection, type UsualCauses } from "../../adoption-check.ts";
 import { existingPaths, type WrittenFile, writtenFileLists } from "../../adoption-docs.ts";
 import { readProjectSettings, runCheckSteps, type StepResult } from "../../check.ts";
@@ -135,7 +136,7 @@ function checkDependencies(ports: Ports, root: string, mvn: string): void {
       `\`${mvn} dependency:tree\` failed (exit code ${String(run.exitCode)})${detail === "" ? "" : `:\n${detail}`}`,
     );
   }
-  const output = run.stdout;
+  const output = stripVTControlCharacters(run.stdout);
   if (!JUNIT_JUPITER.test(output)) {
     throw new Refusal(
       "JUnit Jupiter (`org.junit.jupiter:junit-jupiter-api`) was not found among the project's dependencies; add JUnit Jupiter before adopting Númenor",
