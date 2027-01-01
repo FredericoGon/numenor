@@ -48,6 +48,10 @@ _Avoid_: lint (which is one part of it), CI
 The full output of the last check in a project folder, kept in a file that the next check replaces. The check itself prints only a line per step and the details of what failed.
 _Avoid_: report, build log
 
+**Weak test**:
+A test that no realistic bug would make fail, for example one whose expected value comes from the code it tests. The reviewer points it out; the check does not fail on it.
+_Avoid_: bad test, useless test, tautological test (which is one kind of it)
+
 ## The ratchet
 
 **Baseline**:

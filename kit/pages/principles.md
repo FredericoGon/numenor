@@ -17,6 +17,13 @@ Where the sources disagree, the kit chooses ([docs/research/clean-code-architect
 3. **Test first for behaviour changes, through public interfaces.** Write the failing test, make it pass, then tidy. Test what callers observe, never internal helpers, so a refactor breaks no test.
 4. **Interfaces only where the core needs the outside world.** A port with one real adapter is fine, because the test's fake is the second. Pure in-process code gets no interface.
 
+## Tests worth having
+
+- Before writing a test, name the realistic bug that would make it fail. If you cannot, do not write it.
+- Write expected values out by hand. Never compute them with the code under test or a helper it uses.
+- Test each rule once, at the fastest level that can show it. Keep full runs for checking that the parts work together.
+- Fix an old weak test only if it covers the behaviour you are changing; mention others in the pull request. Never delete a test without a better one in its place: suggest it, and a human decides.
+
 ## Review questions
 
 - Does a module answer to one actor? Split code that changes for different reasons.
@@ -26,3 +33,4 @@ Where the sources disagree, the kit chooses ([docs/research/clean-code-architect
 - Does the core exchange plain data across ports?
 - Is each external system reached through one translating module?
 - Do tests exercise use cases without a server, a real database or a network?
+- What realistic bug would make each new test fail?
