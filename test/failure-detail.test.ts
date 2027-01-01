@@ -660,7 +660,9 @@ describe("replayed tool failures end to end", () => {
       },
     });
     expect(zeroExitCheckstyle.exitCode).toBe(1);
-    expect(zeroExitCheckstyle.stdout).toContain("  checkstyle:check (exit code 0)\n");
+    expect(zeroExitCheckstyle.stdout).toContain(
+      "  checkstyle:check (exit code 0: 1 violation (MissingJavadocType))",
+    );
     expect(zeroExitCheckstyle.stdout).not.toContain("  checkstyle:check (exit code 0: [INFO]");
   });
 

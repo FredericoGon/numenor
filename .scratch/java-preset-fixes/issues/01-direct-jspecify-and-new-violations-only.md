@@ -30,14 +30,21 @@
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Size:** small (~100 lines)
 
-- [ ] A test with a JSpecify found only under another library expects `init` to refuse, write nothing and print the dependency to add; it fails on the old code
-- [ ] Tests show that a direct JSpecify is accepted with JUnit 6 coming through another library, whether JSpecify is the tree's last entry (`\-`) or not (`+-`)
-- [ ] A test with a partly covered Checkstyle report expects the closing summary to count only the uncovered violations and not to contain "There are 14 errors"; it fails on the old code
-- [ ] A test shows that a Checkstyle crash still gives Maven's reason in the summary
-- [ ] `README.md` (the Java requirements) and ADR 0012 say that JSpecify must be a direct dependency, including for Spring Boot 4 projects, and `.scratch/java-preset/spec.md` no longer says it may come transitively
-- [ ] The cause of each problem is written under `## Comments`
-- [ ] `npm run check` passes
+- [x] A test with a JSpecify found only under another library expects `init` to refuse, write nothing and print the dependency to add; it fails on the old code
+- [x] Tests show that a direct JSpecify is accepted with JUnit 6 coming through another library, whether JSpecify is the tree's last entry (`\-`) or not (`+-`)
+- [x] A test with a partly covered Checkstyle report expects the closing summary to count only the uncovered violations and not to contain "There are 14 errors"; it fails on the old code
+- [x] A test shows that a Checkstyle crash still gives Maven's reason in the summary
+- [x] `README.md` (the Java requirements) and ADR 0012 say that JSpecify must be a direct dependency, including for Spring Boot 4 projects, and `.scratch/java-preset/spec.md` no longer says it may come transitively
+- [x] The cause of each problem is written under `## Comments`
+- [x] `npm run check` passes
+
+## Comments
+
+- The JSpecify pattern matched the coordinates and compile scope anywhere in Maven's dependency tree. Adoption now checks indentation to require a top-level entry, and the refusal explains when JSpecify appears only through another library. Both direct branch markers were verified against real Spring Boot 4 dependency trees with transitive JUnit 6.
+- The Checkstyle step already subtracted the lint baseline when deciding what failed and what to print. The closing summary used Maven's total because it had no Checkstyle failure note. It now sums the excess counts by file and rule and lists each rule once. Maven's reason remains available when the report is missing or unreadable.
+- The Java end-to-end test passed. A live Checkstyle report with 14 errors yielded `1 violation (MethodLength)` with 13 covered. The built CLI kept the complete check log with both an early-closing pipe and a slow reader.
+- Maven can color its `[INFO]` prefix even in batch mode. Adoption strips those terminal escape sequences before reading the tree, and the test for the last branch marker covers the colored prefix.

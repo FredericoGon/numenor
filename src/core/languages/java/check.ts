@@ -3,6 +3,7 @@ import { failureSummaryLine } from "../../failure-detail.ts";
 import type { FileSystem, Ports } from "../../ports.ts";
 import type { ExtraCheck, Step, StepJudgement, StepRun } from "../language.ts";
 import {
+  CHECKSTYLE_PREFIX,
   CHECKSTYLE_REPORT,
   cleanupCompiledArchitectureTest,
   compiledArchitectureTestPath,
@@ -238,6 +239,22 @@ function compileNote(ports: Ports, root: string, run: StepRun): string | undefin
   return `${String(count)} diagnostic${count === 1 ? "" : "s"} (${[...checks].join(", ")})`;
 }
 
+function checkstyleNote(ports: Ports, root: string, run: StepRun): string | undefined {
+  const report = readCheckstyleCounts(ports, root, run);
+  if (report.status === "error") return undefined;
+  let uncovered: readonly UncoveredViolation[];
+  try {
+    uncovered = uncoveredLint(readJavaLintBaseline(ports, root), report.counts);
+  } catch (error) {
+    if (error instanceof JavaToolFailure) return undefined;
+    throw error;
+  }
+  const count = uncovered.reduce((sum, { extra }) => sum + extra, 0);
+  if (count === 0) return undefined;
+  const rules = new Set(uncovered.map(({ rule }) => rule.slice(CHECKSTYLE_PREFIX.length)));
+  return `${String(count)} violation${count === 1 ? "" : "s"} (${[...rules].join(", ")})`;
+}
+
 export function javaFailureNote(
   item: Step,
   run: StepRun,
@@ -249,6 +266,10 @@ export function javaFailureNote(
   }
   if (item.name === JAVA_STEP_NAMES.compile) {
     const note = compileNote(ports, root, run);
+    if (note !== undefined) return note;
+  }
+  if (item.name === JAVA_STEP_NAMES.checkstyle) {
+    const note = checkstyleNote(ports, root, run);
     if (note !== undefined) return note;
   }
   if (item.name === JAVA_STEP_NAMES.architecture) {
