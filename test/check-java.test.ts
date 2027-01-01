@@ -422,7 +422,7 @@ describe("numenor check on a Java project (replayed tool output)", () => {
     expect(readFileSync(join(dir, "src/main/java/com/myapp/App.java"), "utf8")).toBe(before);
   });
 
-  it("fails checkstyle:check alone on Checkstyle violations", () => {
+  it("uses Maven's reason when checkstyle:check fails without a report", () => {
     const dir = adopted();
     const result = runCheck(dir, { checkstyle: CAPTURED.checkstyle.fail });
 
@@ -432,6 +432,23 @@ describe("numenor check on a Java project (replayed tool output)", () => {
       "  checkstyle:check (exit code 1: Failed to execute goal org.apache.maven.plugins:maven-checkstyle-plugin:3.6.0:check (default-cli) on project myapp: Failed during checkstyle execution: There are 14 errors reported by Checkstyle 14.5.0 with .numenor/checkstyle.xml ruleset.)",
     );
     expect(result.stdout).toContain("1 of 12 steps failed, 1 skipped.");
+  });
+
+  it("uses Maven's reason when the Checkstyle report cannot be read", () => {
+    const dir = adopted();
+    const result = runCheck(dir, {
+      checkstyle: CAPTURED.checkstyle.fail,
+      onCall(_command, args, cwd) {
+        if (args.includes("checkstyle:check")) {
+          mkdirSync(join(cwd, "target/checkstyle-result.xml"), { recursive: true });
+        }
+      },
+    });
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toMatch(
+      /^ {2}checkstyle:check \(exit code 1: Failed to execute goal .*There are 14 errors reported by Checkstyle/m,
+    );
   });
 
   it("fails clean test-compile on Error Prone and NullAway diagnostics even when Maven exits 0, with and without column", () => {
@@ -968,6 +985,10 @@ describe("numenor check on a Java project (replayed tool output)", () => {
       expect(result.stdout).not.toContain("[MissingJavadocType]");
       expect(result.stdout).not.toContain("[MissingJavadocMethod]");
       expect(result.stdout).not.toContain("WarnIssues.java");
+      expect(result.stdout).toContain(
+        "  checkstyle:check (exit code 1: 1 violation (MethodLength))",
+      );
+      expect(result.stdout).not.toContain("There are 14 errors");
       expect(checkLog(dir)).toContain(CAPTURED.checkstyle.fail.stdout.replaceAll("<project>", dir));
     });
 
@@ -993,7 +1014,17 @@ describe("numenor check on a Java project (replayed tool output)", () => {
       expect(result.stdout).not.toContain("[MethodLength]");
       expect(result.stdout).not.toContain("WarnIssues.java");
       expect(result.stdout).not.toContain("BadFormatOne.java");
+      expect(result.stdout).toContain(
+        "  checkstyle:check (exit code 1: 1 violation (MissingJavadocMethod))",
+      );
       expect(checkLog(dir)).toContain(CAPTURED.checkstyle.fail.stdout.replaceAll("<project>", dir));
+
+      delete legacy["checkstyle:MissingJavadocMethod"];
+      const bothUncovered = runTimedCheck(dir, checkstyleViolationsOverrides(), baseline);
+      expect(bothUncovered.exitCode).toBe(1);
+      expect(bothUncovered.stdout).toContain(
+        "  checkstyle:check (exit code 1: 2 violations (MissingJavadocMethod))",
+      );
     });
 
     it("prints the heading and full tool output for failing compile and Checkstyle steps when the check log cannot be written", () => {
@@ -1108,6 +1139,7 @@ describe("numenor check on a Java project (replayed tool output)", () => {
       );
       expect(checkstyleCrash.stdout).not.toContain("\ncrash line 5\n");
       expect(checkstyleCrash.stdout).not.toContain("violations not covered");
+      expect(checkstyleCrash.stdout).toContain("  checkstyle:check (exit code 1: crash line 105)");
       expect(checkLog(dir)).toContain(`${lines.join("\n")}\n`);
     });
   });

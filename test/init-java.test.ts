@@ -511,9 +511,28 @@ describe("numenor init --java on a clean project", () => {
     });
   });
 
-  it("accepts transitive JSpecify and JUnit 6 (Spring Boot 4) and uses ./mvnw when present", () => {
+  it.each([
+    [
+      "+-",
+      [
+        "[INFO] +- org.jspecify:jspecify:jar:1.0.1:compile",
+        "[INFO] \\- org.springframework.boot:spring-boot-starter-test:jar:4.2.0:test",
+        "[INFO]    \\- org.junit.jupiter:junit-jupiter:jar:6.1.3:test",
+      ],
+    ],
+    [
+      "\\-",
+      [
+        "[INFO] +- org.springframework.boot:spring-boot-starter-test:jar:4.2.0:test",
+        "[INFO] |  \\- org.junit.jupiter:junit-jupiter:jar:6.1.3:test",
+        "[INFO] \\- org.jspecify:jspecify:jar:1.0.1:provided",
+      ],
+    ],
+  ])("accepts direct JSpecify (%s) with transitive JUnit 6 and uses ./mvnw", (_branch, entries) => {
     const dir = project({ mvnw: "#!/bin/sh\n" });
-    const maven = fakeMaven({ dependencyTreeOutput: CAPTURED.dependencyTree.boot4.stdout });
+    const maven = fakeMaven({
+      dependencyTreeOutput: ["[INFO] com.myapp:myapp:jar:0.1.0-SNAPSHOT", ...entries].join("\n"),
+    });
 
     const result = init(dir, FLAGS, maven);
 
@@ -830,6 +849,21 @@ describe("numenor init --java refusals", () => {
       /<version>1\.0\.1<\/version>/,
       fakeMaven({ dependencyTreeOutput: testOnlyJspecify }),
     );
+  });
+
+  it("refuses a transitive-only JSpecify and prints the direct dependency to add", () => {
+    const pom = read(repoRoot, "test/fixtures/java/projects/boot4-junit6/pom.xml").replace(
+      /\n {4}<profiles>\n {8}<!-- numenor:start -->[\s\S]*?\n {4}<\/profiles>\n/,
+      "\n",
+    );
+    const dir = project({ "pom.xml": pom });
+    expectRefusal(
+      dir,
+      FLAGS,
+      /must be a direct dependency[\s\S]*gets it only through another library[\s\S]*pom\.xml[\s\S]*<dependency>\s*<groupId>org\.jspecify<\/groupId>\s*<artifactId>jspecify<\/artifactId>\s*<version>1\.0\.1<\/version>\s*<\/dependency>/,
+      fakeMaven({ dependencyTreeOutput: CAPTURED.dependencyTree.boot4.stdout }),
+    );
+    expect(existsSync(join(dir, "node_modules"))).toBe(false);
   });
 
   it("refuses Lombok only in <dependencies> and accepts it in <annotationProcessorPaths>", () => {

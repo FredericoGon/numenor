@@ -120,7 +120,8 @@ function checkMavenAndJdk(ports: Ports, root: string, errorProneVersion: string)
 }
 
 const JUNIT_JUPITER = /\borg\.junit\.jupiter:junit-jupiter(?:-api)?:[^:\s]+:[^:\s]+/;
-const JSPECIFY_COMPILE = /\borg\.jspecify:jspecify:(?:[^:\s]+:){2,3}(?:compile|provided)(?=\s|$)/;
+const JSPECIFY_ENTRY =
+  /^\[INFO\] ([ |]*)(?:\+-|\\-) org\.jspecify:jspecify:(?:[^:\s]+:){2,3}([^:\s]+)(?=\s|$)/gm;
 
 function checkDependencies(ports: Ports, root: string, mvn: string): void {
   const run = ports.runner.run(
@@ -140,10 +141,16 @@ function checkDependencies(ports: Ports, root: string, mvn: string): void {
       "JUnit Jupiter (`org.junit.jupiter:junit-jupiter-api`) was not found among the project's dependencies; add JUnit Jupiter before adopting Númenor",
     );
   }
-  if (!JSPECIFY_COMPILE.test(output)) {
+  const jspecify = [...output.matchAll(JSPECIFY_ENTRY)];
+  const direct = jspecify.filter(([, indent]) => indent === "");
+  if (!direct.some(([, , scope]) => scope === "compile" || scope === "provided")) {
+    const transitive =
+      direct.length === 0 && jspecify.length > 0
+        ? " The project gets it only through another library."
+        : "";
     throw new Refusal(
       [
-        "`org.jspecify:jspecify` was not found on the compile classpath (a `test` scope does not count; plain `mvn package` needs it for `@NullMarked` on the layer packages, ADR 0012).",
+        `\`org.jspecify:jspecify\` must be a direct dependency with \`compile\` or \`provided\` scope. Plain \`mvn package\` needs it for \`@NullMarked\` on the layer packages (ADR 0012).${transitive}`,
         "Add this dependency to `pom.xml` and run `numenor init` again:",
         "",
         JSPECIFY_SNIPPET,

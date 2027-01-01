@@ -26,7 +26,7 @@ export const CHECKSTYLE_REPORT = "target/checkstyle-result.xml";
 export const NULLAWAY_CHECK = "NullAway";
 
 const COPY_EXCLUDES = ["target", ".git", "node_modules"] as const;
-const CHECKSTYLE_PREFIX = "checkstyle:";
+export const CHECKSTYLE_PREFIX = "checkstyle:";
 export const ERRORPRONE_PREFIX = "errorprone:";
 
 /** Rule violation counts per project-relative file path (Checkstyle and Error Prone). */
@@ -327,7 +327,16 @@ export function readCheckstyleCounts(ports: Ports, root: string, run: RunResult)
   }
   const reportPath = join(root, CHECKSTYLE_REPORT);
   if (ports.fs.exists(reportPath)) {
-    const counts = parseCheckstyleXml(ports.fs, root, ports.fs.readText(reportPath));
+    let xml: string;
+    try {
+      xml = ports.fs.readText(reportPath);
+    } catch (error) {
+      return {
+        status: "error",
+        message: `cannot read ${CHECKSTYLE_REPORT}: ${String(error)}`,
+      };
+    }
+    const counts = parseCheckstyleXml(ports.fs, root, xml);
     if (run.exitCode !== 0 && Object.keys(counts).length === 0) {
       const detail = failureDetail("mvn", run);
       return {
